@@ -282,7 +282,7 @@ flowchart TB
     Retry --> Stage
 ```
 
-- このパイプラインは同じ手順で 2 回走らせる。1 回目は移行元を動かしたままのリハーサルで、各段の所要時間を実測し、公開経路・認証・大きなファイルの実測 (5.8、7.4) もこの状態で行う。2 回目は切り替えで、移行元を保守モードにして取り直したダンプと差分から走らせる。
+- このパイプラインは同じ手順で 2 回走らせる。1 回目は移行元を動かしたままのリハーサルで、各段の所要時間を実測し、公開経路と認証の実測 (5.8) もこの状態で行う。2 回目は切り替えで、移行元を保守モードにして取り直したダンプと差分から走らせる。
 - 各段の後に `cron.php` を 2〜3 回実行して背景の移行を終わらせてから次の段へ進む。
 - パイプラインは切り替え時に移行元の DB ダンプと `config.php` から移行先を作り直すため、移行先で足した設定 (user_oidc の provider、appconfig、files_external の接続先、Mail のプロビジョニング、管理者のアプリパスワード、`config.php` の値) は残らない。Configure はこれらを毎回入れ直す段で、Reassign の後・Verify の前に置く。内容は MigrationRunbook に定める。
 - Reassign は運用者の移行元アカウントを Kanidm の人のアカウント名と同じ uid の新しいアカウントへ付け替える段で、Clean と Configure の間に置く。中身は `occ` を順に呼ぶスクリプト `reassign-account.sh` (gitops-apps の `apps/nextcloud/scripts/`) で、`configure.sh` と同じく `kubectl exec` で `app` コンテナ内 (www-data) に `runuser` で実行し、リハーサルでも切り替えでも同じものを流す。Configure より前に置くのは、`configure.sh` (e) が「admin グループの唯一のメンバー」を前提にするため。内容は MigrationRunbook に定める。
@@ -310,7 +310,7 @@ stateDiagram-v2
 
 - **関門**: 運用者は A0〜A4 を事前に一括で承認している。各関門は下記の前提をコマンドの結果で確かめ、満たせば実行し、満たさなければ止まって報告する。前提の確認結果と、対象・影響範囲・元に戻す手順を `manual-operations.md` に記録する (1.3、8.7、9.3)。
   - A0 (移行元への一時の ssh 公開鍵の追加、リハーサルの前): Phase 1 の宣言が済んでいる。
-  - A1 (移行元を保守モードにし、`trusted_domains` に `192.168.1.11` を足して切り替える): `backup-durability-and-alerting` の 4.15 が完了し、リハーサルの検証 (要件 2、5.8、7.4) が通っている。
+  - A1 (移行元を保守モードにし、`trusted_domains` に `192.168.1.11` を足して切り替える): `backup-durability-and-alerting` の 4.15 が完了し、リハーサルの検証 (要件 2、5.8) が通っている。
   - A2 (VM 105 の停止): 移行の検証 (要件 2) と宅外からの全量復元 (8.2) が済み、Pi-hole を参照している所が無い (または 10.2 で既存の DNS へ切り替え済み)。
   - A3 (VM 105 の削除): A2 が完了し、VM 105 の設定から `/dev/sdb` を外してある。
   - A4 (`/dev/sdb` の初期化): A3 が完了し、SMART の結果を記録してある (結果で採否を分けない)。
@@ -364,7 +364,6 @@ stateDiagram-v2
 | 7.1 | 49GB 以上を Web と同期クライアントで | 全経路 | 上限の表 | — |
 | 7.2 | 大きさで経路を変えない | EdgeSniRoute, NextcloudIngress | 単一のホスト名 | — |
 | 7.3 | 各段の上限を明示 | EdgeSniRoute, TraefikEntrypoint, NextcloudIngress, NextcloudApp | 上限の表 | — |
-| 7.4 | 宅外から実測 | MigrationVerification | リハーサルでの実測 | 切り替えから撤去まで |
 | 8.1 | 本体・宅内・宅外 | BackupJob, NextcloudStorage | 3 つの置き場所 | — |
 | 8.2 | 撤去前に宅外から復元確認 | BackupJob, DecommissionRunbook | 復元の手順 | 切り替えから撤去まで |
 | 8.3 | 既存の GDrive | BackupJob | rclone の remote | — |
@@ -426,7 +425,7 @@ stateDiagram-v2
 | ExternalProbe | 監視 | 外形監視 | 8.11 | Gatus (P0) | Event |
 | CapacityMonitor | 監視 | ディスクと GDrive の使用率 | 8.12, 8.13 | Beszel (P0), BackupJob (P1) | Event |
 | MigrationRunbook | 手順 | 取り出しからアップグレード・変換まで | 1.1〜1.3, 2.1〜2.4, 5.5, 12.2, 12.3, 12.6, 12.9 | VM 105 (P0) | Batch |
-| MigrationVerification | 手順 | 突き合わせと実測 | 2.5〜2.7, 5.8, 7.4, 12.5 | MigrationRunbook (P0) | Batch |
+| MigrationVerification | 手順 | 突き合わせと実測 | 2.5〜2.7, 5.8, 12.5 | MigrationRunbook (P0) | Batch |
 | CutoverRunbook | 手順 | 切り替えと切り戻し | 1.3, 1.5, 2.7, 8.15, 9.1, 9.2, 9.4 | MigrationVerification (P0) | State |
 | DecommissionRunbook | 手順 | VM 105・Pi-hole の撤去と `/dev/sdb` の転用 | 1.4, 8.2, 8.5, 8.7, 8.8, 8.16, 9.3, 10.1〜10.3 | BackupJob (P0), BackupDiskPool (P0) | State |
 | MailMasterAuth | メール基盤 | Dovecot の master user | 6.3 | mailbox (P0), docker-mailserver (P0), Infisical (P0) | Service |
@@ -1022,7 +1021,7 @@ stateDiagram-v2
 | Field | Detail |
 |-------|--------|
 | Intent | 切り替えの可否を判定する突き合わせと実測 |
-| Requirements | 2.5, 2.6, 2.7, 5.8, 7.4, 12.5 |
+| Requirements | 2.5, 2.6, 2.7, 5.8, 12.5 |
 
 **Responsibilities & Constraints**
 
@@ -1030,7 +1029,6 @@ stateDiagram-v2
 - **内容** (2.6): リハーサルの取り出し後に、両側で全ファイルの SHA-256 の一覧を、旧 uid のパスと新 uid のパスを対応させて作り、突き合わせる。切り替えでは、最終差分の rsync が転送・削除したファイルだけを両側で再計算して突き合わせる。
 - **行数** (12.5): 変換の直前 (MariaDB) と直後 (PostgreSQL) で、`oc_filecache`、`oc_share`、`oc_calendarobjects`、`oc_calendars`、`oc_cards`、`oc_addressbooks`、`oc_users`、`oc_accounts`、`oc_preferences`、`oc_appconfig`、`oc_mail_accounts`、`oc_mail_messages`、`oc_deck_*`、`oc_files_versions` の行数を比べる。
 - **認証** (5.8): リハーサルの移行先で Kanidm からログインし、移行したファイルが見えること、`oc_users` と `oc_user_oidc` の件数が Reassign の後から変わらないことを確かめる。ローカルパスワードのログイン (`POST /login` と利用者パスワードでの WebDAV) が拒否されることも確かめる。切り替えでは、保守モード中は Web ログインが 503 になるため、移行先の保守モードの解除 (Live) の直後にもう一度行う (Configure が入れ直した設定の実測)。`disable_account_creation=true` により、対応づけに失敗しても新しいアカウントは作られない。失敗したら保守モードに戻して Configure を直し、再実行する。
-- **大きなファイル** (7.4): リハーサルの移行先に、宅外の回線から実際のクライアント (Web とデスクトップ) で 49GB 以上のファイルをアップロードし、ダウンロードする。完了したことを合否とし、所要時間は記録だけする。テスト用のファイルは実測の後に消す。
 - 1 つでも差異があれば切り替えない。差異の内容を `migration-records.md` に記録する (2.7)。
 
 **Contracts**: Batch [x]
@@ -1118,7 +1116,7 @@ stateDiagram-v2
 
 #### MigrationRecords
 
-- `migration-records.md` に次を残す: アプリの分類表 (継続 / 継続しない / データの扱い、2.8)、行数の突き合わせ (12.5)、件数・サイズ・内容の突き合わせ (2.5、2.6)、大きなファイルの実測 (7.4)、5.8 の実測。公開リポジトリのため、アカウント名と人数は書かない。
+- `migration-records.md` に次を残す: アプリの分類表 (継続 / 継続しない / データの扱い、2.8)、行数の突き合わせ (12.5)、件数・サイズ・内容の突き合わせ (2.5、2.6)、5.8 の実測。公開リポジトリのため、アカウント名と人数は書かない。
 - アプリの分類 (2.8、12.7)。継続するアプリは 35 対応版を各段で入れ直す。
 
   | アプリ | 扱い | 35 対応版 / データの扱い |
@@ -1195,7 +1193,6 @@ stateDiagram-v2
 - **認証の実測**: Kanidm 経由のログインで既存の利用者に結びつくこと、`?direct=1` の POST が 403、利用者パスワードでの WebDAV の拒否、デスクトップとモバイルのクライアントのログインフロー (4.3、5.3、5.6〜5.8)。リハーサルに加え、切り替えの Configure の後・移行先の保守モードの解除 (Live) の直後にも (保守モード中は Web ログインが 503 になるため)、OIDC で既存のアカウントに結びつき新しいアカウントが作られないことと、ローカルパスワードログインの拒否をもう一度確かめる。
 - **Reassign**: リハーサルで `reassign-account.sh` を実行し、旧 uid のファイル・カレンダー・Deck・共有が新 uid に揃うことと、所要時間を実測する。2 回続けて実行して 2 回目が何も変えないこと。
 - **Configure**: `configure.sh` を 2 回続けて実行して結果が変わらないこと。実行後に config.php の表の値、provider、`/SMB` が Local の `/mnt/smb` で読み書きできること (`occ files_external:verify`)、継続しないアプリの無効化、アプリパスワードの発行を照会して確かめる。
-- **大きなファイル**: 宅外から Web とデスクトップで 49GB 以上のアップロードとダウンロード (7.1、7.4)。
 - **退避**: 毎晩の実行の成功、失敗を注入した実行での保守モードの解除と Job の失敗終了、宅外からの全量復元 (8.2、8.9、8.10)。
 - **Web メール**: Mail を開いた時点でアカウントが作られ、パスワード入力なしに受信・送信ができること。メールクライアントがアプリケーションパスワードで従来どおり接続できること (6.2、6.3)。Mail 5.12.6 の有効化が NC 35.0.2 で成功すること。プロビジョニングの Job を 2 回続けて実行して重複しないこと。
 - **Dovecot**: k3s の Dovecot と VPS の docker-mailserver の両方で `利用者*mailmaster` の認証が成功すること (VPS は submission 587 の STARTTLS で AUTH PLAIN / LOGIN)。noreply の誤パスワード 1 回が fail2ban の dovecot フィルタで 1 回と数えられること (`fail2ban-regex`)。
@@ -1226,7 +1223,7 @@ flowchart LR
 ```
 
 - **Phase 1**: Kanidm のクライアント、DNS、HAProxy、Traefik のエントリポイント、`apps/nextcloud` の宣言 (Deployment は `replicas: 0`、タグは 30.0.17。一時 MariaDB と `configure.sh` の ConfigMap を含む。BackupJob の CronJob は `suspend: true`。Stage で `config.php` を置いた後の commit で `replicas: 1`)、メール基盤の master 用・通知用 passdb、NAS の samba。`mail-provisioning` Job はここでは宣言しない。35 への到達、Mail 5.12.6 の導入、Configure による管理者のアプリパスワードの発行とその Infisical への登録が済んだ後の commit で、連番付きの名前の Job として足す (Job は不変のため、設定を変えるときと、リハーサルと切り替えのそれぞれで、Job の名前の連番を進めて足し直す)。`configure.sh` の ConfigMap はここで宣言する。
-- **Phase 2**: 関門 A0、リハーサル、5.8 / 7.4 の実測、継続するアプリの 35 対応版の確認。
+- **Phase 2**: 関門 A0、リハーサル、5.8 の実測、継続するアプリの 35 対応版の確認。
 - **Phase 3**: `backup-durability-and-alerting` の 4.15 の完了とリハーサルの検証を確かめたうえで関門 A1、切り替え (宅外の最初の世代を停止時間の中で取る)。Live の後に外形監視 (ExternalProbe の 2 件とテンプレートの `method`) と Beszel の追加ファイルシステム `/var/lib/nextcloud` を有効にする (それ以前は `replicas: 0` とリハーサルで通知が出るため)。一時 MariaDB の撤去 (12.10)。
 - **Phase 4**: 宅外からの全量復元の確認 (8.2)。
 - **Phase 5**: Pi-hole の参照の確認、samba の代替が NAS で動いていることの確認 (構築は Phase 1)、関門 A2 / A3。
