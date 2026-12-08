@@ -81,6 +81,8 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
     アカウントによる SSH ログインを受ける
 - **アカウントは全サービスで 1 つの統合アカウントに揃える。** サービスごとの独自アカウントは認めない。
   統合を IdP の制約で満たせない場合は、IdP の置き換えを含めて統合を優先する。
+  例外: TrueNAS Community Edition の管理 UI のローカル admin(AD 利用者の Web UI ログインが Enterprise
+  限定のため。ユーザーが例外として承認)。
 - **mailu と Kubernetes Dashboard は撤去済み。** xrayvpn はレプリカ数 0 で停止しており、マニフェ
   ストは復帰可能な形で保持している。クラスタ全体に対する無制限の管理操作は kubeconfig と端末
   クライアントに限る。ブラウザから届く管理 UI は ArgoCD の Web UI だけで、これは GitOps の同期

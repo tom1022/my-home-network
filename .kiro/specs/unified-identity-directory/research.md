@@ -35,8 +35,7 @@
   - garage-webui 1.1.0: ローカルアカウントは無い(forward-auth だけ)。
   - 名前解決(`192.168.1.1` への問い合わせ): `ldaps.kanidm.fickledev.com` → `192.168.1.151`(host override)。`ad.fickledev.com` の domain override は未設定で、`dc1.ad.fickledev.com` は公開 DNS の `*.fickledev.com` ワイルドカード(Cloudflare)に解決される。k3s の 3 ノードと NAS は `192.168.1.1` を参照する。CoreDNS の `coredns-custom` が `mailbox` のために `ldaps.kanidm.fickledev.com` を kanidm の Service に固定している。VPS は tailscale の DNS(`100.100.100.100`、Resolver `192.168.1.1`)と `/etc/hosts` の固定を使う。
 - **Implications**:
-  - NAS の同期ジョブ一式と tdbsam の `nextcloud`・`tochi` の登録は、Kanidm のためだけにある構成なので撤去する(残すと 7.4 を満たさない)。`NEXTCLOUD_SMB_PASSWORD` は不要になり、`NEXTCLOUD_SMB_USER` は `force user` と NFS の所有者の名前として残る。
-  - NAS で Kanidm の `uidnumber` を引き継ぐ根拠は無い。AD の `uidNumber` は idmap の範囲で新しく採番する。
+  - NAS の同期ジョブ一式は Kanidm のためだけにある構成なので撤去する(残すと 7.4 を満たさない)。ただし現 NAS はこの同期ジョブと `kanidm_unixd` で Kanidm に依存しているので、撤去は NAS が Gen10(TrueNAS)へ移行した後になる(NAS の AD 連携は Gen10 の NAS の spec が扱う)。
   - Nextcloud の `tochi` が同じ利用者になる根拠は soft auto provision であり、`uniqueUid` ではない(下の「Nextcloud user_oidc 8.13.0」)。
   - ワイルドカードがあるため、OPNsense の転送を通らない経路では DC の名前が誤って解決される。CoreDNS と VPS の `/etc/hosts` で固定し、Gatus は応答の値で判定する。
 
@@ -84,7 +83,7 @@
 - **Implications**: k3s 側は、LMTP の宛先アドレスと IMAP のログイン名の両方を、Samba AD の `sAMAccountName` に正規化してから home を決める。「ローカル部 = アカウント名」の約束は不要になる。検索用の資格情報は、Secret から描画した設定ファイルとして `conf.d` に置く。
 
 ### NAS の AD メンバー化(実験)
-- **Context**: 要件 2・3。NAS は Debian 12(Samba 4.17)。
+- **Context**: NAS の AD 連携は本 spec の対象外で、Gen10 の NAS の spec が扱う。この実験は、`uidNumber` を利用者の印にする規則が winbind でも効くことの確認として残す。
 - **Sources Consulted**: 実験: `debian:bookworm-slim` に samba / winbind / libnss-winbind / libpam-winbind(4.17.12)を入れ、`security = ADS`、`idmap config <DOMAIN> : backend = ad`、`schema_mode = rfc2307`、`unix_nss_info = yes` で `net ads join` した
 - **Findings**:
   - `Domain Users` に `gidNumber` を付けると(`samba-tool group addunixattrs`)、`uidNumber` を持つ利用者だけが `getent passwd` で解決し、持たないサービスアカウントは解決しなかった。
@@ -146,6 +145,47 @@
 - Keycloak: ダウンロードページの最新は 26.8.2。イメージ `quay.io/keycloak/keycloak:26.8.2`、ダイジェスト `sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43`(2026-12-08 の pull で確認)。
 - terraform-provider-keycloak: 公式(`keycloak/keycloak`)の最新は 5.11.0(2026-11-20)。
 - Samba: Proxmox の VM テンプレートが Debian 12 のため 4.17.12-Debian。実験で 4.17.12 の DC を確認済み。
+
+### メールのシステム用アカウントを AD で認証する(実験)
+- **Context**: 要件 5.5。`noreply`(VPS の docker-mailserver の通知送信用、現在は passwd-file)と master user `mailmaster`(Nextcloud Mail の代理接続用、現在は `passdb static` + 環境変数 `MASTER_PASSWORD`。k3s の `mailbox` と VPS の両方)を、`uidNumber` を持たない AD のサービスアカウントにする。
+- **Sources Consulted**: Dovecot 2.4.2 の文書 [Master users](https://doc.dovecot.org/2.4.2/core/config/auth/master_users.html)・[LDAP](https://doc.dovecot.org/2.4.2/core/config/auth/databases/ldap.html)。docker-mailserver v16.0.0 の `master.cf` と `spoofing.sh`。実験: debian:12 の Samba 4.17.12 の DC(`--use-rfc2307`、LDAPS は Samba の CA を `TLS_REQCERT demand` で検証)、`dovecot/dovecot@sha256:6b9904b2...`(2.4.5、k3s と同じ)、`mailserver/docker-mailserver@sha256:5961d794...`(v16.0.0、同梱の Dovecot 2.4.1、Postfix 3.10.13)。終了後にコンテナ・ネットワーク・自作イメージ・匿名ボリュームを削除済み。
+- **Findings**:
+  - master 用の passdb を `driver = ldap; master = yes; username_filter = mailmaster; passdb_ldap_bind = yes; passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user})); result_success = continue` にすると、`alice*mailmaster` は mailmaster の AD のパスワードで alice として入れた(`doveadm auth login` と IMAPS)。誤パスワードは `AUTHENTICATIONFAILED`、存在しない利用者と `noreply*mailmaster` は `AUTHORIZATIONFAILED`、`mailmaster`・`noreply`・`mail-ldap-search` 単独のログインは `uidNumber` の条件で拒否された。利用者の通常ログインは変わらず成立した。
+  - `result_success = continue` の続きの `passdb ldap`(bind 方式)は、代理先の利用者を検索するだけで bind しない。2.4 の文書は、LDAP で continue が働くのは `passdb_ldap_bind = yes` のときだけとしている。
+  - 名前付きの ldap passdb で短い名前の `bind` を書くと `Unknown setting: bind ... Did you mean passdb_ldap_bind?` で起動に失敗する。
+  - k3s の `passdb static { password = {CRYPT}* }` を残すと、master の continue 先で static が照合を省いて成功するが、`userdb ldap` が `user not found from any userdbs` で拒否する。
+  - docker-mailserver で passwd-file の `passdb noreply` を `passdb noreply-ldap`(`passdb_ldap_bind = yes`、`passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user | username}))`、`username_filter = noreply@fickledev.com`、`result_failure = return-fail`)にすると、465 と 587 で `noreply@fickledev.com` の AUTH から送信(`250 2.0.0 queued`)まで通った。`alice*mailmaster` と `alice` の AUTH も通り、誤パスワードは `535 5.7.8`。
+  - `user-patches.sh` を撤去した構成では、既定の `passdb ldap` が先に並ぶ。否定の `username_filter = !noreply@fickledev.com` を付けないと、`noreply` の成功で 1 件、誤パスワードで 2 件が `fail2ban-regex` の失敗に一致した。付けると成功で 0 件、誤パスワードで 1 件。
+  - `SPOOF_PROTECTION` は未設定(既定 0)で、`spoofing.sh` が送信者とログイン名の照合を外す。`noreply@fickledev.com*mailmaster` の AUTH も成功するが、照合が無いので master にとって新しい権限ではない。
+  - DC が接続を拒否すると、k3s の Dovecot は `NO [UNAVAILABLE] Temporary authentication failure`、docker-mailserver の submission は `535 5.7.8`(直後の 1 回だけ `454 4.7.0`)。DC が応答しないと submission は 10 秒で `454 4.7.0`、IMAP は約 180 秒で切断。DC が戻ると自動で再接続した。`fail2ban-regex` の一致は 0 件。
+  - docker-mailserver は `docker restart` では `local.conf` を作り直さない。
+- **Implications**: 両方とも AD のサービスアカウントで成立する。VPS の既定の `passdb ldap` に否定の `username_filter` が要る。DC の停止中は通知メールと Nextcloud Mail が止まる。
+
+### Proxmox VE の OIDC realm とシステム用アカウント(実機の読み取り)
+- **Context**: 要件 4.7・4.8・9。
+- **Sources Consulted**: n100 の PVE 9.3.1(libpve-access-control 9.2.4)の `/usr/share/perl5/PVE/Auth/OpenId.pm`、`PVE/API2/OpenId.pm`、`PVE/API2/{AccessControl,User,Domains,Group,ACL}.pm`、`PVE/Auth/PVE.pm`、`PVE/AccessControl.pm`、`PVE/RPCEnvironment.pm`、`/usr/share/pve-manager/js/pvemanagerlib.js`、`man pveum`(pve-docs の chapter-pveum と同じ文書)。両ノードの `pvecm status`・`pveum realm/user/acl/role list`・`pveum user token list`、`/etc/pve/priv/shadow.cfg` の該当行の件数(値は出していない)、`pveproxy` のアクセスログ(2026-12-02〜12-09)。bpg/terraform-provider-proxmox v0.111.1 の `docs/resources`。
+- **Findings**:
+  - n100 と hp-z440 は同じクラスタ `cluster0`(2 ノード)で、`/etc/pve` を共有する。realm は `pam` と `pve` だけで、`/etc/pve/domains.cfg` は無い。
+  - OIDC realm の項目は `issuer-url`・`client-id`(必須)、`client-key`、`autocreate`(既定 0)、`username-claim`(既定 `sub`、作成後は変えられない)、`groups-claim`、`groups-autocreate`、`groups-overwrite`、`prompt`、`scopes`(既定 `email profile`)、`acr-values`、`audiences`、`query-userinfo`(既定 1)、`default`、`comment`。`tfa` は無い。
+  - ユーザー ID は `<username-claim の値>@<realm>`。claim 名は任意で、`preferred_username` を使える。PVE の文書は、Keycloak で利用者が自分のユーザー名を変えられないようにすることを求めている。
+  - autocreate で作られるユーザーに ACL は付かない。`groups-claim` の各値は `<値>-<realm>` の PVE のグループに写り、存在しないグループは無視される。`groups-overwrite = 1` はログインのたびに所属を claim の内容で置き換える。
+  - OIDC のコールバックは認可コードの検証の後にそのままチケットを発行し、PVE の TFA を通らない。`acr-values` は要求に付くだけで、返された `acr` は検査されない(Perl 側の呼び出しから読んだ。Rust 実装 `PVE::RS::OpenId` は読んでいない)。
+  - GUI が送る redirect URL は `location.origin`(`pvemanagerlib.js`)。
+  - ユーザーは `ansible@pve`(パスワードあり、トークン `ansible`、`/` に `Administrator`)、`terraform@pve`(パスワードあり、トークン `terraform` privsep=0、ACL 3 件)、`root@pam`(トークン `ansible`・`terraform`)。アクセスログに `ansible@pve`・`terraform@pve` の記録は無い。hp-z440 の `root@pam` のアクセスはすべて k3s-agent-z440(`192.168.1.152`、Home Assistant の Pod のノード)から来ている。
+  - pve realm のパスワードだけを消す API・CLI は無い(`change_password` は 8〜64 文字の値が必須、`update_user` に password は無い。shadow のエントリを消すのはユーザーの削除だけ)。ユーザーを削除するとトークンとユーザー宛ての ACL も消える。
+  - role `TerraformProvisioner` は `Realm.Allocate`・`Group.Allocate`・`Permissions.Modify`・`User.Modify`・`Realm.AllocateUser` を持たない。realm の作成は `/access/realm` の `Realm.Allocate`、グループは `Group.Allocate`、ACL は対象のパスの `Permissions.Modify`(か付与するロールの全特権)を要求する。`root@pam` は権限の検査を通らない。
+  - bpg/proxmox 0.111.1 には `proxmox_realm_openid`・`proxmox_acl`・`proxmox_user_token`・`proxmox_virtual_environment_user`・`proxmox_virtual_environment_group` がある。リポジトリの `terraform/` は VM と LXC しか管理しておらず、`terraform@pve`・`ansible@pve` はコードのどこにも宣言されていない。
+- **Implications**: realm・グループ・ACL は Terraform のトークンの権限では作れないので、ノードの root の SSH で `pveum` を使う Ansible role にする。`terraform@pve` のパスワードの撤去は、ユーザーの作り直し(トークンの秘密が変わる)になる。
+
+### Home Assistant 2026.3.2 の `proxmoxve`
+- **Sources Consulted**: home-assistant/core のタグ 2026.3.2 の `homeassistant/components/proxmoxve/{manifest.json,config_flow.py,coordinator.py,__init__.py}`、タグ 2026.3.4〜2026.12.0 の `config_flow.py`、home-assistant.io の `source/_integrations/proxmoxve.markdown`。稼働中の Pod の `core.config_entries`(キー名と非機微な値だけ)。
+- **Findings**: 2026.3.2 は config flow で、`ProxmoxAPI(host, port, user=..., password=..., verify_ssl=...)` とパスワードだけを渡し、API トークンに対応していない。トークンの入力は 2026.4.0 で入った(2026.3.4 には無い)。稼働中の config entry は `host = 192.168.1.2`、`port = 8006`、`username = root`、`realm = pam`、`verify_ssl = False` と password。
+- **Implications**: 要件 9.1 は HA 2026.3.2 のままでは満たせない。
+
+### ArgoCD v2.12.1 の `admin.enabled`
+- **Sources Consulted**: argo-cd v2.12.1 の `docs/operator-manual/user-management/index.md`、`docs/operator-manual/argocd-cm.yaml`、`docs/faq.md`、`util/settings/accounts.go`、`util/settings/settings.go`、`util/session/sessionmanager.go`。argo-helm `argo-cd-7.4.4` の `charts/argo-cd/values.yaml`。稼働中の `argocd-cm`・`argocd-secret` のキー名。
+- **Findings**: `argocd-cm` の `admin.enabled: "false"` で `admin` が無効になり、パスワードのログインは `Account admin is disabled` で拒否され、`admin` のトークンも検証で拒否される。無効な間は `argocd-initial-admin-secret` を作らない。chart 7.4.4 は `configs.cm."admin.enabled"`(既定 `true`)で値を描画する。稼働中の `argocd-cm` は Helm(k3s の HelmChart `argocd`)の管理で、`argocd-secret` に `admin.tokens` は無い。
+- **Implications**: `ansible/roles/argocd/templates/argocd-helmchart.yaml.j2` の `configs.cm` に足す。Keycloak が止まったときの操作は kubeconfig と `kubectl` になる。
 
 ## Architecture Pattern Evaluation
 
@@ -209,9 +249,9 @@
 - **Rationale**: `postgres-cluster` は Garage への継続的な退避を既に持つ。Keycloak の DB には、AD から取り込んだ利用者の写しのほかに、Passkey・OTP の資格情報とセッションが入る。新しい CNPG クラスタを作ると、退避も別に組む必要がある。
 
 ## Risks & Mitigations
-- DC の停止で SMB・SSH・メール・OIDC のすべての認証が止まる — Kanidm と同じ単一障害点。VM は PBS の退避対象に加える(`pbs_backup_targets`)。
+- DC の停止でメールと OIDC の認証が止まる — Kanidm と同じ単一障害点。VM は PBS の退避対象に加える(`pbs_backup_targets`)。
 - bind 用アカウントの権限が広い — 権限の継承先を `CN=Users` の user オブジェクトに限る。値は Infisical だけに置く。
-- 利用者に `givenName` / `sn` / `mail` / `uidNumber` が欠けると、Keycloak・メール・NAS のいずれかで入れない — 利用者を作る手順で 4 属性を必須にする。
+- 利用者に `givenName` / `sn` / `mail` / `uidNumber` が欠けると、Keycloak・メールのいずれかで入れない — 利用者を作る手順で 4 属性を必須にする。
 - Samba の既定の最長パスワード有効期間(42 日)で、パスワードが期限切れになる — `samba-tool domain passwordsettings set --max-pwd-age=0` で Kanidm と同じ「期限なし」にする。
 - OPNsense の domain override(手作業)が失われると、AD のドメインが解決できない — Gatus の DNS 監視を置き換えて検知する。
 
@@ -228,10 +268,19 @@
 - `gitea.fickledev.com` の経路のリバースプロキシが WebSocket(`/-/ws`)の Upgrade を中継するか。
 - HA の PVC 上の `configuration.yaml` に `homeassistant.auth_providers` があるか。
 - Gitea の `/user/link_account_signin` がパスワードを受け付けるかの実動作。
-- NAS のローカル `tochi` と AD の `tochi` が `files winbind` の下でどう解決されるか。
-- VPS の docker-mailserver の `noreply` の扱い(ユーザー判断待ち)。初版は「利用者ではないので現状維持」としていたが、統合アカウント以外のアカウントを許容する根拠は無いので、その決定を外した。
+- Terraform(`terraform/`)と Ansible が実際に使っている PVE の API トークン ID(Infisical の `TF_VAR_proxmox_api_token_id`・`PROXMOX_API_USER`・`PROXMOX_API_TOKEN_ID`)。`terraform/.env.example` は `terraform@pve!terraform`、`vault.yml.example` は `root@pam` + `ansible`。
+- PVE のノードから `https://id.fickledev.com` への到達。
+- 要件 9.1 の切り替えの方法(未決): HA 2026.3.2 は API トークンに非対応で、トークンは 2026.4.0 以上で使える。HA の更新の要否と、トークンを持たせる PVE のユーザーと権限。
+- PVE の OIDC 実装が PKCE を使うか(Rust 実装を読んでいない)。
+- Nextcloud が、DC の停止中に送れなかった通知メールを再送するか。
+- fail2ban の実際の BAN の動作(`noreply` の構成は `fail2ban-regex` で数え方を確かめただけ)。
 
 ## References
+- [Proxmox VE User Management](https://pve.proxmox.com/pve-docs/chapter-pveum.html) — OpenID Connect realm、Groups mapping
+- [bpg/terraform-provider-proxmox v0.111.1 docs/resources](https://github.com/bpg/terraform-provider-proxmox/tree/v0.111.1/docs/resources)
+- [Home Assistant core 2026.3.2 proxmoxve](https://github.com/home-assistant/core/tree/2026.3.2/homeassistant/components/proxmoxve)
+- [Argo CD v2.12.1 user management](https://github.com/argoproj/argo-cd/blob/v2.12.1/docs/operator-manual/user-management/index.md)、[accounts.go](https://github.com/argoproj/argo-cd/blob/v2.12.1/util/settings/accounts.go)、[sessionmanager.go](https://github.com/argoproj/argo-cd/blob/v2.12.1/util/session/sessionmanager.go)
+- [argo-helm argo-cd-7.4.4 values.yaml](https://github.com/argoproj/argo-helm/blob/argo-cd-7.4.4/charts/argo-cd/values.yaml)
 - [Keycloak downloads](https://www.keycloak.org/downloads) — 26.8.2
 - [Keycloak Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/index.html) — Passkeys、Conditional flows、LDAP の Import Users
 - [MSADUserAccountControlStorageMapper.java @26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/msad/MSADUserAccountControlStorageMapper.java) — パスワード更新後の `pwdLastSet` / `userAccountControl` の書き込み

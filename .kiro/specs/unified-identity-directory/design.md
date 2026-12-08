@@ -1,14 +1,14 @@
 # Design Document
 
 ## Overview
-**Purpose**: ホームラボの利用者のアカウントを Samba AD の 1 つに揃える。SMB・SSH・メールは Samba AD が直接認証し、Web サービスは Samba AD を LDAP federation で参照する Keycloak が OIDC で認証する。パスワードは Samba AD だけが持ち、どの経路から変更しても全経路に同時に効く。
+**Purpose**: ホームラボの利用者のアカウントを Samba AD の 1 つに揃える。メールは Samba AD が直接認証し、Web サービスは Samba AD を LDAP federation で参照する Keycloak が OIDC で認証する。パスワードは Samba AD だけが持ち、どの経路から変更しても全経路に同時に効く。
 
-**Users**: 利用者は、同じアカウント名とログインパスワードで、NAS の SMB 共有と SSH、メールクライアント、各 Web サービスに入る。Web サービスには Passkey でも入れる。管理者は Samba AD に利用者を作るだけで、連携先ごとの登録をしない。
+**Users**: 利用者は、同じアカウント名とログインパスワードで、メールクライアントと各 Web サービス(Proxmox VE の Web UI を含む)に入る。Web サービスには Passkey でも入れる。管理者は Samba AD に利用者を作るだけで、連携先ごとの登録をしない。
 
-**Impact**: Kanidm(k3s の `kanidm`、`terraform-kanidm/`、`kanidm_unixd`、NAS の Kanidm → tdbsam 同期ジョブ `nas-smb-sync`)を撤去する。新しく Proxmox VM の Samba AD DC と、k3s の Keycloak を置く。OIDC の 6 連携、メール基盤 2 系統、NAS の SMB と SSH の向き先を切り替え、Home Assistant を OIDC に載せる。Gitea のローカル管理者 `giteaadmin` と Home Assistant の owner を統合アカウントに結び付け、両者のローカルのパスワード認証を止める。ArgoCD と Cloudflare Access のグループによる認可を外す。
+**Impact**: Kanidm(k3s の `kanidm`、`terraform-kanidm/`、`kanidm_unixd`、NAS の Kanidm → tdbsam 同期ジョブ `nas-smb-sync`)を撤去する。新しく Proxmox VM の Samba AD DC と、k3s の Keycloak を置く。OIDC の 6 連携とメール基盤 2 系統の向き先を切り替え、Proxmox VE に OIDC の realm を足し、Home Assistant を OIDC に載せる。Gitea のローカル管理者 `giteaadmin` と Home Assistant の owner を統合アカウントに結び付け、両者のローカルのパスワード認証を止める。ArgoCD と Cloudflare Access のグループによる認可を外す。
 
 ### Goals
-- すべての連携先で、Samba AD の同じアカウント名とパスワードで認証が成立する(1.1〜1.5、2.1〜2.3、3.1、3.2、4.2、5.1〜5.3)
+- すべての連携先で、Samba AD の同じアカウント名とパスワードで認証が成立する(1.1〜1.5、4.2、4.7、5.1〜5.3)
 - パスワードの変更が、変更の直後から全経路に効き、旧パスワードは全経路で拒否される(6.1、6.2)
 - Web サービスで Passkey を使え、パスワード単体では入れない(4.3、4.6)
 - 移し替えの前と同じ利用者が、各連携先で同じ利用者として扱われる(4.4)
@@ -17,7 +17,10 @@
 
 ### Non-Goals
 - グループによる連携先ごとの認可(4.5)
-- Gen10 の新 NAS、TrueNAS、Guacamole の撤去、dev-platform 系の移し替え
+- Gen10 の NAS の導入・OS(TrueNAS に決定)・AD 参加(別 spec)、Guacamole の撤去、dev-platform 系の移し替え
+- NAS の AD 連携(SMB の認証と POSIX ログイン。現 NAS の `kanidm_unixd` と同期ジョブの Kanidm からの切り離しを含む)。Gen10 の NAS の spec が扱う
+- ホストの OS ログイン(k3s・VPS・console-pi・PVE ノード・NAS のローカル `tochi`)
+- Crafty Controller(`crafty.fickledev.com`、ローカル admin)と、code-server の VS Code tunnel(Microsoft dev tunnels、GitHub アカウント経由)
 - Kanidm の利用者のパスワードの移行(Kanidm からはハッシュを取り出せない。利用者は Samba AD で新しいパスワードを設定する)
 
 ## Boundary Commitments
@@ -29,7 +32,9 @@
 - Home Assistant の OIDC 化(カスタム統合 `auth_oidc` の導入、owner の結び付け、`kiosk` の削除、ローカルのパスワード認証の無効化、`/` の forward-auth の撤去)
 - Gitea のローカル管理者 `giteaadmin` の統合アカウントへの結び付けと、Gitea のパスワード認証の停止(1.23 以降への更新を含む)
 - メール基盤 2 系統の LDAP 認証とアドレス解決
-- NAS の AD メンバー化(SMB と SSH)と、spec `nas-smb-kanidm-auth` が入れた同期ジョブ一式と tdbsam の登録の撤去
+- Proxmox VE の OIDC realm(Ansible role `proxmox_access`)と、PVE のシステム用アカウントの整理(`terraform@pve` のパスワードの撤去、`ansible@pve` の削除、Home Assistant の `proxmoxve` 連携の API トークン化)
+- ArgoCD のローカル `admin` の無効化
+- メール基盤のシステム用アカウント(`noreply`、`mailmaster`)の AD のサービスアカウント化
 - Kanidm と、Kanidm のためだけにある構成・シークレット・名前解決・監視の撤去
 - steering の Kanidm に関する記述の更新
 
@@ -38,7 +43,8 @@
 - OPNsense の Unbound の設定(手作業。spec `opnsense-iac` が宣言化を扱う)
 - Guacamole の Access アプリ・ポリシー・トンネルの撤去(IdP の参照の付け替えだけを行う)
 - dev-platform 系の OIDC クライアントと、それに依る設定の移し替え
-- spec `nas-smb-kanidm-auth` の文書の変更。その spec の実装物(同期ジョブ一式、`terraform-kanidm/nas.tf`、tdbsam の登録)は Kanidm のためだけにある構成として本 spec が撤去する
+- spec `nas-smb-kanidm-auth` の文書の変更。その spec の実装物のうちコード(同期ジョブ一式、`terraform-kanidm/nas.tf`)は Kanidm のためだけにある構成として本 spec が撤去する
+- NAS の AD 連携(SMB と POSIX ログイン)と、ホストの OS ログイン
 
 ### Allowed Dependencies
 - Proxmox(`terraform/` の `vms`、Debian 12 テンプレート)、PBS(`pbs_backup_targets`)
@@ -50,7 +56,7 @@
 ### Revalidation Triggers
 - Keycloak のメジャー更新。`MSADUserAccountControlStorageMapper` の書き込み対象、Passkey の設定項目、LDAP federation の設定キーが変わりうる
 - terraform-provider-keycloak の更新(完全一致で固定する)
-- Samba のメジャー更新。`old password allowed period`、`idmap_ad` の挙動が変わりうる
+- Samba のメジャー更新。`old password allowed period` の挙動が変わりうる
 - docker-mailserver の更新。既定の `auth-ldap.conf.ext` の `fields` の形が変わると、`dovecot.cf` の上書きが合わなくなる
 - 利用者の印(`uidNumber`)の規則を変える変更
 - DC のホスト名・ドメイン名の変更(証明書、各クライアントの接続先、OPNsense の転送、CoreDNS と VPS の固定が連動する)
@@ -65,8 +71,6 @@
 - OIDC は 6 クライアント。すべて `idm_all_persons` に結ばれ、グループで絞るのは ArgoCD の RBAC と Cloudflare Access のポリシーだけ。MFA は Kanidm ドメインの既定(`credential_type_minimum = mfa`)でアカウント単位にかかる。
 - メールは、VPS の docker-mailserver(Postfix の宛先照合 + submission の認証)と、k3s の `mailbox`(IMAP・LMTP)が、`ldaps.kanidm.fickledev.com` にアプリケーションパスワードで bind する。名前は OPNsense の host override(`192.168.1.151`)、VPS の `/etc/hosts`(`vps_proxy_static_dns_overrides`)、k3s の CoreDNS の上書き(`coredns-custom` の `mailbox.server`。kanidm の Service に固定)で解決する。
 - NAS は `kanidm_unixd` で SSH ログインを受ける。SMB は spec `nas-smb-kanidm-auth` の実装で、Kanidm の RADIUS 秘密を tdbsam へ写す同期ジョブ(`nas-smb-sync` の service と timer、`files/nas-smb-sync.py`、読み取り用のサービスアカウント `nas_smb_sync`)を通して Kanidm の利用者を受ける。共有は `force user` / `force group = nextcloud` で、`valid users` は無い。tdbsam の登録は `nextcloud` と `tochi`(同期ジョブが登録)。NAS には Kanidm の人間の利用者のファイルとホームは無い。
-- `nextcloud` の SMB 資格情報の消費者は無い。k3s の Nextcloud は共有を NFS(`all_squash` で `nextcloud`)でマウントし、SMB を使わない(`smbstatus` は 0 件)。`NEXTCLOUD_SMB_USER` は `force user` と NFS の所有者の名前として使われ、`NEXTCLOUD_SMB_PASSWORD` は tdbsam の `nextcloud` の登録にだけ使われる。
-- NAS にはローカル管理者 `tochi`(uid 1001、`sudo` 所属、Ansible の接続ユーザー)と `debian` がある。
 - Kanidm を介さない独自アカウント:
   - Gitea 1.22.6: 利用者はローカルの管理者 `giteaadmin`(uid 1)だけ。認証ソースは id 3 の `kanidm`(OAuth2)で、OAuth2 で入った利用者は 0。role の既定値 `gitea_admin` は host_vars で `giteaadmin` に上書きされている。
   - Home Assistant 2026.3.2(chart `pajikos/home-assistant` 0.3.49、gitops-apps の `apps/home-assistant`): ローカルアカウントは owner(ユーザー名はメールアドレス形式)、`kiosk`(system-users)、システム生成の `Home Assistant Content`。`/` は forward-auth の後ろにあり、HA 自身のログインも求める(二重)。`/api` は `local-whitelist` だけ。Service が LoadBalancer で `172.16.0.150`〜`152` の `8080` に直接公開され、forward-auth を通らない経路がある。
@@ -81,8 +85,6 @@
 graph LR
     User --> Browser
     User --> MailClient
-    User --> SmbClient
-    User --> SshClient
     Browser --> CfAccess
     Browser --> Traefik
     Traefik --> OAuth2Proxy
@@ -99,20 +101,19 @@ graph LR
     Nextcloud --> Keycloak
     Hermes --> Keycloak
     HomeAssistant --> Keycloak
+    Browser --> Proxmox
+    Proxmox --> Keycloak
     Keycloak --> KeycloakDb
     Keycloak --> SambaAD
     MailClient --> Dms
     MailClient --> Dovecot
     Dms --> SambaAD
     Dovecot --> SambaAD
-    SmbClient --> Nas
-    SshClient --> Nas
-    Nas --> SambaAD
 ```
 
 - **Selected pattern**: ディレクトリ 1 つ(Samba AD)+ OIDC の仲介 1 つ(Keycloak)。パスワードと利用者の実体は Samba AD だけが持ち、Keycloak は検証と書き戻しを LDAP で Samba AD に委ねる。
-- **Domain boundaries**: パスワードを検証するのは Samba AD だけ(LDAP bind、NTLM、Kerberos)。Keycloak が独自に持つのは、Passkey・OTP の資格情報、セッション、AD から取り込んだ利用者の写し(federation link 付き)だけ。連携先は OIDC か LDAP か winbind で Samba AD に聞き、利用者を独自に登録しない。
-- **利用者の印**: 利用者は `uidNumber` を持つ。サービスアカウントは持たない。Keycloak・Postfix・Dovecot はフィルタ `(uidNumber=*)` で、NAS は `idmap_ad` が `uidNumber` の無いアカウントを解決しないことで、サービスアカウントを利用者として扱わない。グループは条件に使わない。
+- **Domain boundaries**: パスワードを検証するのは Samba AD だけ(LDAP bind、NTLM、Kerberos)。Keycloak が独自に持つのは、Passkey・OTP の資格情報、セッション、AD から取り込んだ利用者の写し(federation link 付き)だけ。連携先は OIDC か LDAP で Samba AD に聞き、利用者を独自に登録しない。
+- **利用者の印**: 利用者は `uidNumber` を持つ。サービスアカウントは持たない。Keycloak・Postfix・Dovecot はフィルタ `(uidNumber=*)` で、サービスアカウントを利用者として扱わない。グループは条件に使わない。
 - **Existing patterns preserved**: VM は `terraform/locals.tf` の `vms` + Ansible role。k3s のワークロードは gitops-apps。IdP の宣言は独立した Terraform ルートモジュールと HCP ワークスペース。シークレットは Infisical(Ansible は `lookup('env')`、Terraform は `TF_VAR_`、k8s は `InfisicalStaticSecret`)。人間の利用者は宣言しない。
 - **New components rationale**: Samba AD は Kerberos・NT ハッシュ・LDAP 書き込みを持つ唯一の選択肢として、Keycloak は Samba AD が持たない OIDC と Passkey のために置く。
 
@@ -125,7 +126,6 @@ graph LR
 | IdP の宣言 | Terraform + `keycloak/keycloak` 5.11.0(完全一致で固定) | realm、LDAP federation、フロー、クライアント | HCP ワークスペース `keycloak-identity` |
 | DB | CNPG `postgres-cluster`(既存) | Keycloak の DB | `Database` リソースで追加 |
 | LDAPS の証明書 | certbot + `python3-certbot-dns-cloudflare`(Debian パッケージ) | `dc1.ad.fickledev.com` の公開 CA 証明書 | DNS-01 |
-| NAS | Samba 4.17 / winbind(`idmap_ad`、rfc2307) | AD メンバー。SMB と SSH の認証 | 既存の NAS |
 | メール | docker-mailserver v16.0.0(既存)、Dovecot 2.4.0(既存) | LDAP の検索 + bind で認証、`mail` 属性で宛先を解決 | ダイジェストは変えない |
 | Git ホスティング | Gitea 1.22.6 → 28.4.0(2026-11-15 公開の最新安定版。1.28 から番号の `1.` が外れた) | OIDC だけでログインさせる | `ENABLE_PASSWORD_SIGNIN_FORM` は 1.23.0 で入った。中間版を経由せずに上げられる |
 | Home Assistant の OIDC | `auth_oidc`(hass-oidc-auth)v1.4.0、`hass-oidc-auth.zip` の sha256 `b0d27b8128ccc9bdca9f0962fd5fa44c5c790c34fa6c01851b73a8ac4b43a0fb` | HA の OIDC ログイン | 上流の最小対応版は HA 2025.11。結び付けとローカル認証の無効化の挙動はローカル実験で確認済み |
@@ -142,7 +142,7 @@ terraform-keycloak/                      # terraform-kanidm/ と同じ形の独�
 ├── realm.tf                             # realm fickledev、Passkey、パスワード方針なし、ユーザープロファイル
 ├── federation.tf                        # LDAP federation(AD、WRITABLE)
 ├── flows.tf                             # browser flow(Passkey か、パスワード + 第 2 要素)
-├── clients.tf                           # OIDC クライアント 7 件
+├── clients.tf                           # OIDC クライアント 8 件
 └── README.md                            # ブートストラップと適用手順
 ansible/roles/samba_ad_dc/
 ├── defaults/main.yml                    # レルム、ドメイン、ホスト名、サービスアカウント名
@@ -152,8 +152,10 @@ ansible/roles/samba_ad_dc/
 └── handlers/main.yml
 ansible/playbooks/samba_ad_dc.yml
 ansible/inventory/host_vars/samba-ad/main.yml
-ansible/roles/nas/tasks/ad_member.yml    # winbind、NSS、PAM、sudoers、AD への参加
-ansible/roles/nas/templates/sudoers-domain-users.j2
+ansible/roles/proxmox_access/
+├── defaults/main.yml                    # realm 名、issuer、client_id、管理者グループ名
+└── tasks/main.yml                       # OIDC realm、グループと ACL、ansible@pve の削除、terraform@pve のパスワードが無いことの確かめ
+ansible/playbooks/proxmox_access.yml
 gitops-apps/apps/keycloak/
 ├── namespace.yaml
 ├── deployment.yaml                      # Keycloak(start、proxy-headers、hostname)
@@ -172,14 +174,9 @@ gitops-apps/apps/postgres/keycloak-database.yaml   # CNPG Database keycloak
 - `.github/workflows/ci.yml` — Terraform の matrix の `terraform-kanidm` を `terraform-keycloak` にする。`ruff check` / `ruff format --check` の対象から `ansible/roles/nas/files/nas-smb-sync.py` を外す
 - `ansible/inventory/inventory.yml` — `samba-ad` ホストを追加する(`target_hosts` と専用グループ)
 - `ansible/inventory/host_vars/pbs/main.yml` — `pbs_backup_targets` に `samba-ad` を追加する
-- `ansible/playbooks/site.yml` — `samba_ad_dc.yml` を `nas` より前に import する
-- `ansible/playbooks/nas.yml` — `kanidm_unixd` と `systemd_failure_notify` を外す(後者は同期ジョブの `OnFailure` のためだけに置かれている。NAS への `systemd_failure_notify` の適用は `host_health.yml` に残る)
-- `ansible/inventory/host_vars/nas/main.yml` — `kanidm_unixd_*` を削り、AD メンバーの変数を置く
-- `ansible/roles/nas/tasks/main.yml` — `smb_kanidm_sync.yml` の import を外し、`ad_member.yml` を import する
-- `ansible/roles/nas/tasks/smb_share.yml`・`templates/smb.conf.j2` — `security = ADS` に変え、tdbsam の `nextcloud` の登録(資格情報の確かめと `smbpasswd -a`)と `nas_smb_password` の assert をやめる。`force user` / `force group` は既にあるので変えない
-- `ansible/roles/nas/defaults/main.yml` — `nas_smb_password` と `nas_smb_sync_*` を削る。`nas_smb_user`(`NEXTCLOUD_SMB_USER`)は残す
-- `ansible/roles/nas/handlers/main.yml` — `Reload systemd daemon` と `Restart nas-smb-sync timer` を削る(同期ジョブだけが使う)
-- `ansible/roles/mailserver/{defaults/main.yml,templates/compose.yaml.j2,templates/dovecot.cf.j2,templates/ldap.conf.j2}` — 接続先とフィルタを Samba AD に変える。`templates/user-patches.sh.j2` とその配置タスクを削る
+- `ansible/playbooks/site.yml` — `samba_ad_dc.yml` と `proxmox_access.yml` を import する
+- NAS(`ansible/playbooks/nas.yml`、`ansible/inventory/host_vars/nas/main.yml`、`ansible/roles/nas/{tasks/main.yml,defaults/main.yml,handlers/main.yml}`)— 撤去の段階で、`kanidm_unixd` の適用、`smb_kanidm_sync.yml` の import、`kanidm_unixd_*`・`nas_smb_sync_*` の変数、同期ジョブだけが使う handler を外す(NAS が Gen10 へ移行済みであることが前提。KanidmRemoval)
+- `ansible/roles/mailserver/{defaults/main.yml,tasks/main.yml,templates/compose.yaml.j2,templates/dovecot.cf.j2,templates/ldap.conf.j2}`、`ansible/inventory/host_vars/vps/main.yml` — 接続先とフィルタを Samba AD に変える。`noreply` と `mailmaster` を AD の passdb にする。`templates/user-patches.sh.j2` とその配置タスク、`noreply.passwd` の配置、`MASTER_PASSWORD` を削る
 - `ansible/roles/vps_proxy/defaults/main.yml` — `vps_proxy_static_dns_overrides` を `dc1.ad.fickledev.com` → `192.168.1.203` に置き換える
 - `ansible/roles/gitea/{defaults/main.yml,tasks/main.yml,tasks/_oidc_auth_source.yml}`、`ansible/inventory/host_vars/gitea/main.yml` — `gitea_version`、認証ソース名・発見 URL・秘密の供給元、`[oauth2_client]` の 3 項目、`[service]` の 3 項目、`gitea_admin_create: false` と `gitea_admin_password`(`GITEA_ADMIN_PASSWORD`)の削除
 - `ansible/roles/argocd/{defaults/main.yml,templates/argocd-helmchart.yaml.j2}` — issuer、groups の要求と RBAC
@@ -188,7 +185,7 @@ gitops-apps/apps/postgres/keycloak-database.yaml   # CNPG Database keycloak
 - `ansible/inventory/group_vars/all/vault.yml.example` — 変数名の一覧を更新する(`vault_nas_smb_sync_kanidm_token` を削る)
 - `docs/mail-client-setup.md` — アプリケーションパスワードの手順を、ログインパスワードでの設定に書き換える
 - `.kiro/steering/{product,tech,structure}.md` — 認証基盤の記述を Samba AD + Keycloak にする
-- gitops-apps: `apps/oauth2-proxy/{deployment,infisical-secret,error-redirect-middleware}.yaml`、`apps/common/middlewares.yaml`、`apps/code-server/deployment.yaml`、`apps/hermes-agent/{values.yaml,README.md}`、`apps/nextcloud/{scripts/configure.sh,scripts/reassign-account.sh,infisical-secrets.yaml}`、`apps/mailbox/{configmap,deployment,service,networkpolicy,clamav}.yaml`、`apps/postgres/{postgres-cluster.yaml,kustomization.yaml}`、`apps/home-assistant/values.yaml`(`auth_oidc` の導入、`configuration`、`/` の Ingress の forward-auth の middleware の削除)、`apps/coredns-custom/configmap.yaml`(`mailbox.server` を `samba-ad.server` に置き換える)、`.kiro/steering/product.md`(認証基盤の記述)
+- gitops-apps: `apps/oauth2-proxy/{deployment,infisical-secret,error-redirect-middleware}.yaml`、`apps/common/middlewares.yaml`、`apps/code-server/deployment.yaml`、`apps/hermes-agent/{values.yaml,README.md}`、`apps/nextcloud/{scripts/configure.sh,scripts/reassign-account.sh,infisical-secrets.yaml}`、`apps/mailbox/{configmap,deployment,service,networkpolicy,clamav,kustomization}.yaml`(`infisical-mailbox-master-secret.yaml` を削除)、`apps/postgres/{postgres-cluster.yaml,kustomization.yaml}`、`apps/home-assistant/values.yaml`(`auth_oidc` の導入、`configuration`、`/` の Ingress の forward-auth の middleware の削除)、`apps/coredns-custom/configmap.yaml`(`mailbox.server` を `samba-ad.server` に置き換える)、`.kiro/steering/product.md`(認証基盤の記述)
 - 削除: `terraform-kanidm/`(`nas.tf` を含む)、`ansible/roles/kanidm_unixd/`、`ansible/roles/mailserver/templates/user-patches.sh.j2`、`ansible/roles/nas/tasks/smb_kanidm_sync.yml`、`ansible/roles/nas/files/nas-smb-sync.py`、`ansible/roles/nas/templates/nas-smb-sync.{service,timer}.j2`、`scripts/test_nas_smb_sync.py`、gitops-apps の `apps/kanidm/`
 
 ## System Flows
@@ -243,26 +240,32 @@ sequenceDiagram
 |-------------|---------|------------|------------|-------|
 | 1.1 | アカウントは Samba AD だけ | SambaAdDc, KeycloakFederation | LDAP federation(Import は写し) | — |
 | 1.2 | 同じ名前とパスワード | 全体 | `sAMAccountName` + AD のパスワード | 全フロー |
-| 1.3 | 連携先のローカルユーザーを使わない | NasAdMember, MailAuth, RelyingParties | tdbsam の登録の撤去、LDAP 認証、Gitea の `ENABLE_PASSWORD_SIGNIN_FORM=false`、HA の `auth_providers: []` | — |
-| 1.4 | 別の資格情報を使わない | MailAuth, NasAdMember | アプリケーションパスワード・RADIUS 秘密の不使用 | — |
+| 1.3 | 連携先のローカルユーザーを使わない | MailAuth, RelyingParties, PveAccess | LDAP 認証、Gitea の `ENABLE_PASSWORD_SIGNIN_FORM=false`、HA の `auth_providers: []` | — |
+| 1.4 | 別の資格情報を使わない | MailAuth, KanidmRemoval | アプリケーションパスワード・RADIUS 秘密の不使用。ログインを経て発行され失効できるトークン(Nextcloud の Login Flow v2、HA の長期アクセストークン)は対象外 | — |
 | 1.5 | Keycloak 独自の利用者で認証しない | KeycloakRealm | master realm はサービスクライアントだけ、federation | — |
-| 2.1〜2.3 | SMB の認証 | NasAdMember | `security = ADS`、winbind | — |
-| 3.1, 3.2 | SSH ログイン | NasAdMember | `idmap_ad`、pam_winbind | — |
+| 1.6 | ArgoCD の `admin` を無効にする | RelyingParties | `configs.cm` の `admin.enabled: false` | — |
+| 2, 3 | SMB・POSIX ログイン | — | 本 spec では扱わない(Gen10 の NAS の spec) | — |
 | 4.1 | OIDC の受け持ち | KeycloakClients, RelyingParties | issuer `https://id.fickledev.com/realms/fickledev` | Web ログイン |
 | 4.2 | AD のパスワードで認証 | KeycloakFederation | LDAP bind | Web ログイン |
 | 4.3 | Passkey | KeycloakRealm, KeycloakFlows | `passwordless_passkeys_enabled` | Web ログイン |
 | 4.4 | 同じ利用者として扱う | RelyingParties | Nextcloud の soft auto provision、Gitea のメール一致の自動結び付け、HA の `automatic_user_linking` | — |
-| 4.5 | グループの認可を持たない | ArgoCdOidc, CfAccess, NasAdMember | `policy.default`、`login_method`、`uidNumber` | — |
+| 4.5 | グループの認可を持たない | ArgoCdOidc, CfAccess, PveAccess | `policy.default`、`login_method`、`uidNumber` | — |
 | 4.6 | パスワード単体を拒否 | KeycloakFlows | realm の browser flow | Web ログイン |
+| 4.7 | PVE の Web UI を OIDC で | PveAccess, KeycloakClients | PVE の OIDC realm `fickledev` | Web ログイン |
+| 4.8 | `root@pam` を日常のログインに使わない | PveAccess | 人間の管理者権限を realm `fickledev` のグループに与える | — |
 | 5.1, 5.2 | IMAP・SMTP の認証 | MailAuth | 検索 + bind | メール |
 | 5.3 | 宛先の解決 | MailAuth | `mail` 属性、`userdb ldap` | メール |
 | 5.4 | 既定設定の打ち消しに依らない | MailAuth | `dovecot.cf` の公式上書き、`user-patches.sh` の撤去 | — |
+| 5.5 | `noreply`・`mailmaster` を AD で認証 | MailAuth, SambaAdDc | AD のサービスアカウント、LDAP bind | メール |
 | 6.1, 6.2 | パスワードの一元的な変更 | SambaAdDc, KeycloakFederation | WRITABLE、`old password allowed period = 0` | パスワードの変更 |
 | 7.1〜7.4 | Kanidm の撤去 | KanidmRemoval | 削除するファイル・資源の一覧 | 移行 |
 | 8.1 | 宣言 | SambaAdDc, KeycloakDeploy, KeycloakRealm | Ansible、gitops-apps、Terraform | — |
 | 8.2 | 人間の利用者を宣言しない | 全体 | 利用者の作成は手作業 | — |
 | 8.3 | シークレットは Infisical | 全体 | Infisical のキー一覧 | — |
-| 8.4 | 冪等 | SambaAdDc, NasAdMember, KeycloakRealm | 状態を確かめてから変える | — |
+| 8.4 | 冪等 | SambaAdDc, KeycloakRealm, PveAccess | 状態を確かめてから変える | — |
+| 9.1 | HA の `proxmoxve` を API トークンに | PveAccess | 未決(HA 2026.3.2 はトークン非対応) | — |
+| 9.2 | `terraform@pve` はトークンだけ | PveAccess | ユーザーの作り直し(手作業 9) | — |
+| 9.3 | `ansible@pve` を持たない | PveAccess | `pveum user delete` | — |
 
 ## Components and Interfaces
 
@@ -271,10 +274,10 @@ sequenceDiagram
 | SambaAdDc | VM / Ansible | ドメイン、方針、サービスアカウント、TLS | 1.1, 6.1, 6.2, 8.1, 8.3, 8.4 | Proxmox (P0), Cloudflare DNS-01 (P0) | State |
 | KeycloakDeploy | k3s / gitops-apps | Keycloak の稼働と公開 | 4.1, 8.1, 8.3 | CNPG (P0), Traefik (P0), cloudflared (P0) | — |
 | KeycloakRealm | Terraform | realm、federation、フロー | 1.5, 4.2, 4.3, 4.6, 6.1 | SambaAdDc (P0) | State |
-| KeycloakClients | Terraform | OIDC クライアント 7 件 | 4.1, 4.5 | KeycloakRealm (P0) | API |
+| KeycloakClients | Terraform | OIDC クライアント 8 件 | 4.1, 4.5, 4.7 | KeycloakRealm (P0) | API |
 | RelyingParties | Ansible / gitops-apps / Terraform | 各連携先の向き先と、ローカルアカウントの結び付け・パスワード認証の停止 | 1.3, 4.1, 4.4, 4.5 | KeycloakClients (P0) | — |
 | MailAuth | Ansible / gitops-apps | メールの認証と宛先解決 | 1.3, 1.4, 5.1〜5.4 | SambaAdDc (P0) | — |
-| NasAdMember | Ansible | NAS の SMB と SSH | 1.3, 1.4, 2.1〜2.3, 3.1, 3.2, 4.5 | SambaAdDc (P0) | — |
+| PveAccess | Ansible | PVE の OIDC realm とシステム用アカウント | 4.7, 4.8, 8.4, 9.1〜9.3 | KeycloakClients (P0) | State |
 | KanidmRemoval | 全リポジトリ | Kanidm の撤去 | 7.1〜7.4 | すべての切り替えの完了 (P0) | — |
 
 ### ディレクトリ
@@ -292,10 +295,11 @@ sequenceDiagram
 - `smb.conf` に `old password allowed period = 0`、`tls enabled = yes`、`tls keyfile` / `tls certfile` / `tls cafile` に certbot の `live/dc1.ad.fickledev.com/` を指定する。`ldap server require strong auth` は既定(`yes`)のまま。平文の 389 での simple bind は拒否される。
 - パスワードの方針: `samba-tool domain passwordsettings set --max-pwd-age=0`。それ以外(複雑性、最短長 7、履歴 24、ロックアウトなし)は Samba の既定。
 - `Domain Users` に `gidNumber = 10000` を付ける。
-- `Administrator` は `uidNumber` を持たないので、Keycloak・メール・NAS のどこにも入れない。用途は NAS の AD 参加(`net ads join`)だけ。DC の日常の管理は DC 上の root(Ansible)が `samba-tool` で行う。
+- `Administrator` は `uidNumber` を持たないので、Keycloak とメールのどちらにも入れない。DC の日常の管理は DC 上の root(Ansible)が `samba-tool` で行う。
 - サービスアカウント(`uidNumber` を持たない。パスワードは Infisical):
   - `keycloak-ldap`: `CN=Users` に継承専用で、user オブジェクトに対する Reset Password(`00299570-246d-11d0-a768-00aa006e0529`)と Write Property(全属性)の ACE を与える
   - `mail-ldap-search`: 既定の Authenticated Users の読み取り権限だけ
+  - `noreply`(VPS の docker-mailserver の通知送信用)と `mailmaster`(Dovecot の master user): 自分の DN で bind できればよく、特別な権限は無い。`mail` を持たない(宛先にならない)
 - 人間の利用者は宣言しない。
 
 **Dependencies**
@@ -305,7 +309,7 @@ sequenceDiagram
 **Contracts**: State [x]
 
 ##### State Management
-- **State model**: `sam.ldb`。宣言の対象は、ドメインの存在、方針の値、`Domain Users` の `gidNumber`、サービスアカウント 2 件の存在とパスワード、`keycloak-ldap` の ACE 2 件。
+- **State model**: `sam.ldb`。宣言の対象は、ドメインの存在、方針の値、`Domain Users` の `gidNumber`、サービスアカウント 4 件の存在とパスワード、`keycloak-ldap` の ACE 2 件。
 - **Idempotency**: provision は `/var/lib/samba/private/sam.ldb` が無いときだけ行う。サービスアカウントは `samba-tool user show` で存在を確かめてから作る。パスワードは `ldapwhoami` 相当の bind(LDAPS、`ldapsearch -b "" -s base`)で確かめ、失敗したときだけ `samba-tool user setpassword` する(`smb_share.yml` の資格情報の確かめ方と同じ)。ACE は `samba-tool dsacl get` の出力に同じ文字列があるときは足さない。方針は `samba-tool domain passwordsettings show` の値と比べる。
 - 秘密は標準入力か環境変数で渡し、`no_log: true` にする。
 
@@ -372,8 +376,11 @@ sequenceDiagram
 | `hermes-dashboard` | public | `https://hermes.fickledev.com/auth/callback` | S256 | hermes ダッシュボード |
 | `cloudflare-access` | confidential | `https://fickledev.cloudflareaccess.com/cdn-cgi/access/callback` | S256 | Cloudflare Access |
 | `home-assistant` | public | `https://ha.fickledev.com/auth/oidc/callback` | S256 | Home Assistant(`auth_oidc`) |
+| `proxmox` | confidential | `https://192.168.1.10:8006`、`https://192.168.1.2:8006` | なし | Proxmox VE の OIDC realm `fickledev` |
 
 - `home-assistant` には固定値の claim マッパー(`keycloak_openid_hardcoded_claim_protocol_mapper`、claim `groups`、`claim_value_type = "JSON"`、値 `["admins"]`、ID トークンに載せる)を付ける。`auth_oidc` の既定 `roles.admin = "admins"` により、ログインした利用者は全員 HA の管理者になる(4.5 の帰結。グループによる連携先ごとの認可を持たない)。`auth_oidc` のロールは利用者の初回作成時にだけ適用される。
+
+- `proxmox` にも同じ形の固定値の claim マッパー(claim `groups`、値 `["admins"]`)を付ける。PVE は claim の値 `admins` を PVE のグループ `admins-fickledev` に写す(PveAccess)。redirect URI は PVE の GUI が送る `location.origin`(`pvemanagerlib.js`)で、パスを持たない。
 
 - confidential クライアントの秘密は Terraform が生成せず、Infisical の値を `client_secret` に与える。消費者は同じキーを読む。`terraform-kanidm` のように出力を手で Infisical へ写す手順を無くす。
 - すべてのクライアントで、全利用者がログインできる(グループやロールで絞らない、4.5)。
@@ -397,6 +404,9 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 
 - **oauth2-proxy**: `--oidc-issuer-url=https://id.fickledev.com/realms/fickledev`、`--client-id=forward-auth`。`--oidc-email-claim=preferred_username` と `--insecure-oidc-allow-unverified-email` を削る(Keycloak は検証済みの `email` を返す)。`--extra-jwt-issuers` の Kanidm の `devplatform-gateway` を削る。秘密は `TF_VAR_oidc_forward_auth_client_secret`。
 - **ArgoCD**: `argocd_oidc_issuer` を Keycloak に、`oidc.config` の `name` を `Keycloak` にする。`requestedScopes` から `groups`、`requestedIDTokenClaims` を削る。`policy.default: role:admin`、`policy.csv` の `g` 行を削る。
+  - ローカルの `admin` を無効にする(1.6): `argocd-helmchart.yaml.j2` の `configs.cm` に `admin.enabled: false` を足し、`helmcharts.cattle.io/force-upgrade` の値を更新する。`argocd-cm` は k3s の HelmChart(chart `argo-cd` 7.4.4、ArgoCD v2.12.1)が Helm で管理しており、chart の既定は `admin.enabled: true`。
+  - v2.12.1 の挙動(`util/settings/accounts.go`、`util/session/sessionmanager.go`、`util/settings/settings.go`): 無効にした `admin` はパスワードでのログインが `Account admin is disabled` で拒否され、`admin` に発行済みのトークンも検証で拒否される。起動時の初期パスワード(`argocd-initial-admin-secret`)の生成も行われない。稼働中の `argocd-secret` は `admin.password`・`admin.passwordMtime`・`server.secretkey` だけで `admin.tokens` は無く、`argocd-initial-admin-secret` も無い(2026-12-09 に名前で確認)。`admin.password` のハッシュは残るが、無効な間は使われない。
+  - 適用の順序: Keycloak でのログインが admin として成立する(`policy.default: role:admin`)ことを確かめてから、同じ適用か後の適用で `admin` を無効にする。無効にした後に Keycloak が止まると ArgoCD の UI と `argocd login --sso` には入れない。そのときの操作は kubeconfig と `kubectl`(steering の Cluster Management)で行う。
 - **Gitea**:
   - 認証ソース: id 3 の `kanidm` を `keycloak` に改名して使い続ける(手作業 6)。発見 URL を Keycloak に、秘密を `TF_VAR_oidc_gitea_client_secret` にする。スコープから `groups` を削る。`--admin-group` は使わない(AdminGroup が空なら既存の管理者権限は保たれる)。
   - 結び付け(4.4): 利用者はローカルの管理者 `giteaadmin`(uid 1)だけで、OAuth2 で入った利用者は 0。ユーザー名は変えない。`giteaadmin` のメールを運用者の AD の `mail` に合わせ(手作業 6)、app.ini の `[oauth2_client]` に `ENABLE_AUTO_REGISTRATION = true`、`ACCOUNT_LINKING = auto`、`USERNAME = preferred_username` を足す(既存の `gitea_app_ini_base_settings` に追加)。初回の OIDC ログインで、作成しようとした利用者がメールで既存の `giteaadmin` と重複し、`auto` によって `giteaadmin` に外部 ID が結び付く(28.4.0 の `routers/web/auth/auth.go` の `createUserInContext`。管理者のまま新しい利用者を作らずに結び付くことはローカル実験で確認済み)。自動登録の分岐は `DISABLE_REGISTRATION` を見ない(既存の `true` のまま)。
@@ -434,6 +444,39 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
   - LoadBalancer の Service(`172.16.0.150`〜`152:8080`)が forward-auth を通らずに HA へ届く経路は残る。`auth_providers: []` の後は、この経路でも OIDC か長期アクセストークンでしか入れない。
 - **Beszel**: `beszel_hub_trusted_user_email` を、Cloudflare Access が渡す `email` = 運用者の AD の `mail`(`tochi@fickledev.com`)にする。
 
+### Proxmox VE
+
+#### PveAccess(`ansible/roles/proxmox_access`)
+
+| Field | Detail |
+|-------|--------|
+| Intent | PVE の Web UI に Keycloak の OIDC でログインさせ、PVE のシステム用アカウントをトークンだけにする |
+| Requirements | 4.7, 4.8, 8.4, 9.1, 9.2, 9.3 |
+
+**Responsibilities & Constraints**
+- n100 と hp-z440 は同じクラスタ `cluster0`(2 ノード)で、`/etc/pve` は共有。realm・グループ・ACL・ユーザーはクラスタに 1 つずつで、role は `proxmox_nodes` の 1 台で `run_once` で適用する。稼働中の realm は `pam` と `pve` だけ(`/etc/pve/domains.cfg` は無い)。
+- OIDC realm `fickledev`(PVE 9.3.1、libpve-access-control 9.2.4 の `PVE/Auth/OpenId.pm` の項目):
+  - `issuer-url = https://id.fickledev.com/realms/fickledev`、`client-id = proxmox`、`client-key` は `TF_VAR_oidc_proxmox_client_secret`
+  - `username-claim = preferred_username`(作成後は変えられない。ユーザー ID は `<sAMAccountName の小文字>@fickledev`)。Keycloak の `edit_username_allowed = false` により、利用者は自分のユーザー名を変えられない(PVE の文書の注意)
+  - `scopes = openid email profile`、`autocreate = 1`、`groups-claim = groups`、`groups-autocreate = 0`、`groups-overwrite = 1`、`default = 1`、`query-userinfo` は既定(1)
+- 権限: autocreate で作られたユーザーには ACL が付かない。PVE のグループ `admins-fickledev` を作り、`/` に `Administrator`(propagate)を与える。Keycloak の `proxmox` クライアントの固定値の claim `groups = ["admins"]` が、ログインのたびに全利用者をこのグループに入れる(4.5 の帰結。グループで利用者を絞らない)。人間のユーザー ID と ACL はコードに書かない(8.2)。
+- MFA(4.6): OIDC のコールバック(`PVE/API2/OpenId.pm` の `login`)は認可コードの検証の後にチケットを発行し、PVE 側の TFA を通らない。OIDC realm には `tfa` の項目も無い。MFA は Keycloak の browser flow だけで掛かる。`acr-values` は使わない(PVE は返された `acr` を検査しない)。
+- `root@pam`(4.8): PVE の仕組み上削除できないので残す。人間の日常のログインは realm `fickledev` で行う。`root@pam` のトークン(`ansible`、`terraform`)と、ノードへの root の SSH(Ansible の接続ユーザー)は変えない。
+- `ansible@pve`(9.3): `pveum user delete ansible@pve` で消す(ユーザーとともにトークン `ansible` と `/` の `Administrator` の ACL も消える)。存在するときだけ実行する。2026-12-02〜12-09 の `pveproxy` のアクセスログに `ansible@pve` の記録は無い。
+- `terraform@pve`(9.2): PVE には、ユーザーを残したままパスワードだけを消す API・CLI が無い(`change_password` は 8 文字以上の値を必須とし、`update_user` に password は無い。shadow のエントリを消すのはユーザーの削除だけ)。そのため手作業 9 でユーザーを作り直す。role は `/etc/pve/priv/shadow.cfg` に `terraform:` の行が無いことを、値を出さずに数えて確かめ(`grep -c`)、あれば失敗させる。
+- Home Assistant の `proxmoxve`(9.1): 現在は UI の config entry(`host = 192.168.1.2`、`username = root`、`realm = pam`、password)で、hp-z440 の `root@pam` の API アクセスは全件が k3s-agent-z440(`192.168.1.152`。HA の Pod のノード)から来ている(2026-12-02〜12-09 のアクセスログ)。HA 2026.3.2 の統合は API トークンに対応しておらず(`config_flow.py` と `coordinator.py` が `ProxmoxAPI(..., password=...)` だけを渡す)、トークンの入力は 2026.4.0 で入った。切り替えの方法は未決(HA の更新の要否。research.md の未確認事項)。
+
+**Contracts**: State [x]
+
+##### State Management
+- **State model**: `/etc/pve/domains.cfg`(realm)、`/etc/pve/user.cfg`(グループ、ACL、ユーザー、トークン)、`/etc/pve/priv/shadow.cfg`。
+- **Idempotency**: `pveum realm list`・`pveum group list`・`pveum acl list`・`pveum user list` の出力を見て、無いものだけを足し、値の異なる realm の項目だけを `pveum realm modify` で直す。`client-key` は読み戻して比べられないので、realm の作成時にだけ渡す(値を変えるときは手作業で `pveum realm modify`)。`client-key` は `no_log: true` で渡す。
+- 宣言の手段: Terraform(`terraform/` の bpg/proxmox 0.111.1)は `proxmox_realm_openid`・`proxmox_acl` を持つが、Terraform のトークン(`TerraformProvisioner`)は `Realm.Allocate`・`Group.Allocate`・`Permissions.Modify` を持たず、realm・グループ・ACL を作れない。Terraform に権限を足さず、ノードの root の SSH(既存の `proxmox_nodes` の Ansible)で `pveum` を使う。
+
+**Implementation Notes**
+- PVE のノードは `id.fickledev.com` の発見 URL・トークン・JWKS に HTTPS で届く必要がある(到達は未確認)。
+- Risks: Keycloak が止まると、PVE の Web UI には `root@pam` でしか入れない。
+
 ### メール
 
 #### MailAuth
@@ -443,43 +486,36 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
   - `LDAP_SERVER_HOST=ldaps://dc1.ad.fickledev.com`、`LDAP_SEARCH_BASE=CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_DN=CN=mail-ldap-search,CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_PW` は `MAIL_LDAP_SEARCH_PASSWORD`
   - `LDAP_QUERY_FILTER_USER=(&(objectClass=user)(mail=%s)(uidNumber=*))`。エイリアスとグループは `(&(objectClass=group)(mail=%s))`(AD のグループは `mail` を持たないので常に 0 件。空フィルタを避ける既存の理由のまま)
   - `DOVECOT_PASSDB_LDAP_FILTER=(&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*))`
-  - `dovecot.cf`: 既定の `passdb ldap` に `bind = yes` を足し、`fields` の `user = %{ldap:sAMAccountName}` と `password = %{ldap:userPassword | default}` を上書きする。Kanidm 用の `bind_userdn` / `ldap_base` 等の記述を削る。`noreply` と master user の passdb、`userdb static` は変えない
-  - `user-patches.sh` とその配置を削る
-  - 未決(ユーザー判断待ち): `noreply`(passwd-file の passdb にあるローカルのアカウント。Nextcloud の通知の送信に使う)の扱い。本書は現状の設定を変えない前提で書いているが、統合アカウント以外のアカウントを許容する根拠は無い
+  - `dovecot.cf`: 既定の `passdb ldap` に `bind = yes` と `username_filter = !{{ mailserver_noreply_address }}` を足し、`fields` の `user = %{ldap:sAMAccountName}` と `password = %{ldap:userPassword | default}` を上書きする。Kanidm 用の `bind_userdn` / `ldap_base` 等の記述を削る。`userdb static` は変えない
+  - `noreply`(5.5): passwd-file の `passdb noreply` を `passdb noreply-ldap { driver = ldap; username_filter = {{ mailserver_noreply_address }}; passdb_ldap_bind = yes; passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user | username})); result_failure = return-fail }` に置き換える。ログイン名 `noreply@fickledev.com` のローカル部で AD のサービスアカウント `noreply` を検索し、その DN で bind する。`uidNumber` の条件は付けない
+  - 既定の `passdb ldap` の `username_filter = !...` は必須。`user-patches.sh` を撤去すると既定の `passdb ldap` が `local.conf` の passdb より先に並び、`noreply` のログインのたびに `ldap: unknown user` の行が出る。fail2ban の dovecot フィルタはこれを失敗に数え(実験で、成功 1 回で 1 件、誤パスワード 1 回で 2 件)、`maxretry = 6`・`findtime = 1w` のもとで通知の送信元が BAN される。否定の filter で、誤パスワード 1 回につき 1 件、成功は 0 件になる
+  - master user `mailmaster`(5.5): `passdb master-static` と `import_environment` を、k3s と同じ `passdb master-ldap`(下)に置き換える。compose の `MASTER_PASSWORD` を削る
+  - 撤去: `user-patches.sh` とその配置、`noreply.passwd` の配置タスクと bind mount、`mailserver_noreply_salt`(`NEXTCLOUD_MAIL_SMTP_SALT`)、`mailserver_dovecot_gid`、`mailserver_master_password`、`--force-recreate` の条件の `mailserver_noreply_passwd_file`。`dovecot.cf` の変更はコンテナの再作成で反映される(`docker restart` では `local.conf` を作り直さない。既存の `--force-recreate` の分岐で満たす)
+  - 送信者の照合: `SPOOF_PROTECTION` は未設定(既定 0)で、送信者とログイン名の照合は無い(v16.0.0 の `spoofing.sh`)。`noreply` は From `noreply@fickledev.com` で送れる(実験で確認)
   - `ldap.conf`(システムの CA バンドル、`TLS_REQCERT demand`)は中身を変えない(コメントだけ)
   - 名前解決: ホストは `/etc/hosts` の `dc1.ad.fickledev.com 192.168.1.203`(`vps_proxy_static_dns_overrides`)。コンテナは `100.100.100.100` → OPNsense の `ad.fickledev.com` の domain override で解決する(「名前解決」節)
 - **k3s(`mailbox` の Dovecot)**:
   - `passdb ldap`: `ldap_uris = ldaps://dc1.ad.fickledev.com`、`ldap_base` は上と同じ、`bind = yes`、`passdb_ldap_filter` は VPS と同じ
   - `userdb ldap`: `userdb_ldap_filter = (&(objectClass=user)(uidNumber=*)(|(sAMAccountName=%{user | username})(mail=%{user})))`、`fields { user = %{ldap:sAMAccountName | lower}; uid = vmail; gid = vmail; home = /srv/vmail/%{ldap:sAMAccountName | lower} }`。`userdb static` を置き換える
   - 検索用の資格情報(`ldap_auth_dn` と `ldap_auth_dn_password`、グローバル)は、`InfisicalStaticSecret` のテンプレートで描画した設定ファイルとして、ConfigMap と同じ `conf.d` へ projected volume で置く
-  - `passdb static { password = {CRYPT}* }`、master user、quota、特別用途フォルダは変えない
+  - master user `mailmaster`(5.5): `passdb master_static` と `import_environment`、Deployment の `MASTER_PASSWORD` の環境変数と `infisical-mailbox-master-secret.yaml`(`mailbox-master-secret`)を削り、次に置き換える。`auth_master_user_separator = *` は変えない(Nextcloud Mail の `<利用者>*mailmaster` は変わらない)
+    ```
+    passdb master-ldap {
+      driver = ldap
+      master = yes
+      username_filter = mailmaster
+      passdb_ldap_bind = yes
+      passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user}))
+      result_success = continue
+    }
+    ```
+    - master の bind が成功すると、`result_success = continue` で続く `passdb ldap`(`uidNumber` の条件付き)が代理先の利用者を検索だけして存在を確かめ、利用者の DN での bind はしない(Dovecot 2.4 の master users の文書。`result_success = continue` は LDAP では `passdb_ldap_bind = yes` のときだけ働く)。`ldap_uris`・`ldap_base`・`ldap_auth_dn` はグローバルの値を継承する
+    - 名前付きの ldap passdb では `bind`・`filter` の短い名前が使えず、`passdb_ldap_bind`・`passdb_ldap_filter` と書く(短い名前は起動時に `Unknown setting` で失敗する)。名前 `master-ldap`・`noreply-ldap` は fail2ban のフィルタの `[a-z\-]+` に合う
+    - `passdb static { password = {CRYPT}* }` は残す。master の continue 先でこの static が照合を省いて成功するが、`userdb ldap` が存在しない利用者を `user not found` で拒否する(実験で確認)
+  - quota、特別用途フォルダは変えない
+  - k3s の Dovecot は 2.4.5(gitops-apps の `apps/mailbox/deployment.yaml` と稼働中のイメージ)。master user の構成は 2.4.5 で実験した
   - 名前解決は CoreDNS の上書き(「名前解決」節)
   - メールボックスの home は、これまでと同じ `/srv/vmail/<アカウント名の小文字>` になる(既存の配置を移さない)
-
-### NAS
-
-#### NasAdMember(`ansible/roles/nas/tasks/ad_member.yml`)
-
-| Field | Detail |
-|-------|--------|
-| Intent | NAS を AD のメンバーにし、SMB と SSH を AD のアカウントで認証する |
-| Requirements | 1.3, 1.4, 2.1, 2.2, 2.3, 3.1, 3.2, 4.5 |
-
-**Responsibilities & Constraints**
-- `smb.conf` の `[global]`: `security = ADS`、`workgroup = FICKLEDEV`、`realm = AD.FICKLEDEV.COM`、`winbind use default domain = yes`、`template homedir = /home/%U`、`template shell = /bin/bash`、`idmap config * : backend = tdb`、`idmap config * : range = 3000-7999`、`idmap config FICKLEDEV : backend = ad`、`idmap config FICKLEDEV : schema_mode = rfc2307`、`idmap config FICKLEDEV : range = 10000-2147483647`、`idmap config FICKLEDEV : unix_nss_info = yes`、`map to guest = never`(既存)。
-- `[smb]` 共有: 既存の `force user = nextcloud`、`force group = nextcloud`(NFS 側の `all_squash` と所有者を揃える)、`guest ok = no` のまま。`valid users` は既に無く、解決できる利用者 = `uidNumber` を持つ利用者すべてが入れる。
-- tdbsam の登録を消す: `nextcloud` の登録と、その資格情報の確かめ(`smb_share.yml` の 2 タスク)を削り、`pdbedit -x` で `nextcloud` と `tochi` の登録を消す(`security = ADS` では tdbsam を認証に使わないが、7.4 のため残さない)。`nextcloud` の SMB 資格情報の消費者は無い。UNIX のローカルユーザー `nextcloud`(`force user` と NFS の所有者)は残す。
-- 同期ジョブの撤去: `nas-smb-sync.timer` / `.service` を停止・無効化してユニットファイルを消し、`/usr/local/sbin/nas-smb-sync`、`/etc/nas-smb-sync.env`、`/var/lib/nas-smb-sync` を消す(`ad_member.yml` の中で `state: absent` で宣言する)。
-- NSS: `/etc/nsswitch.conf` の `passwd` と `group` を `files winbind` にする。PAM: `libpam-winbind` と `pam_mkhomedir`(`pam-auth-update --enable winbind mkhomedir`)。
-- sudo: `/etc/sudoers.d/domain-users` に `%domain\ users ALL=(ALL:ALL) ALL`(Kanidm の `nas_access` → `sudo` の写像の置き換え)。
-- 参加: `net ads testjoin` が失敗するときだけ `net ads join -U Administrator` する(パスワードは `SAMBA_AD_ADMIN_PASSWORD`、標準入力で渡す)。管理者でないアカウントでは、`ms-DS-MachineAccountQuota = 10` のままでも Samba 4.17 は `User specified does not have administrator privileges` で参加を拒否する(実験で確認)。
-- `kanidm_unixd` の撤去: パッケージ `kanidm-unixd` / `kanidm` と PPA、`/etc/kanidm`、`/etc/ssh/sshd_config.d/10-kanidm.conf`、motd の案内を削除する(`kanidm_unixd` role の逆を `ad_member.yml` の中で `state: absent` で宣言する)。
-- NAS の名前解決: `/etc/resolv.conf` は OPNsense(`192.168.1.1`)のまま。AD の SRV は OPNsense の `ad.fickledev.com` の domain override で引く。override が無いと `*.fickledev.com` のワイルドカードに吸われる(「名前解決」節)。
-
-**Implementation Notes**
-- uid: NAS には Kanidm の人間の利用者のファイルとホームが無いので、Kanidm の `uidnumber` を引き継がない。利用者の `uidNumber` は idmap の範囲(`idmap config FICKLEDEV : range = 10000-2147483647`)の中で新しく採番し、`10001` 以降を使う(`10000` は `Domain Users` の `gidNumber`)。
-- 未決(ユーザー判断待ち): NAS のローカル `tochi`(uid 1001、`sudo` 所属、Ansible の接続ユーザー)と AD の `tochi` の同名衝突。`nsswitch.conf` の `passwd: files winbind` では `files` が先に引かれるため、AD の `tochi` は NAS 上でローカルの `tochi` に隠れうる(未検証)。
-- Risks: AD 参加の前に `kanidm_unixd` を外すと、その間 NAS には AD の利用者が入れない(ローカル管理者 `tochi` / `debian` の鍵認証は残る)。
 
 ### 名前解決
 
@@ -490,7 +526,6 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 | k3s の Pod(Keycloak、`mailbox` の Dovecot) | CoreDNS → ノード(`192.168.1.1`) | gitops-apps の `apps/coredns-custom/configmap.yaml` の `mailbox.server` を `samba-ad.server` に置き換え、`dc1.ad.fickledev.com:53 { hosts { 192.168.1.203 dc1.ad.fickledev.com; fallthrough } }` にする(既存と同じ独立した Server Block。Dovecot の LDAP クライアントは `/etc/hosts` を見ないので、`hostAliases` ではなく DNS 応答で固定する) |
 | VPS のホスト | `/etc/hosts` → tailscale DNS(`100.100.100.100`、Resolver `192.168.1.1`) | `vps_proxy_static_dns_overrides` を `dc1.ad.fickledev.com` → `192.168.1.203` に置き換える |
 | VPS の docker-mailserver のコンテナ | `100.100.100.100` | 固定しない(Dovecot が `/etc/hosts` を見ないため、`extra_hosts` は効かない)。OPNsense の domain override に依る |
-| NAS | `192.168.1.1` | 固定しない(AD 参加と winbind は `_ldap._tcp` 等の SRV を引くので、A の固定では足りない)。OPNsense の domain override に依る |
 
 - 検知: Gatus の DNS 監視は、ワイルドカードに吸われた場合も `NOERROR` を返すので、応答の値で判定する(「Monitoring」)。
 
@@ -500,7 +535,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 要約のみ記載する。
 
 - コードから削除: `terraform-kanidm/`(`nas.tf` のサービスアカウント `nas_smb_sync` を含む)、`ansible/roles/kanidm_unixd/`、`user-patches.sh.j2`、NAS の同期ジョブ一式(`smb_kanidm_sync.yml`、`nas-smb-sync.py`、service と timer のテンプレート、`scripts/test_nas_smb_sync.py`、CI の ruff の対象)、gitops-apps の `apps/kanidm/`。CoreDNS の上書きは `ldaps.kanidm.fickledev.com` から `dc1.ad.fickledev.com` に置き換える。Kanidm を指す記述とコメントを、File Structure Plan の変更ファイルで書き換える。
-- NAS から削除: 同期ジョブのユニット・スクリプト・環境ファイル・状態ディレクトリと、tdbsam の `nextcloud` と `tochi` の登録(NasAdMember)。
+- 前提: 現 NAS(VM 201)の `kanidm_unixd`(POSIX ログイン)と同期ジョブ一式(SMB)は Kanidm に依存している。Kanidm の撤去は、NAS が Gen10(TrueNAS)へ移行済みで Kanidm から離れていること(別 spec)を前提にし、それまで完了できない。NAS 関連の撤去(`kanidm_unixd` role、同期ジョブ一式、`NAS_SMB_SYNC_KANIDM_TOKEN`)は撤去の対象に含める。
 - Cloudflare: `kanidm.fickledev.com` の CNAME とトンネルの ingress を削除する(`terraform/` の apply)。
 - 稼働中の構成から削除(Git 外): ArgoCD の prune で `kanidm` namespace と PVC、HCP の `kanidm-identity` ワークスペース、OPNsense の `ldaps.kanidm.fickledev.com` の host override、Infisical のキー(下表)。
 - 撤去の後、`git grep -i kanidm` が、本 spec の対象外として残すもの(下の「残る参照」)以外で 0 件になることを確かめる(7.4)。
@@ -513,11 +548,11 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 | `KANIDM_ADMIN_PASSWORD` | 削除(Kanidm の `admin` のパスワード。Kanidm にだけ使う) |
 | `NEXTCLOUD_OIDC_CLIENT_SECRET` | 削除(`TF_VAR_oidc_nextcloud_client_secret` へ) |
 | `NAS_SMB_SYNC_KANIDM_TOKEN` | 削除(同期ジョブの撤去) |
-| `NEXTCLOUD_SMB_PASSWORD` | 削除(tdbsam の `nextcloud` の登録をやめる)。`NEXTCLOUD_SMB_USER` は `force user` と NFS の所有者の名前として残す |
 | `GITEA_ADMIN_PASSWORD` | 削除(`gitea_admin_create: false`) |
+| `NEXTCLOUD_MAIL_SMTP_SALT` | 削除(`noreply.passwd` の撤去) |
 | `MAIL_LDAP_SEARCH_PASSWORD` | 残す。値を Samba AD の `mail-ldap-search` のパスワードに置き換える |
 
-- 表のキーはすべて Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。
+- 表のキーは `NEXTCLOUD_MAIL_SMTP_SALT` を除き Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。`NEXTCLOUD_MAIL_SMTP_SALT` はリポジトリ(`host_vars/vps`)が参照しているが、Infisical での実在は確かめていない。
 - 撤去しない Kanidm のキー: `TF_VAR_kanidm_oidc_guacamole_client_secret`(Guacamole)、`KANIDM_OIDC_DEV_PLATFORM_SERVICES_CLIENT_SECRET`・`KANIDM_OIDC_DEV_PLATFORM_WORKSPACE_CLIENT_SECRET`(dev-platform 系)。いずれも Out of scope。
 - 残る参照: 過去の spec(`.kiro/specs/` の他の spec、gitops-apps の `.kiro/specs/`)と、dev-platform 系(`apps/devplatform/values.yaml`)。本 spec の対象外。
 
@@ -525,7 +560,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 
 ### Domain Model
 - **利用者**(Samba AD の user オブジェクト): `sAMAccountName`(小文字、連携先の利用者名)、`givenName`、`sn`、`mail`(`<アカウント名>@fickledev.com`)、`uidNumber`(利用者の印)、パスワード。主グループは `Domain Users`(`gidNumber = 10000`)。
-- **サービスアカウント**: `keycloak-ldap`、`mail-ldap-search`。組み込みの `Administrator` を含め、`uidNumber` と `mail` を持たない。
+- **サービスアカウント**: `keycloak-ldap`、`mail-ldap-search`、`noreply`、`mailmaster`。組み込みの `Administrator` を含め、`uidNumber` と `mail` を持たない。
 - **Keycloak の利用者の写し**: federation link 付き。Passkey・OTP の資格情報とセッションだけが Keycloak の固有のデータ。
 - 不変条件: パスワードは Samba AD にしか無い。`uidNumber` を持つアカウントだけが、どの連携先でも利用者として扱われる。
 
@@ -533,9 +568,11 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 
 | Infisical のキー | 消費者 | 用途 |
 |------------------|--------|------|
-| `SAMBA_AD_ADMIN_PASSWORD` | `samba_ad_dc`、`nas` | provision 時の `--adminpass` と、NAS の AD 参加 |
+| `SAMBA_AD_ADMIN_PASSWORD` | `samba_ad_dc` | provision 時の `--adminpass` |
 | `TF_VAR_keycloak_ldap_bind_password` | `samba_ad_dc`、`terraform-keycloak` | `keycloak-ldap` のパスワード |
 | `MAIL_LDAP_SEARCH_PASSWORD` | `samba_ad_dc`、`mailserver`、`mailbox` | `mail-ldap-search` のパスワード |
+| `NEXTCLOUD_MAIL_SMTP_PASSWORD` | `samba_ad_dc`、`apps/nextcloud` | `noreply` のパスワード(Nextcloud の `mail_smtppassword`)。`mailserver` は使わなくなる |
+| `MAIL_MASTER_PASSWORD` | `samba_ad_dc`、`apps/nextcloud` | `mailmaster` のパスワード(Nextcloud Mail の代理接続)。`mailserver` と `apps/mailbox` は使わなくなる |
 | `CLOUDFLARE_DNS01_API_TOKEN` | `vps_proxy`(既存)、`samba_ad_dc` | DNS-01 |
 | `TF_VAR_keycloak_client_secret` | `apps/keycloak`、`terraform-keycloak` | ブートストラップの管理クライアント `terraform` |
 | `KEYCLOAK_DB_PASSWORD` | `apps/keycloak`、`apps/postgres` | DB のロール `keycloak` |
@@ -543,8 +580,9 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 | `TF_VAR_oidc_gitea_client_secret` | `terraform-keycloak`、`gitea` | — |
 | `TF_VAR_oidc_nextcloud_client_secret` | `terraform-keycloak`、`apps/nextcloud` | — |
 | `TF_VAR_oidc_cloudflare_access_client_secret` | `terraform-keycloak`、`terraform/` | — |
+| `TF_VAR_oidc_proxmox_client_secret` | `terraform-keycloak`、`proxmox_access` | PVE の realm の `client-key` |
 
-- 表のキーのうち `MAIL_LDAP_SEARCH_PASSWORD` と `CLOUDFLARE_DNS01_API_TOKEN` は Infisical の `prod` に実在し、他は新設(2026-12-09 時点で未登録)。
+- 表のキーのうち `MAIL_LDAP_SEARCH_PASSWORD` と `CLOUDFLARE_DNS01_API_TOKEN` は Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。`NEXTCLOUD_MAIL_SMTP_PASSWORD` と `MAIL_MASTER_PASSWORD` はリポジトリと gitops-apps が参照している既存のキーで、値を AD のサービスアカウントのパスワードとして使う(Infisical での実在は確かめていない)。他は新設(2026-12-09 時点で未登録)。
 - Terraform と他の消費者が同じ値を使うときは、`TF_VAR_` 付きのキーを 1 つだけ持ち、Ansible と k8s もそのキー名を読む(同じ値のキーを 2 つ持たない)。
 
 ## Error Handling
@@ -555,7 +593,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 
 ### Error Categories and Responses
 - **パスワードの書き戻しの失敗**(AD の複雑性の方針に合わない等): Keycloak がアカウントコンソールでエラーを表示し、AD は変わらない。
-- **DC に到達できない**: Keycloak・メール・NAS の認証が失敗する。既存のセッション(Keycloak の SSO、NAS の winbind のキャッシュ)は残る。
+- **DC に到達できない**: Keycloak とメールの認証が失敗する。既存のセッション(Keycloak の SSO)は残る。`noreply` と `mailmaster` も AD で認証するので、DC が止まっている間は Nextcloud の通知メールが送れず、Nextcloud Mail の IMAP と送信も失敗する(現在の passwd-file と static の master は DC に依らない)。実験では、DC が接続を拒否すると k3s の Dovecot は `NO [UNAVAILABLE] Temporary authentication failure`、docker-mailserver の submission は `535 5.7.8`(直後の 1 回だけ `454 4.7.0`)を返し、DC が応答しないと submission は 10 秒で `454 4.7.0`、IMAP は約 180 秒で切断された。DC が戻ると自動で再接続した。fail2ban はどの場合も数えなかった。Nextcloud が送れなかった通知を再送するかは未確認。
 - **属性の欠け**: `uidNumber` が無い → どこにも入れない。`givenName` / `sn` が無い → Keycloak で止まる。`mail` が無い → メールの宛先にならず、Cloudflare Access で照合できない。
 
 ### Monitoring
@@ -566,16 +604,19 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 ## Testing Strategy
 
 ### Integration Tests(実機、適用後)
-- 同じアカウント名とパスワードで、SMB(`smbclient //nas/smb`)、SSH(NAS)、IMAP(993)、SMTP submission(465)、各 Web サービスに入れること(1.2、2.1、3.1、4.2、5.1)
-- 誤ったパスワードが、SMB・SSH・IMAP・SMTP・Keycloak のすべてで拒否されること(2.2、5.2)
+- 同じアカウント名とパスワードで、IMAP(993)、SMTP submission(465)、各 Web サービス(PVE の Web UI を含む)に入れること(1.2、4.2、4.7、5.1)
+- 誤ったパスワードが、IMAP・SMTP・Keycloak のすべてで拒否されること(5.2)
 - Keycloak のアカウントコンソールでパスワードを変えた直後に、新しいパスワードが全経路で通り、旧パスワードが全経路で拒否されること(6.1、6.2)
-- サービスアカウント(`mail-ldap-search`)のパスワードで、Keycloak・SMB・SSH・IMAP に入れないこと(1.3)
+- サービスアカウント(`mail-ldap-search`)のパスワードで、Keycloak・IMAP に入れないこと(1.3)
 - Web ログインで、パスワードの後に第 2 要素が求められること。Passkey だけでログインできること(4.3、4.6)
 - Nextcloud・Gitea・Home Assistant の既存の利用者が、切り替え後のログインで同じ利用者になること(Nextcloud は `tochi`、Gitea は管理者のままの `giteaadmin`、HA は owner。4.4)
 - Gitea のパスワードのフォームと Basic 認証(ユーザー名とパスワード)が拒否され、トークンでの API と git over HTTP が通ること。HA のローカルのパスワードでのログインが成立しないこと(1.3)
 - ArgoCD に、グループを持たない利用者が admin として入れること。console の管理画面に Cloudflare Access 経由で入れ、Beszel が照合できること(4.5)
+- `noreply@fickledev.com` が AD のパスワードで submission に認証して送信でき、誤パスワードが拒否されること。`<利用者>*mailmaster` で IMAP と submission に入れ、存在しない利用者・誤パスワードが拒否され、`mailmaster`・`noreply` 単独では IMAP に入れないこと。`noreply` の成功した送信で fail2ban の失敗行が出ないこと(5.5)
+- PVE の Web UI に realm `fickledev` で入れ、Keycloak の第 2 要素が求められ、`admins-fickledev` の権限を持つこと(4.7)。`ansible@pve` が無く、`terraform@pve` にパスワードが無く、Terraform の plan がトークンで通ること(9.2、9.3)
+- ArgoCD の `admin` でのログインが拒否されること(1.6)
 - メールの宛先(`<アカウント名>@fickledev.com`)に届いたメールが、IMAP で同じ利用者のメールボックスに見えること(5.3)
-- `ansible-playbook playbooks/samba_ad_dc.yml`・`nas.yml`・`vps.yml` の 2 回目で changed が 0、`terraform-keycloak` の 2 回目の plan で差分が 0 であること(8.4)
+- `ansible-playbook playbooks/samba_ad_dc.yml`・`proxmox_access.yml`・`vps.yml` の 2 回目で changed が 0、`terraform-keycloak` の 2 回目の plan で差分が 0 であること(8.4)
 - 撤去後に、`git grep -i kanidm`(両リポジトリ)が「残る参照」以外で 0 件であること(7.4)
 
 ### Static Checks(CI)
@@ -595,21 +636,24 @@ graph TD
     P2 --> P3[3 Keycloak and terraform-keycloak]
     P3 --> P4[4 Switch OIDC consumers]
     P2 --> P5[5 Switch mail]
-    P2 --> P6[6 NAS join and drop kanidm_unixd]
+    P3 --> P6[6 Proxmox VE OIDC realm]
+    P8[8 NAS moved to Gen10 TrueNAS - other spec] --> P7
     P4 --> P7[7 Remove Kanidm]
     P5 --> P7
     P6 --> P7
 ```
 - 各連携先は、向き先を切り替えた時点で Kanidm を使わなくなる。Kanidm と Keycloak を同じ連携先で並行して使う期間は設けない。
-- 4・5・6 は互いに依存しない。7 は 4〜6 のすべての完了の後に行う。
+- 4・5・6 は互いに依存しない。7 は 4〜6 のすべてと、8(NAS の Gen10 への移行。別 spec)の完了の後に行う。
 - 切り戻し: 7 より前なら、各連携先の変更を revert すれば Kanidm に戻る。
 
 ## 手作業(Git 外の操作)
 1. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.203` へ転送する domain override と、`ad.fickledev.com` の private domain(リバインディング対策の除外)を足す。撤去の段階で `ldaps.kanidm.fickledev.com` の host override を消す。
 2. Infisical の `prod` に、Data Contracts の新しいキーを乱数の値で登録する。`MAIL_LDAP_SEARCH_PASSWORD` の値を置き換える。
 3. HCP Terraform に `keycloak-identity` ワークスペースを作る。撤去の段階で `kanidm-identity` を消す。
-4. 利用者の作成: DC 上で `samba-tool user create <name> --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000 --login-shell=/bin/bash --unix-home=/home/<name>` を実行し、利用者自身がパスワードを設定する。`uidNumber` は idmap の範囲(`10000-2147483647`)の中で新しく採番する。
+4. 利用者の作成: DC 上で `samba-tool user create <name> --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000 --login-shell=/bin/bash --unix-home=/home/<name>` を実行し、利用者自身がパスワードを設定する。
 5. Keycloak で、利用者に `realm-management` の `realm-admin` を与える。
 6. Gitea: role の適用の前に、認証ソースの名前を `gitea admin auth update-oauth --id 3 --name keycloak` で変え(role は名前でソースを探すので、変えないと新しいソースを作る)、`giteaadmin` のメールを運用者の AD の `mail` に変える(サイト管理のユーザーの編集)。ArgoCD の `repo-gitops-apps` の資格情報がトークンであることを確かめる。更新の前に MariaDB の dump を取る。
 7. Home Assistant: 適用の前に、PVC 上の `configuration.yaml` に `homeassistant.auth_providers` が無いことを確かめる。owner のユーザー名を AD のアカウント名(小文字)に変える(owner が UI で行う)。ローカル認証を止める前に `kiosk` を削除する(owner が UI で行う)。その後 RelyingParties の HA の移行の順序に従う。
 8. 撤去の段階で、Infisical の削除対象のキーを消す。
+9. `terraform@pve` の作り直し(root で実行): `pveum user delete terraform@pve` → `pveum user add terraform@pve`(パスワードを付けない)→ `pveum user token add terraform@pve terraform --privsep 0` → ACL 3 件(`/` の `TerraformProvisioner`、`/sdn/zones/localnetwork/vmbr0` と `vmbr1` の `PVESDNUser`)を `pveum acl modify` で付け直す。新しいトークンの秘密を Infisical に登録する。Terraform が使うトークンが `terraform@pve!terraform` かは未確認で、作り直しの前に確かめる。
+10. Keycloak の `proxmox` クライアントの秘密 `TF_VAR_oidc_proxmox_client_secret` を Infisical に登録する(手作業 2 に含む)。
