@@ -51,11 +51,34 @@ Phase 1 の宣言が済んでいること。
 - 2026-12-09 のユーザーの決定: 「backup-durability-and-alertingを考慮する必要はない」。これにより 4.15 は関門 A1 の前提から外す。
 - 判定: ユーザーの決定により関門 A1 の前提から外す。
 
+## 関門 A1: 移行元 (VM 105) の保守モードと `trusted_domains` の追加
+
+### 前提の確認結果
+
+- `backup-durability-and-alerting` の要件 4.15 は 2026-12-09 のユーザーの決定で前提から外した (タスク 8.1 の節)。
+- リハーサルの検証 (要件 2、5.8) は合格。migration-records.md のタスク 7.1 (件数・サイズ・SHA-256 の差異 0 件) と 7.2 (Kanidm ログイン、パスワードログインの 403、WebDAV の 401、デスクトップの同期クライアント) の記録による。
+- VM 105 は stopped (`onboot: 0`) だったため、hp-z440 から `qm start 105` で起動した。`onboot` は 0 のまま。ゲストの起動後、k3s-agent-z440 の root から一時鍵 (関門 A0) で `root@192.168.1.11` に入れ、`hostname` は `tochiweb.mydns.jp`。
+- 移行元で `runuser -u www-data -- php /var/www/nextcloud/occ status` が応答した (版 30.0.2、`maintenance: false`)。`occ config:system:get trusted_domains` は 2 件 (添字 0 と 1、旧ドメイン 2 つ) で、LAN の名前・IP を含まなかった。
+
+### 実施内容
+
+- 対象: VM 105 の Nextcloud の `config.php` (`/var/www/nextcloud/config/config.php`)。2026-12-09 01:28 JST ごろ、`occ` で次の 2 つを順に実行した。
+  - `occ config:system:set trusted_domains 2 --value=192.168.1.11`
+  - `occ maintenance:mode --on`
+- 影響範囲: 移行元の Nextcloud が保守モードになり、利用者は移行元を使えなくなる。VM 105 は止めておらず、同居する Pi-hole と samba には影響しない。`/dev/sdb` と VM の設定には触れていない。以降の移行元への操作は、ダンプ (`mysqldump --single-transaction`)、`config.php` と `/media/hdd0/` の rsync による読み取りだけ。
+
+### 元に戻す手順
+
+「切り戻し (タスク 8.2)」の節のコマンドで保守モードを解除する。`trusted_domains` の追加は残してよい。消す場合は `occ config:system:delete trusted_domains 2`。VM 105 を元の停止状態に戻す場合は、保守モードの解除とは別に、ユーザーの判断で `qm shutdown 105` を行う (関門 A2 の対象)。
+
 ## 切り戻し (タスク 8.2)
 
 - 失われる範囲: 切り戻すと、切り替えの後に移行先で行われたすべての変更 (ファイル、共有、予定、連絡先、メール設定) が失われる。移行先から移行元へデータを戻す経路は持たない (要件 9.4)。運用者の確認は待たない。
 - 手順 (要件 9.2): 移行元の保守モードを解除する。それだけで行う。`trusted_domains` に関門 A1 で足す `192.168.1.11` は残してよい。利用者は宅内の LAN から移行元へ直接接続する。外部公開は戻さない。
-- 移行元での実行コマンドは、関門 A1 で保守モードにする際に使ったものを記録し、その逆の操作で解除する。
+- 移行元での実行コマンド (VM 105 内で root から、ディレクトリは `/var/www/nextcloud`):
+  - 保守モードを on にした行: `runuser -u www-data -- php occ maintenance:mode --on`
+  - 解除する行: `runuser -u www-data -- php occ maintenance:mode --off`
+  - VM 105 へは k3s-agent-z440 の root から関門 A0 の一時鍵で ssh して実行する。
 - 切り戻しの猶予期間は置かない。移行の検証 (要件 2) と宅外からの復元の確認 (8.2) が済んだら VM 105 の撤去に進み、それまで移行元は保守モードのまま保持する。
 
 ## Kanidm が使えないときの管理 (タスク 8.2)
