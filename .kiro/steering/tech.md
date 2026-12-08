@@ -185,6 +185,8 @@ pass in quick on tailscale0 inet from 100.64.0.0/10 to 192.168.1.0/24 flags S/SA
 | vps | 100.109.6.7（tailnet） | `trvlr` | 可 |
 | gitea（LXC 200）/ pbs（LXC 202） | 192.168.1.200 / .202 | `root` | 可 |
 
+- `192.168.1.200` 番台はゲスト(VM / LXC)用。物理ホストには使わない。NAS は HPE MicroServer Gen10 の
+  物理ホストへ移るため、移行後は 200 番台から外れる。
 - 接続鍵はファイルパスで指定しない。`inventory.yml` の `target_hosts.vars` に鍵ファイルの参照は
   無く、`ANSIBLE_SSH_PRIVATE_KEY`（Infisical）を `infisical run` の子プロセス内で ssh-agent へ
   登録して使う（詳細は README の再現性確認コマンドを参照）。認可済み公開鍵の宣言的な配布は
