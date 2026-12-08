@@ -43,11 +43,13 @@ Phase 1 の宣言が済んでいること。
 
 ## タスク 8.1: `backup-durability-and-alerting` の要件 4.15 の確認
 
-確認日 2026-12-09。判定は未完了で、関門 A1 に進まない。
+確認日 2026-12-09。
 
 - origin/main (コミット 7a8373e 時点) の `.kiro/specs/backup-durability-and-alerting/requirements.md` の Requirement 4 の条項は 14 までで、4.15 は存在しない。`git show origin/main:<path> | awk '/^### Requirement 4:/,/^### Requirement 5:/' | grep -E '^[0-9]+\. '` で確かめた。
 - 同 spec の `spec.json` は `phase: requirements-generated`、requirements の `approved: false`。`git ls-tree --name-only origin/main .kiro/specs/backup-durability-and-alerting/` に design.md と tasks.md は無い。
 - 移行元の現状: hp-z440 (192.168.1.2) で `qm status 105` が `stopped`、`onboot: 0` (2026-12-09 確認。`ssh -o BatchMode=yes root@192.168.1.2 'qm status 105; qm config 105 | grep -E "^(onboot|name)"'` の読み取りのみ)。2026-11-25 に proxmox-ve9-upgrade の作業でユーザー承認のもと `qm set 105 --onboot 0` とされ、以後停止のまま。
+- 2026-12-09 のユーザーの決定: 「backup-durability-and-alertingを考慮する必要はない」。これにより 4.15 は関門 A1 の前提から外す。
+- 判定: ユーザーの決定により関門 A1 の前提から外す。
 
 ## 切り戻し (タスク 8.2)
 
