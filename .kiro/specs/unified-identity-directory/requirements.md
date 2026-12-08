@@ -19,7 +19,7 @@ Kanidm を Samba AD DC + Keycloak に置き換え、全サービスのアカウ�
     - LDAP: メール基盤(VPS の docker-mailserver の Postfix / Dovecot と k3s の `mailbox` の Dovecot。検索用サービスアカウント `mail-ldap-search` を含む)
     - POSIX ログイン: NAS(`ansible/roles/kanidm_unixd`)
     - SMB: NAS(インベントリの `nas`)の共有
-  - Kanidm を介さない独自アカウントの統合アカウントへの置き換え: Home Assistant の独自ユーザー、Gitea のローカル管理者 `gitea_admin`
+  - Kanidm を介さない独自アカウントの統合アカウントへの置き換え: Home Assistant の独自ユーザー、Gitea のローカル管理者 `giteaadmin`
   - Kanidm とその連携のための構成(`terraform-kanidm/`、`kanidm_unixd`、k3s 上の `kanidm`、`ldaps.kanidm.fickledev.com` の名前解決と公開経路)の撤去
 - **Out of scope**:
   - HPE MicroServer Gen10 の新 NAS の導入(別 spec)
