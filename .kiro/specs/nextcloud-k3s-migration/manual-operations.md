@@ -40,3 +40,22 @@ Phase 1 の宣言が済んでいること。
 1. hp-z440 から `qm guest exec 105 -- sed -i '/nextcloud-migration-a0/d' /root/.ssh/authorized_keys` を実行し、`grep -c nextcloud-migration-a0 /root/.ssh/authorized_keys` が 0 であることを確かめる。
 2. k3s-agent-z440 の `/root/.a0_key` と `/root/.a0_known_hosts` を `shred -u` で消す。
 3. 作業機の scratchpad の鍵ペアを `shred -u` で消す。
+
+## タスク 8.1: `backup-durability-and-alerting` の要件 4.15 の確認
+
+確認日 2026-12-09。判定は未完了で、関門 A1 に進まない。
+
+- origin/main (コミット 7a8373e 時点) の `.kiro/specs/backup-durability-and-alerting/requirements.md` の Requirement 4 の条項は 14 までで、4.15 は存在しない。`git show origin/main:<path> | awk '/^### Requirement 4:/,/^### Requirement 5:/' | grep -E '^[0-9]+\. '` で確かめた。
+- 同 spec の `spec.json` は `phase: requirements-generated`、requirements の `approved: false`。`git ls-tree --name-only origin/main .kiro/specs/backup-durability-and-alerting/` に design.md と tasks.md は無い。
+- 移行元の現状: hp-z440 (192.168.1.2) で `qm status 105` が `stopped`、`onboot: 0` (2026-12-09 確認。`ssh -o BatchMode=yes root@192.168.1.2 'qm status 105; qm config 105 | grep -E "^(onboot|name)"'` の読み取りのみ)。2026-11-25 に proxmox-ve9-upgrade の作業でユーザー承認のもと `qm set 105 --onboot 0` とされ、以後停止のまま。
+
+## 切り戻し (タスク 8.2)
+
+- 失われる範囲: 切り戻すと、切り替えの後に移行先で行われたすべての変更 (ファイル、共有、予定、連絡先、メール設定) が失われる。移行先から移行元へデータを戻す経路は持たない (要件 9.4)。運用者の確認は待たない。
+- 手順 (要件 9.2): 移行元の保守モードを解除する。それだけで行う。`trusted_domains` に関門 A1 で足す `192.168.1.11` は残してよい。利用者は宅内の LAN から移行元へ直接接続する。外部公開は戻さない。
+- 移行元での実行コマンドは、関門 A1 で保守モードにする際に使ったものを記録し、その逆の操作で解除する。
+- 切り戻しの猶予期間は置かない。移行の検証 (要件 2) と宅外からの復元の確認 (8.2) が済んだら VM 105 の撤去に進み、それまで移行元は保守モードのまま保持する。
+
+## Kanidm が使えないときの管理 (タスク 8.2)
+
+`kubectl --context default -n nextcloud exec deploy/nextcloud -c app -- runuser -u www-data -- php occ ...` で管理する (要件 5.5)。パスワードでログインできる Web の非常口は作らない。
