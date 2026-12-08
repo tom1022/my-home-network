@@ -14,10 +14,10 @@ Kanidm を Samba AD DC + Keycloak に置き換え、全サービスのアカウ�
 - **In scope**:
   - Samba AD DC と Keycloak の構築と、統合アカウントの源を Samba AD にすること
   - Kanidm に依存する現行の連携すべての移し替え
-    - OIDC クライアント(`terraform-kanidm/oauth2_clients.tf`): argocd, gitea, nextcloud, hermes-dashboard, forward-auth(oauth2-proxy。背後に Home Assistant・Garage 等)
+    - OIDC クライアント(`terraform-kanidm/oauth2_clients.tf`): argocd, nextcloud, hermes-dashboard, forward-auth(oauth2-proxy。背後に Home Assistant・Garage 等)
     - Cloudflare Access の識別提供元(`terraform/cloudflare_zero_trust.tf`。console-pi の管理画面群)
     - LDAP: メール基盤(VPS の docker-mailserver の Postfix / Dovecot と k3s の `mailbox` の Dovecot。検索用サービスアカウント `mail-ldap-search` を含む)
-  - Kanidm を介さない独自アカウントの統合アカウントへの置き換え: Home Assistant の独自ユーザー、Gitea のローカル管理者 `giteaadmin`
+  - Kanidm を介さない独自アカウントの統合アカウントへの置き換え: Home Assistant の独自ユーザー
   - Proxmox VE(n100・hp-z440)の Web UI。人間は Keycloak の OIDC realm でログインする。`root@pam` は PVE の仕組み上削除できないが、日常の人間のログインに使わない
   - ArgoCD のローカル `admin` の無効化(`admin.enabled: "false"`)
   - Proxmox VE のシステム用アカウント: Home Assistant の `proxmoxve` 連携(現在は `root@pam` のパスワードで hp-z440 に接続)の API トークンへの切り替え、`terraform@pve` のパスワードの撤去(API トークンだけにする)、`ansible@pve` の削除
@@ -31,6 +31,7 @@ Kanidm を Samba AD DC + Keycloak に置き換え、全サービスのアカウ�
   - dev-platform 系(devplatform-gateway, dev-platform-services, dev-platform-workspace。廃止予定)。oauth2-proxy の `--extra-jwt-issuers` 等、dev-platform 系に残る Kanidm への参照を含む
   - Crafty Controller(`crafty.fickledev.com`。ローカル admin)
   - code-server の VS Code tunnel(Microsoft dev tunnels。GitHub アカウント経由)
+  - Gitea(廃止予定)
 - **Adjacent expectations**:
   - spec `nas-smb-kanidm-auth`(RADIUS 秘密を Samba tdbsam へ同期する計画)は、本 spec と Gen10 の NAS の spec の採用により不要になる。本 spec はその spec を変更しない
   - console-pi の Beszel は Cloudflare Access が渡すメールアドレス(`beszel_hub_trusted_user_email`)で利用者を照合しており、統合アカウントのメールアドレスの形式に追従する必要がある
@@ -62,7 +63,7 @@ Kanidm を Samba AD DC + Keycloak に置き換え、全サービスのアカウ�
 1. The Keycloak shall Boundary Context に列挙した OIDC クライアントと Cloudflare Access の識別提供元を、Kanidm の代わりに受け持つ
 2. When 利用者が各連携先へ統合アカウントでログインする, the Keycloak shall Samba AD のアカウントとログインパスワードで認証し、連携先へ ID トークンを発行する
 3. Where 利用者が Passkey を登録している, the Keycloak shall Passkey による認証を受け付ける
-4. When 利用者が移し替え後の各連携先にログインする, the 各連携先 shall 移し替え前と同じ利用者を同じ利用者として扱う(Nextcloud の uid、Gitea・ArgoCD の利用者等)
+4. When 利用者が移し替え後の各連携先にログインする, the 各連携先 shall 移し替え前と同じ利用者を同じ利用者として扱う(Nextcloud の uid、ArgoCD の利用者等)
 5. The 統合アカウント基盤 shall 統合アカウントを持つ利用者に、すべての連携先へのアクセスを許可し、グループによる連携先ごとの認可を持たない
 6. The Keycloak shall 現在の Kanidm(ドメイン既定 `credential_type_minimum = mfa`)と同じく、すべての連携先へのログインでパスワード単体での認証を受け付けない
 7. When 利用者が Proxmox VE(n100・hp-z440)の Web UI にログインする, the Proxmox VE shall Keycloak の OIDC realm で認証する
@@ -92,7 +93,7 @@ Kanidm を Samba AD DC + Keycloak に置き換え、全サービスのアカウ�
 1. When すべての連携先の移し替えと、NAS の Gen10(TrueNAS)への移行(別 spec)が完了する, the 構成 shall Kanidm(k3s 上の `kanidm`)とその公開経路・名前解決(`kanidm.fickledev.com`、`ldaps.kanidm.fickledev.com`)を撤去する
 2. When すべての連携先の移し替えと、NAS の Gen10(TrueNAS)への移行(別 spec)が完了する, the 構成 shall `terraform-kanidm/`(HCP Terraform ワークスペース `kanidm-identity` を含む)と `ansible/roles/kanidm_unixd` を撤去する
 3. When Kanidm を撤去する, the 構成 shall Kanidm にだけ使っていたシークレット(OIDC クライアント秘密・API トークン等)を Infisical から削除する
-4. The 構成 shall 撤去後に、リポジトリと稼働中の構成に Kanidm への参照を残さない。ただし Out of scope に挙げた Guacamole・dev-platform 系の構成と、過去の spec 文書に残る参照は除く
+4. The 構成 shall 撤去後に、リポジトリと稼働中の構成に Kanidm への参照を残さない。ただし Out of scope に挙げた構成(Guacamole・dev-platform 系等)と、過去の spec 文書に残る参照は除く
 
 ### Requirement 8: 宣言的な管理
 **Objective:** As a 管理者, I want 統合アカウント基盤の構成を IaC で再現できること, so that 作り直しても同じ状態に戻せる
