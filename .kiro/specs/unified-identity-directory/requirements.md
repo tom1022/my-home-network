@@ -82,7 +82,7 @@ Kanidm を Samba AD DC + Keycloak に置き換え、全サービスのアカウ�
 **Objective:** As a 利用者, I want ログインパスワードを 1 か所で変更すればすべての連携先に反映されること, so that 連携先ごとにパスワードを変更せずに済む
 
 #### Acceptance Criteria
-1. When 利用者がログインパスワードを変更する, the 統合アカウント基盤 shall 変更後のパスワードを SMB・LDAP・Kerberos・OIDC・メールのすべての認証に反映する
+1. When 利用者がログインパスワードを変更する, the 統合アカウント基盤 shall 変更後のパスワードを LDAP・Kerberos・OIDC・メールのすべての認証に反映する
 2. When 利用者がログインパスワードを変更する, the 統合アカウント基盤 shall 変更前のパスワードでの認証をすべての連携先で拒否する
 
 ### Requirement 7: Kanidm の撤去

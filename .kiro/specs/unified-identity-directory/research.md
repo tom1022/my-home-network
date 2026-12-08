@@ -256,19 +256,19 @@
 - OPNsense の domain override(手作業)が失われると、AD のドメインが解決できない — Gatus の DNS 監視を置き換えて検知する。
 
 ### Infisical の `prod` のキー(2026-12-09、キー名だけを取得。全 102 キー)
-- 本 spec に関係する実在のキー: `GITEA_ADMIN_PASSWORD`、`KANIDM_ADMIN_PASSWORD`、`KANIDM_OIDC_DEV_PLATFORM_SERVICES_CLIENT_SECRET`、`KANIDM_OIDC_DEV_PLATFORM_WORKSPACE_CLIENT_SECRET`、`KANIDM_OIDC_FORWARD_AUTH_CLIENT_SECRET`、`KANIDM_OIDC_GITEA_CLIENT_SECRET`、`MAIL_LDAP_SEARCH_PASSWORD`、`NAS_SMB_SYNC_KANIDM_TOKEN`、`NEXTCLOUD_OIDC_CLIENT_SECRET`、`NEXTCLOUD_SMB_PASSWORD`、`NEXTCLOUD_SMB_USER`、`TF_VAR_kanidm_oidc_guacamole_client_secret`、`TF_VAR_kanidm_token`、`CLOUDFLARE_DNS01_API_TOKEN`。
+- 本 spec に関係する実在のキー: `GITEA_ADMIN_PASSWORD`、`KANIDM_ADMIN_PASSWORD`、`KANIDM_OIDC_DEV_PLATFORM_SERVICES_CLIENT_SECRET`、`KANIDM_OIDC_DEV_PLATFORM_WORKSPACE_CLIENT_SECRET`、`KANIDM_OIDC_FORWARD_AUTH_CLIENT_SECRET`、`KANIDM_OIDC_GITEA_CLIENT_SECRET`、`MAIL_LDAP_SEARCH_PASSWORD`、`NAS_SMB_SYNC_KANIDM_TOKEN`、`NEXTCLOUD_OIDC_CLIENT_SECRET`、`NEXTCLOUD_SMB_PASSWORD`、`NEXTCLOUD_SMB_USER`、`TF_VAR_kanidm_oidc_guacamole_client_secret`、`TF_VAR_kanidm_token`、`CLOUDFLARE_DNS01_API_TOKEN`、`NEXTCLOUD_MAIL_SMTP_SALT`、`NEXTCLOUD_MAIL_SMTP_PASSWORD`、`MAIL_MASTER_PASSWORD`、`TF_VAR_proxmox_api_token_id`、`PROXMOX_API_TOKEN_ID`。
 - design の Data Contracts の新設のキー(`SAMBA_AD_ADMIN_PASSWORD`、`TF_VAR_keycloak_ldap_bind_password`、`TF_VAR_keycloak_client_secret`、`KEYCLOAK_DB_PASSWORD`、`TF_VAR_oidc_*_client_secret`)は未登録。
 - dev-platform 系と Guacamole のキーは Out of scope なので撤去しない。`KANIDM_ADMIN_PASSWORD` は Kanidm の `admin` のパスワードで、Kanidm にだけ使うので撤去する。
 
 ## 未確認事項
 - Kanidm の `tochi` の `uidnumber`・`mail`・所属。
 - OPNsense の Unbound の設定本体(override の一覧は名前解決の結果から読んだだけ)。
-- ArgoCD の `repo-gitops-apps` が使う `giteaadmin` の資格情報がトークンか。
+- ArgoCD の `repo-gitops-apps` が使う `giteaadmin` の資格情報がトークンか。 値の形式は Gitea のアクセストークンと同じ 40 桁の 16 進数。トークンとして `GET /api/v1/user` に渡すと 403(無効なトークンなら 401)で、スコープ付きの有効なトークンである可能性が高いが確定していない。
 - gitea の LXC の MariaDB と git の版。28.4.0 へのマイグレーションの所要時間。
 - `gitea.fickledev.com` の経路のリバースプロキシが WebSocket(`/-/ws`)の Upgrade を中継するか。
 - HA の PVC 上の `configuration.yaml` に `homeassistant.auth_providers` があるか。
 - Gitea の `/user/link_account_signin` がパスワードを受け付けるかの実動作。
-- Terraform(`terraform/`)と Ansible が実際に使っている PVE の API トークン ID(Infisical の `TF_VAR_proxmox_api_token_id`・`PROXMOX_API_USER`・`PROXMOX_API_TOKEN_ID`)。`terraform/.env.example` は `terraform@pve!terraform`、`vault.yml.example` は `root@pam` + `ansible`。
+- 確認済み(2026-12-09、Infisical の値を候補と照合し値は出力していない): Terraform の `TF_VAR_proxmox_api_token_id` は `terraform@pve!terraform`(`TF_VAR_proxmox_auth_method = token`)、Ansible の `PROXMOX_API_USER` / `PROXMOX_API_TOKEN_ID` は `root@pam` / `root@pam!ansible`。`root@pam!terraform` はどこからも使われていない。`terraform@pve` を作り直すとトークンが消えるため、作り直し後に `TF_VAR_proxmox_api_token_secret` を新しいトークンの値に更新する。
 - PVE のノードから `https://id.fickledev.com` への到達。
 - 要件 9.1 の切り替えの方法(未決): HA 2026.3.2 は API トークンに非対応で、トークンは 2026.4.0 以上で使える。HA の更新の要否と、トークンを持たせる PVE のユーザーと権限。
 - PVE の OIDC 実装が PKCE を使うか(Rust 実装を読んでいない)。

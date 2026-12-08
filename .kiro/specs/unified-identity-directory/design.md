@@ -126,7 +126,7 @@ graph LR
 | IdP の宣言 | Terraform + `keycloak/keycloak` 5.11.0(完全一致で固定) | realm、LDAP federation、フロー、クライアント | HCP ワークスペース `keycloak-identity` |
 | DB | CNPG `postgres-cluster`(既存) | Keycloak の DB | `Database` リソースで追加 |
 | LDAPS の証明書 | certbot + `python3-certbot-dns-cloudflare`(Debian パッケージ) | `dc1.ad.fickledev.com` の公開 CA 証明書 | DNS-01 |
-| メール | docker-mailserver v16.0.0(既存)、Dovecot 2.4.0(既存) | LDAP の検索 + bind で認証、`mail` 属性で宛先を解決 | ダイジェストは変えない |
+| メール | docker-mailserver v16.0.0(既存)、Dovecot 2.4.5(既存) | LDAP の検索 + bind で認証、`mail` 属性で宛先を解決 | ダイジェストは変えない |
 | Git ホスティング | Gitea 1.22.6 → 28.4.0(2026-11-15 公開の最新安定版。1.28 から番号の `1.` が外れた) | OIDC だけでログインさせる | `ENABLE_PASSWORD_SIGNIN_FORM` は 1.23.0 で入った。中間版を経由せずに上げられる |
 | Home Assistant の OIDC | `auth_oidc`(hass-oidc-auth)v1.4.0、`hass-oidc-auth.zip` の sha256 `b0d27b8128ccc9bdca9f0962fd5fa44c5c790c34fa6c01851b73a8ac4b43a0fb` | HA の OIDC ログイン | 上流の最小対応版は HA 2025.11。結び付けとローカル認証の無効化の挙動はローカル実験で確認済み |
 
@@ -552,7 +552,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 | `NEXTCLOUD_MAIL_SMTP_SALT` | 削除(`noreply.passwd` の撤去) |
 | `MAIL_LDAP_SEARCH_PASSWORD` | 残す。値を Samba AD の `mail-ldap-search` のパスワードに置き換える |
 
-- 表のキーは `NEXTCLOUD_MAIL_SMTP_SALT` を除き Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。`NEXTCLOUD_MAIL_SMTP_SALT` はリポジトリ(`host_vars/vps`)が参照しているが、Infisical での実在は確かめていない。
+- 表のキーはすべて Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。
 - 撤去しない Kanidm のキー: `TF_VAR_kanidm_oidc_guacamole_client_secret`(Guacamole)、`KANIDM_OIDC_DEV_PLATFORM_SERVICES_CLIENT_SECRET`・`KANIDM_OIDC_DEV_PLATFORM_WORKSPACE_CLIENT_SECRET`(dev-platform 系)。いずれも Out of scope。
 - 残る参照: 過去の spec(`.kiro/specs/` の他の spec、gitops-apps の `.kiro/specs/`)と、dev-platform 系(`apps/devplatform/values.yaml`)。本 spec の対象外。
 
@@ -582,7 +582,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 | `TF_VAR_oidc_cloudflare_access_client_secret` | `terraform-keycloak`、`terraform/` | — |
 | `TF_VAR_oidc_proxmox_client_secret` | `terraform-keycloak`、`proxmox_access` | PVE の realm の `client-key` |
 
-- 表のキーのうち `MAIL_LDAP_SEARCH_PASSWORD` と `CLOUDFLARE_DNS01_API_TOKEN` は Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。`NEXTCLOUD_MAIL_SMTP_PASSWORD` と `MAIL_MASTER_PASSWORD` はリポジトリと gitops-apps が参照している既存のキーで、値を AD のサービスアカウントのパスワードとして使う(Infisical での実在は確かめていない)。他は新設(2026-12-09 時点で未登録)。
+- 表のキーのうち `MAIL_LDAP_SEARCH_PASSWORD` と `CLOUDFLARE_DNS01_API_TOKEN` は Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。`NEXTCLOUD_MAIL_SMTP_PASSWORD` と `MAIL_MASTER_PASSWORD` も実在する既存のキーで、値を AD のサービスアカウントのパスワードとして使う。他は新設(2026-12-09 時点で未登録)。
 - Terraform と他の消費者が同じ値を使うときは、`TF_VAR_` 付きのキーを 1 つだけ持ち、Ansible と k8s もそのキー名を読む(同じ値のキーを 2 つ持たない)。
 
 ## Error Handling
