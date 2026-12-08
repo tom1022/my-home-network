@@ -34,6 +34,7 @@ Kiro-style Spec-Driven Development on an agentic SDLC
 - Progress check: `/kiro:spec-status {feature}` (use anytime)
 
 ## Development Rules
+- ブランチも PR も作らず、main に直接コミットして push する
 - 3-phase approval workflow: Requirements → Design → Tasks → Implementation
 - Do not create feature branches or PRs. Commit directly on main and push to origin main.
 - Human review required each phase; use `-y` only for intentional fast-track
