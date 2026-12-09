@@ -102,7 +102,7 @@ graph LR
 - **Domain boundaries**: パスワードを検証するのは Samba AD だけ(LDAP bind、NTLM、Kerberos)。TrueNAS は AD のメンバーで、利用者を独自に持たない。消費者の VM はゲストの中から iSCSI に接続し、FS とマウント先を自分で持つ。
 - **利用者の印**: 利用者は `uidNumber` を持ち、サービスアカウントは持たない。TrueNAS の `idmap_ad` は `uidNumber` の無いアカウントを解決せず、Dovecot / Postfix はフィルタ `(uidNumber=*)` で除く。
 - **Existing patterns preserved**: IdP 相当の宣言は独立した Terraform ルートモジュールと HCP ワークスペース(`terraform-kanidm/` と同じ形)。ホストの構成は Ansible role。シークレットは Infisical(Ansible は `lookup('env')`、Terraform は `TF_VAR_`、k8s は `InfisicalStaticSecret`)。人間の利用者は宣言しない。消費者のデータディスクは `agent_data_disks`(`storage_disk` role)でラベル付きの FS としてマウントする。
-- **Steering compliance**: `192.168.1.200` 番台はゲスト(DC の VM)だけに使い、TrueNAS(物理ホスト)には使わない。実体(Nextcloud、Garage、PBS、退避)は HDD に置く。継続的な退避の保存先を、守る対象と同じ記憶装置に置かない(Nextcloud の本番 `sdc` と宅内の退避先 `sdb`)。
+- **Steering compliance**: `192.168.1.200` 番台はゲスト(DC の VM)だけに使い、TrueNAS(物理ホスト)には使わない。実体(Nextcloud、Garage、PBS、退避)は HDD に置く。継続的な退避の保存先を、守る対象と同じ記憶装置に置かない(Nextcloud の本番 `sdc` と宅内の退避先 `sdb`)。例外は Garage の `data_dir` で、同じ `sdc` 上のスナップショットで守る(D-1 で受け入れた例外)。
 
 ### Technology Stack
 
@@ -183,8 +183,11 @@ sequenceDiagram
     Op->>Z: check feature flags of zfs-pool
     Op->>G: stop nextcloud and garage workloads
     Op->>N: stop nas
+    Op->>Z: record file count and size of each mount
+    Op->>Z: disable pve storage zfs-pool
     Op->>Z: stop pbs and remove zfs-pool disks from guests
     Op->>Z: zpool export zfs-pool
+    Op->>Z: wait and confirm zfs-pool is not listed
     Op->>Z: shutdown and move sdc to Gen10
     Op->>T: import zfs-pool via UI
     Op->>T: terraform apply iscsi targets and extents
@@ -197,13 +200,20 @@ sequenceDiagram
   - 同 spec のタスク 9(宅外からの全量復元の確認)も完了していること。根拠: `sdc` は Nextcloud の本番データの唯一の宅内の実体で、宅内の退避先(`sdb`)はまだ無い。本設計は「突き合わせが一致するまで元のデータを消さない」を移行の原則にしており(Error Strategy)、物理の移設と import は本番の実体そのものを危険にさらす操作なので、それに先立って、残るもう 1 つの複製(宅外)から戻せることが確かめられている必要がある。
   - 移設の日時はユーザーの判断事項として未定。
 - 移設の前に hp-z440 で `zpool get all zfs-pool` を見て、2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない。
-- VM 152・VM 201 の zvol のディスクは、PVE の VM の設定から外す(Terraform の `zfs_pools` を空にする)。`zfs-pool` の PVE のストレージの登録も消す。ボリュームの削除はさせない(プールは export 済みで PVE から見えない状態にしてから外す)。
+- hp-z440 での手順は次の順序にする。PVE の `ZFSPoolPlugin::activate_storage` は、プールが import されていないと `zpool import` を実行し、pvestatd の `storage_info` から定期的に呼ばれる。PVE のストレージ `zfs-pool` が有効なまま export すると、すぐに import し直されるため(research.md の「`zfs-pool` の TrueNAS への移設」)。
+  1. 各マウント先のファイル数と使用量を記録する(移設前の記録。Validation の突き合わせの基準)
+  2. PVE のストレージ `zfs-pool` を無効化する(`pvesm set zfs-pool --disable 1`)
+  3. VM 152・VM 201 の zvol と LXC 202 のディスクをゲストから外す(Terraform の `zfs_pools` を空にする)。ボリュームの削除はさせない
+  4. `zpool export zfs-pool`
+  5. pvestatd の周期より長くおいてから、`zpool list` に `zfs-pool` が出てこないことを確かめる
+  6. hp-z440 を停止する
+  PVE のストレージ `zfs-pool` の登録の削除は、移設の後に行う。
 - import の後、VM 152 と VM 201 はラベルでディスクを見つけ、元のマウント先にマウントする。中身は変わらない。
 - PBS のデータストアは別の段階で移す(下)。`sdc` の移設から PBS の移行までの間、vzdump は止まる。
 
 ### PBS のデータストアの移行(決定 D-2)
 - `zfs-pool/pbs-datastore`(新しい zvol)を iSCSI で hp-z440 に出し、xfs(ラベル `pbs-store`)で `/mnt/pbs-datastore` にマウントする。PBS を止めたまま、旧 dataset(`/mnt/zfs-pool/subvol-202-disk-0`、TrueNAS の上)を移行の間だけ hp-z440 へ読み取り専用の NFS(Maproot root)で出し、hp-z440 の上で rsync で uid と hardlink を保って写す。件数と合計サイズを突き合わせる。移行の後に一時の NFS の共有を消す。
-- LXC 202 の `mp0` を、`zfs-pool:subvol-202-disk-0` から hp-z440 のホストのパス `/mnt/pbs-datastore`(コンテナ内は `/mnt/zfs-pool-0` のまま)へ変える。非特権 LXC の uid の写像(100034 等)は旧 dataset と同じ値で保つ。
+- LXC 202 の `mp0` を、`zfs-pool:subvol-202-disk-0` から hp-z440 のホストのパス `/mnt/pbs-datastore`(コンテナ内は `/mnt/zfs-pool-0` のまま)へ変える(順序は PbsDatastore の「`mp0` の切り替え」)。非特権 LXC の uid の写像(100034 等)は旧 dataset と同じ値で保つ。
 - 突き合わせが一致し、PBS の `verify` が通った後に、旧 dataset を消す。
 
 ### 起動の順序
@@ -218,8 +228,9 @@ graph TD
     GuestLogin --> Mounts[data mounts]
     Mounts --> K3s[k3s agent and PBS start]
 ```
-- 消費者は、マウントが揃うまで k3s の agent と LXC 202 を起動しない。k3s-agent-z440 は `k3s-agent.service` に `RequiresMountsFor=/var/lib/nextcloud /var/lib/garage-data`(退避先を足した後はそれも)、hp-z440 は `pve-guests.service` に `RequiresMountsFor=/mnt/pbs-datastore` の drop-in を置く。マウント先のディレクトリは未マウントの間 `chattr +i` にして、起動ディスクへ書き込む経路を作らない。
-- TrueNAS が後から起動したときに備え、iSCSI の login は失敗しても一定の間隔で再試行する(`iscsi_initiator` role の oneshot の service を `Restart=on-failure` にする)。
+- 消費者は、そのマウントを使うものだけをマウントに依存させる。k3s-agent-z440 は `k3s-agent.service` に `RequiresMountsFor=/var/lib/nextcloud /var/lib/garage-data`(退避先を足した後はそれも)の drop-in を置く。hp-z440 は `pve-guests.service` をマウントに依存させず(他のゲストが TrueNAS の停止に巻き込まれるのを避ける)、`/mnt/pbs-datastore` を使う LXC 202 の起動だけをマウントに依存させる。その具体的な仕組みは未決(実装前に決める)。マウント先のディレクトリは未マウントの間 `chattr +i` にして、起動ディスクへ書き込む経路を作らない。
+- iSCSI のディスクの fstab は `mount_opts: "_netdev,nofail"` で書く(StorageRelocation)。`_netdev` が無いと、iSCSI 上のファイルシステムはローカルの FS として `local-fs.target` に入り、TrueNAS が起動していない間の起動を妨げる。
+- TrueNAS が後から起動したときに備え、iSCSI の login は失敗しても一定の間隔で再試行する(`iscsi_initiator` role の oneshot の service を `Restart=on-failure` にする)。回復の経路は、再試行した login の成功 → マウント(`_netdev` の mount unit が `remote-fs.target` 経由で取り込む)→ そのマウントを使うゲストやサービスの起動(k3s-agent-z440 は `k3s-agent.service`、hp-z440 は LXC 202)。`pve-guests` は 1 回きりの起動処理で、再試行が成功しても再び走らないので、hp-z440 の LXC 202 の起動は上の未決の仕組みが受け持つ。
 - AD の FAULTED は受け入れたリスク(research.md の Decision)。
 
 ### メールの認証と配送
@@ -385,8 +396,8 @@ graph TD
 
 - iSCSI: portal は `192.168.1.10:3260`。target ごとに許可する initiator(IQN)と接続元(`192.168.1.152/32` 等)を絞る。CHAP は使わない(同じ LAN の中で、接続元と IQN で絞る)。
 - `iscsi_initiator` role: open-iscsi を入れ、`/etc/iscsi/initiatorname.iscsi` をホストごとの固定の IQN にし、host_vars の target に discovery と login をして `node.startup = automatic` にする。login を再試行する oneshot の service と、マウントを前提にする systemd の drop-in(System Flows の「起動の順序」)を置く。
-- 既存のディスクは FS のラベルで見つかる(`storage_disk` role は先にラベルで探す)ので、`agent_data_disks` の値は変えない。
-- Terraform(`terraform/`): VM 152 の `zfs_pools` を空にする。PVE の `zfs-pool` のストレージの登録は手作業で消す(`terraform/` が管理していない)。外す前にプールを export して、ボリュームの削除が走らないようにする。
+- 既存のディスクは FS のラベルで見つかる(`storage_disk` role は先にラベルで探す)。iSCSI で出すディスクの `agent_data_disks` の各エントリ(k3s-agent-z440 の `nextcloud`・`garage-data`・場合 B の `nextcloud-backup`、移行中の nas の `nas-data`、hp-z440 の `/mnt/pbs-datastore`)に `mount_opts: "_netdev,nofail"` を足す。`provision.yml` は fstab の opts を `disk_item.mount_opts | default('defaults')` で書くので、指定が無いと `defaults` になる。根拠: `_netdev` の無い iSCSI 上の xfs は、ローカルの FS として `local-fs.target` に入る([systemd.mount](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html))。
+- Terraform(`terraform/`): VM 152 の `zfs_pools` を空にする。PVE の `zfs-pool` のストレージは、export の前に `pvesm set zfs-pool --disable 1` で無効化する(System Flows の「`sdc` の移設」)。登録の削除は移設の後に手作業で行う(`terraform/` が管理していない)。
 
 **Contracts**: State [x]
 
@@ -409,7 +420,12 @@ graph TD
 - 決定 D-2。根拠: PBS の文書はデータストアを ext4・xfs・zfs 上のディレクトリとして説明し、NFS の可否を書かない。
 - 新しい zvol `zfs-pool/pbs-datastore` は 600G(今の dataset の上限 500G と使用 313G に余裕を持たせた値。D-2 の推奨案の値として承認済み)。
 - 手順は System Flows の「PBS のデータストアの移行」。コンテナ内のパス `/mnt/zfs-pool-0`、PVE のストレージ `pbs-zfs-pool`、`pbs_backup_target_dataset_path` は変えない。`mail_backup` role の `mail-backup/` も同じ FS に移る。
-- hp-z440 の Terraform の `containers.pbs.zfs_pools = [500]` は、LXC 202 の `mp0` をホストのパスの bind mount にする形に変える(`container_bind_mounts` の既存の仕組み。`backup = false`、`shared = false`)。
+- `mp0` の切り替え(ユーザーの決定。発言は「q11 推奨で」): bpg/proxmox 0.111.1 では `mount_point` の変更が ForceNew で([container.go L746-817](https://github.com/bpg/terraform-provider-proxmox/blob/v0.111.1/proxmoxtf/resource/container/container.go))、`terraform/modules/container/main.tf` は `zfs_pools` と `bind_mounts` を 1 つの `mount_point` のリストにまとめる。宣言だけを先に変えると LXC 202 は destroy と create になる。そのため次の順序にする。
+  1. 先に実機を `pct set 202 -mp0 /mnt/pbs-datastore,mp=/mnt/zfs-pool-0,...` で変える。オプションは既存の値(`backup` 無効、`shared` 無効)に揃える。`pct set` での表記は未決(実装前に決める)
+  2. Terraform の宣言を実機に合わせる: `containers.pbs.zfs_pools = [500]` を外し、`container_bind_mounts`(既存の仕組み。`backup = false`、`shared = false`)で `/mnt/pbs-datastore` → `/mnt/zfs-pool-0` を宣言する
+  3. 適用の前に `terraform plan` を実行し、LXC 202 に replace が出ないことを関門にする。replace が出たら適用せずに止める。plan で replace が出ないかどうかは未検証
+  - 戻し方: `pct set 202 -mp0` で元の設定に戻す。
+  - `ignore_changes` は使わない(このモジュールを gitea の LXC と共用しているため)。
 
 **Contracts**: Batch [x]
 
@@ -607,7 +623,8 @@ graph TD
 1. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.20` へ転送する Query Forwarding(type forward)を足す。
 2. Infisical の `prod` に、Data Contracts の新しいキーを登録する(`TF_VAR_truenas_api_key` は 3 の後)。
 3. Gen10 に TrueNAS CE 25.10.8 を入れ(`192.168.1.10`)、初期のネットワークとローカルの `truenas_admin` を設定し、API キーを発行する。HCP Terraform に `truenas` ワークスペースを作る。作業機の `known_hosts` に n100 の旧ホスト鍵が `192.168.1.10` で残っていると、TrueNAS への初回の SSH でホスト鍵の不一致になる。TrueNAS は Ansible の対象ではないので `refresh_known_hosts.yml` は効かない。運用者がその 1 行を消してから接続する。
-4. `sdc` の移設: hp-z440 の feature の確認、ゲストの停止、`zpool export`、PVE のストレージ `zfs-pool` の登録の削除、hp-z440 の停止と HDD の移設、TrueNAS の UI での import、`terraform import`。
+4. `sdc` の移設: hp-z440 の feature の確認、ゲストの停止、各マウント先の件数とサイズの記録、PVE のストレージ `zfs-pool` の無効化(`pvesm set zfs-pool --disable 1`)、ゲストからのディスクの取り外し、`zpool export`、一定時間(pvestatd の周期より長く)おいてから `zpool list` に `zfs-pool` が出ないことの確認、hp-z440 の停止と HDD の移設、TrueNAS の UI での import、`terraform import`、PVE のストレージ `zfs-pool` の登録の削除。
+4b. PBS のデータストアの移行の `mp0` の切り替え: 先に実機を `pct set 202 -mp0` で変え、Terraform の宣言を合わせ、適用の前に `terraform plan` で LXC 202 に replace が出ないことを確かめる(出たら適用せず止める。未検証)。戻すときは `pct set 202 -mp0` で元の設定に戻す。
 5. DC の VM に Debian 13 を netinst の ISO から入れる(TrueNAS の VM の表示から)。
 6. 利用者の作成: DC 上で `samba-tool user create <name> --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000` を実行し、利用者自身がパスワードを設定する。
 7. `sdb` の移設: VM 105 の撤去の確認、hp-z440 の停止と HDD の移設、(場合 A)`zfs-backup` の import と `terraform import`。

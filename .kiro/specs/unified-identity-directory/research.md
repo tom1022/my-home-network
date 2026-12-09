@@ -195,6 +195,7 @@
 - **Implications**:
   - hp-z440 で `zpool upgrade` をしない。export 前に feature の状態を再確認する。
   - zvol と dataset はそのまま TrueNAS の下に現れる。中身の複製は要らない。
+  - export の前に PVE のストレージ `zfs-pool` を無効化する。PVE の `ZFSPoolPlugin::activate_storage` は、プールが import されていないと `zpool import` を実行し、pvestatd の `storage_info` から定期的に呼ばれるので、登録が有効なまま export すると import し直される。手順は、件数とサイズの記録 → `pvesm set zfs-pool --disable 1` → ゲストからディスクを外す → `zpool export` → pvestatd の周期より長くおいて `zpool list` に出ないことを確認 → hp-z440 を停止。
 
 ### TrueNAS から各役割の消費者へ出し直す手段
 - **Context**: 要件 9.2・9.5。移設後も、VM 152 の Nextcloud と Garage、LXC 202 の PBS、移行中の VM 201 がそれぞれのデータを使う。Gen10 の LAN は 1 本(1GbE)。
@@ -308,6 +309,7 @@
 - **Alternatives Considered**: NFS で既存の dataset を出す / 新しい zvol + iSCSI / PBS を TrueNAS へ移す
 - **Selected Approach**: 新しい zvol `zfs-pool/pbs-datastore` を iSCSI で hp-z440 に出し、hp-z440 が xfs で `/mnt/pbs-datastore` にマウントし、LXC 202 の `mp0` を host の bind mount にする。中身(`ct/`・`vm/`・`.chunks`・`mail-backup/`)は PBS を止めて uid を保って写す。コンテナ内のパス `/mnt/zfs-pool-0` は変えない。
 - **Rationale**: PBS の文書が扱うのはローカルの FS で、NFS は可否が書かれていない。
+- **`mp0` の切り替え**(ユーザーの決定。発言は「q11 推奨で」): bpg/proxmox 0.111.1 では `mount_point` の変更が ForceNew で、`terraform/modules/container/main.tf` は `zfs_pools` と `bind_mounts` を 1 つの `mount_point` のリストにまとめるので、宣言だけを変えると LXC 202 は destroy と create になる([container.go L746-817](https://github.com/bpg/terraform-provider-proxmox/blob/v0.111.1/proxmoxtf/resource/container/container.go))。先に実機を `pct set 202 -mp0` で変え、その後に Terraform の宣言(`containers.pbs` の `container_bind_mounts`)を実機に合わせる。適用の前の `terraform plan` で replace が出ないことを関門にし、出たら適用しない(plan で replace が出ないかどうかは未検証)。戻し方は `pct set 202 -mp0` で元の設定に戻す。`ignore_changes` はモジュールを gitea の LXC と共用しているため使わない。
 - **Trade-offs**: 313G の複製と PBS の停止が要る。ユーザーが 2026-12-10 に推奨案で承認した(D-2)。
 
 ### Decision: DC の退避は `samba-tool domain backup offline` を PBS へ
@@ -335,7 +337,7 @@
 
 ### Infisical の `prod` のキー(2026-12-09、キー名だけを取得。全 102 キー)
 - 本 spec に関係する実在のキー: `MAIL_LDAP_SEARCH_PASSWORD`(Kanidm の検索用トークン。AD 用は新設の `MAIL_AD_SEARCH_PASSWORD` に置き、メールの切り替えまで上書きしない。Kanidm の撤去の段階で消す)、`NAS_SMB_SYNC_KANIDM_TOKEN`、`NEXTCLOUD_SMB_PASSWORD`、`NEXTCLOUD_SMB_USER`、`CLOUDFLARE_DNS01_API_TOKEN`、`NEXTCLOUD_MAIL_SMTP_SALT`、`NEXTCLOUD_MAIL_SMTP_PASSWORD`、`MAIL_MASTER_PASSWORD`。
-- 新設を予定するキー(`SAMBA_AD_ADMIN_PASSWORD`、`MAIL_AD_SEARCH_PASSWORD`)は未登録。
+- 新設を予定するキー(`TF_VAR_samba_ad_admin_password`、`MAIL_AD_SEARCH_PASSWORD`)は未登録。`samba_ad_dc`(Ansible、`lookup('env')`)と `terraform-truenas` が同じ値を使うので、`TF_VAR_` 付きのキーを 1 つだけ持つ(design.md の Data Contracts)。
 
 ## References
 - [TrueNAS 25.10 Creating a Network Bridge](https://www.truenas.com/docs/scale/25.10/scaletutorials/network/containernasbridge/) — NIC 1 本でのブリッジの作成
@@ -349,6 +351,8 @@
 - [Dovecot Config File Syntax (2.4)](https://doc.dovecot.org/main/core/settings/syntax.html)
 - [truenas/middleware TS-25.10.8](https://github.com/truenas/middleware/tree/TS-25.10.8) — PAM・sshd・smb.conf・idmap・VM のメモリ・pool の import・iSCSI の extent・設定の退避
 - [TrueNAS 25.10 Hardware Guide](https://www.truenas.com/docs/scale/25.10/gettingstarted/scalehardwareguide/)、[25.10 Release Notes](https://www.truenas.com/docs/scale/25.10/gettingstarted/versionnotes/)、[Importing a Pool](https://www.truenas.com/docs/scale/25.10/scaletutorials/storage/importpoolscale/)、[SSH Service](https://www.truenas.com/docs/scale/25.10/scaletutorials/systemsettings/services/sshservicescale/)、[Backing Up TrueNAS](https://www.truenas.com/docs/scale/25.10/gettingstarted/configure/setupbackupscale/)
+- [pve-storage の ZFSPoolPlugin.pm](https://git.proxmox.com/?p=pve-storage.git;a=blob_plain;f=src/PVE/Storage/ZFSPoolPlugin.pm;hb=HEAD) — `activate_storage`
+- [systemd.mount](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html) — `_netdev` の有無と `local-fs.target` / `remote-fs.target`
 - [OpenZFS 2.4.0](https://github.com/openzfs/zfs/releases/tag/zfs-2.4.0)、[zpool-features(7)](https://openzfs.github.io/openzfs-docs/man/master/7/zpool-features.7.html)
 - [PVE Storage](https://pve.proxmox.com/pve-docs/chapter-pvesm.html)、[PBS Storage](https://pbs.proxmox.com/docs/storage.html)、[PBS Installation](https://pbs.proxmox.com/docs/installation.html)
 - [truenas/terraform-provider-truenas](https://github.com/truenas/terraform-provider-truenas)、[truenas-proxmox-plugin](https://github.com/truenas/truenas-proxmox-plugin)
