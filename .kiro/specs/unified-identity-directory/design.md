@@ -151,7 +151,7 @@ ansible/inventory/host_vars/samba-ad/main.yml
 ```
 
 ### Modified Files
-- `ansible/inventory/inventory.yml` — `samba-ad`(`192.168.1.203`)を `target_hosts` と専用グループに足す。`iscsi_initiators` グループ(k3s-agent-z440、hp-z440、移行中の nas)を足す。撤去の段階で `nas` を消す
+- `ansible/inventory/inventory.yml` — `samba-ad`(`192.168.1.20`)を `target_hosts` と専用グループに足す。`iscsi_initiators` グループ(k3s-agent-z440、hp-z440、移行中の nas)を足す。撤去の段階で `nas` を消す
 - `ansible/inventory/host_vars/k3s-agent-z440/main.yml` — 接続する iSCSI の target(nextcloud、garage-data、退避先)。`agent_data_disks` の `garage-data` の注記を TrueNAS に直す。退避先の段階で `nextcloud-backup` を足す
 - `ansible/inventory/host_vars/hp-z440/main.yml` — `host_health_zfs_pools` から `zfs-pool` を外す。PBS のデータストアの iSCSI とマウント
 - `ansible/inventory/host_vars/pbs/main.yml` — `k3s-agent-z440` の `backup_excluded_disks` から `scsi2` を外す(ディスクごと VM から外れる)。`nas` を撤去の段階で消す。コメントの `zfs-pool` を直す
@@ -159,7 +159,7 @@ ansible/inventory/host_vars/samba-ad/main.yml
 - `ansible/roles/storage_disk/tasks/provision.yml` — 新しく作る iSCSI のディスクを、SCSI アドレスでなく `by_path` の glob で特定できるようにする(`agent_data_disks` の項目に `by_path` を任意で足す)
 - `ansible/roles/nfs_client/defaults/main.yml` — gitea の NFS の参照先を TrueNAS(`192.168.1.10:/mnt/zfs-pool/nas/gitea`)に変える
 - `ansible/roles/mailserver/{defaults/main.yml,tasks/main.yml,templates/compose.yaml.j2,templates/dovecot.cf.j2,templates/ldap.conf.j2,templates/fail2ban-jail.cf.j2}`、`ansible/inventory/host_vars/vps/main.yml` — 接続先とフィルタを Samba AD に変える。`noreply` と `mailmaster` を AD の passdb にする。`templates/user-patches.sh.j2` とその配置、`noreply.passwd` の配置、`MASTER_PASSWORD` を削る
-- `ansible/roles/vps_proxy/defaults/main.yml` — `vps_proxy_static_dns_overrides` に `dc1.ad.fickledev.com` → `192.168.1.203` を足す(`ldaps.kanidm` の固定は spec `keycloak-oidc` が消す)
+- `ansible/roles/vps_proxy/defaults/main.yml` — `vps_proxy_static_dns_overrides` に `dc1.ad.fickledev.com` → `192.168.1.20` を足す(`ldaps.kanidm` の固定は spec `keycloak-oidc` が消す)
 - `ansible/inventory/group_vars/console/main.yml` — Beszel の `beszel_systems` に `samba-ad` を足し、`nas` を消し、hp-z440 の説明を直す。Gatus に `samba-ad-dns` を足す
 - `ansible/inventory/group_vars/all/vault.yml.example` — 新しい変数名を足し、`nas` だけが使う変数名を消す
 - `ansible/playbooks/site.yml` — `samba_ad_dc.yml` と `iscsi_initiator.yml` を import し、`nas.yml` を消す
@@ -285,7 +285,7 @@ graph TD
 
 **Responsibilities & Constraints**
 - 導入(手作業): TrueNAS CE 25.10.8 を、余っている HDD(8,000,000,000 バイト以上)に入れる。HDD の起動は公式に非推奨だが許される。管理 UI はローカルの `truenas_admin`(公開鍵とパスワード)で使う。
-- アドレス(決定 D-5): TrueNAS は `192.168.1.10/24`、ゲートウェイと DNS は `192.168.1.1`。ユーザーの決定で、発言は「proxmoxノードではないので10か20など別の場所にして」。Proxmox ノードの連番(hp-z440 `.2`、n100 `.3`、akishima `.4`)とは別の範囲に置き、空いている `.10` を使う。DC の VM は `192.168.1.203`(steering の「200 番台はゲスト」による設計の値)。`192.168.1.0/24` に DHCP の範囲と静的割り当ては無い。
+- アドレス(決定 D-5): TrueNAS は `192.168.1.10/24`、ゲートウェイと DNS は `192.168.1.1`。ユーザーの決定で、発言は「proxmoxノードではないので10か20など別の場所にして」。Proxmox ノードの連番(hp-z440 `.2`、n100 `.3`、akishima `.4`)とは別の範囲に置き、空いている `.10` を使う。DC の VM は `192.168.1.20`(決定 D-5。ユーザーの発言は「20の方がnasの物理ホストときれいに分かれていると思うのですが」。TrueNAS の VM は Proxmox のゲストでも LXC でもないので、Proxmox のゲスト用の 200 番台に入れず、TrueNAS 本体の `.10` と分ける)。`192.168.1.0/24` に DHCP の範囲と静的割り当ては無い。
 - `172.16.0.0/16` のアドレスは持たない。このセグメントは PVE ノードの別の物理 NIC(`vmbr1`)にあり、LAN ポートが 1 本の Gen10 は物理的につながらない。TrueNAS の消費者(k3s-agent-z440 の `192.168.1.152`、hp-z440 の `192.168.1.2`、n100 の `192.168.1.3`、移行中の nas の `192.168.1.201`)はすべて `192.168.1.0/24` から接続するので、iSCSI と NFS の許可も `192.168.1.0/24` のアドレスで書く。
 - ネットワーク: 物理 NIC を収めるブリッジ `br0` に IP を置き、DC の VM の NIC を `br0` に付ける(macvlan ではホストから VM に届かない)。`truenas_network_interface` はロールバック付きで commit する。
 - プール: `zfs-pool` は UI で import し(手作業)、`truenas_pool` に `terraform import` する。dataset・zvol の `force_destroy` は false のまま。月次の scrub(`truenas_scrub_task`)。
@@ -502,8 +502,8 @@ graph TD
 | クライアント | リゾルバ | 対処 |
 |--------------|----------|------|
 | TrueNAS | `192.168.1.1` | OPNsense の Query Forwarding に依る(AD 参加は SRV レコードも引くので、固定では足りない) |
-| k3s の Pod(`mailbox` の Dovecot) | CoreDNS → `192.168.1.1` | `apps/coredns-custom/configmap.yaml` に `samba-ad.server`(`dc1.ad.fickledev.com:53 { hosts { 192.168.1.203 dc1.ad.fickledev.com; fallthrough }; forward . /etc/resolv.conf }`)を足す。既存の `mailbox.server` は spec `keycloak-oidc` が消す |
-| VPS のホスト | `/etc/hosts` → tailscale DNS | `vps_proxy_static_dns_overrides` に `dc1.ad.fickledev.com` → `192.168.1.203` を足す |
+| k3s の Pod(`mailbox` の Dovecot) | CoreDNS → `192.168.1.1` | `apps/coredns-custom/configmap.yaml` に `samba-ad.server`(`dc1.ad.fickledev.com:53 { hosts { 192.168.1.20 dc1.ad.fickledev.com; fallthrough }; forward . /etc/resolv.conf }`)を足す。既存の `mailbox.server` は spec `keycloak-oidc` が消す |
+| VPS のホスト | `/etc/hosts` → tailscale DNS | `vps_proxy_static_dns_overrides` に `dc1.ad.fickledev.com` → `192.168.1.20` を足す |
 | VPS の docker-mailserver のコンテナ | `100.100.100.100` | 固定しない(Dovecot が `/etc/hosts` を見ない)。OPNsense の Query Forwarding に依る |
 
 - OPNsense の Query Forwarding は Unbound の type forward。25.7 以降のテンプレートが `domain-insecure` と `private-domain` を自動で出す。2026-12-10 に OPNsense は 26.7.11 に更新されており、この挙動の 26.7 での確認は未確認(実装の最初に確かめる)。
@@ -547,7 +547,7 @@ graph TD
 - **属性の欠け**: `uidNumber` が無い → どこにも入れない。`mail` が無い → メールの宛先にならない。
 
 ### Monitoring
-- Gatus: `samba-ad-dns`(`192.168.10.1` に `dc1.ad.fickledev.com` の A を問い合わせ、`[DNS_RCODE] == NOERROR` と `[BODY] == 192.168.1.203`)を足す。ワイルドカードに吸われた応答は `[BODY]` で失敗する。
+- Gatus: `samba-ad-dns`(`192.168.10.1` に `dc1.ad.fickledev.com` の A を問い合わせ、`[DNS_RCODE] == NOERROR` と `[BODY] == 192.168.1.20`)を足す。ワイルドカードに吸われた応答は `[BODY]` で失敗する。
 - Beszel: `samba-ad` を足し、`nas` を消す。
 - TrueNAS のアラート(プールの状態・容量、SMART、scrub、VM の起動の失敗、AD の状態)は、既存の Discord の webhook へ送る。TrueNAS 25.10 のアラートの送り先に Discord は無く、Slack 互換の webhook(Discord の `/slack` の受け口)で届くかは未確認。
 - certbot と DC の退避の失敗は `notify-failure@`。
@@ -604,7 +604,7 @@ graph TD
 - 切り戻し: 7 は変更の revert で Kanidm に戻る。8 は VM 201 の撤去の前なら参照先を戻せる。2 の後に hp-z440 へ `sdc` を戻すことは想定しない(TrueNAS の上で `zpool export` すれば戻せるが、iSCSI の構成を外す必要がある)。
 
 ## 手作業(Git 外の操作)
-1. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.203` へ転送する Query Forwarding(type forward)を足す。
+1. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.20` へ転送する Query Forwarding(type forward)を足す。
 2. Infisical の `prod` に、Data Contracts の新しいキーを登録する(`TF_VAR_truenas_api_key` は 3 の後)。
 3. Gen10 に TrueNAS CE 25.10.8 を入れ(`192.168.1.10`)、初期のネットワークとローカルの `truenas_admin` を設定し、API キーを発行する。HCP Terraform に `truenas` ワークスペースを作る。作業機の `known_hosts` に n100 の旧ホスト鍵が `192.168.1.10` で残っていると、TrueNAS への初回の SSH でホスト鍵の不一致になる。TrueNAS は Ansible の対象ではないので `refresh_known_hosts.yml` は効かない。運用者がその 1 行を消してから接続する。
 4. `sdc` の移設: hp-z440 の feature の確認、ゲストの停止、`zpool export`、PVE のストレージ `zfs-pool` の登録の削除、hp-z440 の停止と HDD の移設、TrueNAS の UI での import、`terraform import`。
@@ -623,4 +623,4 @@ graph TD
 
 ユーザーが 2026-12-10 に決めたもの:
 - D-5: TrueNAS は `192.168.1.10`。発言は「proxmoxノードではないので10か20など別の場所にして」。Proxmox ノードの連番(`.2`〜、`.4` は akishima)とは別の範囲に置く。`.10` は n100 が `.3` へ移って空いた(origin/main の `9a2659d`)。空きは 2026-12-10 に、hp-z440 からの ping(応答なし)と ARP(FAILED)、OPNsense の ARP 表(記載なし)と DHCP の設定(`192.168.1.0/24` に範囲も静的割り当ても無い)、OPNsense の `config.xml`・hp-z440 と n100 の `/etc/hosts`・`corosync.conf`・`storage.cfg`・`/etc/network/interfaces`・両リポジトリの稼働中の構成に記載が無いことで確かめた
-- DC の VM の `192.168.1.203` は、steering の「200 番台はゲスト」に従った設計の値で、ユーザーの明示の決定ではない
+- D-5: DC の VM は `192.168.1.20`。発言は「20の方がnasの物理ホストときれいに分かれていると思うのですが」(その前に「proxmoxのゲストでもないしLXCでもないのでは？」)。空きは 2026-12-10 に、作業機と hp-z440 からの ping(応答なし)、hp-z440 の ARP(INCOMPLETE)、OPNsense の ARP 表(記載なし)、リポジトリ(記載なし)で確かめた

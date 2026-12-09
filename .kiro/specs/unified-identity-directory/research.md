@@ -150,8 +150,8 @@
   - hp-z440 のメモリは 31G 中 29G を使用中。`local-lvm`(SSD)は 794G 中 約 472G が空き。
   - `192.168.1.0/24` に DHCP の範囲も静的割り当ても無い(OPNsense の DHCP の範囲は `192.168.20.0/24` と `192.168.40.0/24` だけ)。
   - 物理ホストのアドレス(origin/main の `9a2659d` 以降): hp-z440 `192.168.1.2` / `172.16.0.2`、n100 `192.168.1.3` / `172.16.0.3`(`.10` から移った)。`192.168.1.4` / `172.16.0.4` は akishima(将来の Proxmox のノード)用に確定している(リポジトリに記録は無い)。`172.16.0.0/16` は PVE ノードの別の物理 NIC(hp-z440 の `nic0`、MTU 9000)の `vmbr1` にある。
-  - ARP の実測(OPNsense と hp-z440): `.11` は VM 105 の MAC(`bc:24:11:3b:60:ef`)、`.12` は VM 110(tv)の MAC(`bc:24:11:9d:66:90`)。steering の「VM 110 は `.11`」とは逆になっている。
-  - `192.168.1.5`・`192.168.1.10`・`172.16.0.5` は、hp-z440 からの ping に応答せず ARP は FAILED、OPNsense の ARP 表に無い。`192.168.1.10` は OPNsense の `config.xml`、hp-z440 と n100 の `/etc/hosts`・`corosync.conf`・`storage.cfg`・`/etc/network/interfaces`、両リポジトリの稼働中の構成のどこにも無い(過去の spec の記録にだけ残る)。`192.168.1.203` はリポジトリにも応答にも現れない。
+  - ARP の実測(OPNsense と hp-z440): `.11` は VM 105 の MAC(`bc:24:11:3b:60:ef`)、`.12` は VM 110(tv)の MAC(`bc:24:11:9d:66:90`)。`ansible/inventory/host_vars/pbs/main.yml` の `pbs_backup_excluded_targets` にある VM 110 の `ip: 192.168.1.11` とは食い違っている。
+  - `192.168.1.5`・`192.168.1.10`・`172.16.0.5` は、hp-z440 からの ping に応答せず ARP は FAILED、OPNsense の ARP 表に無い。`192.168.1.10` は OPNsense の `config.xml`、hp-z440 と n100 の `/etc/hosts`・`corosync.conf`・`storage.cfg`・`/etc/network/interfaces`、両リポジトリの稼働中の構成のどこにも無い(過去の spec の記録にだけ残る)。`192.168.1.20` はリポジトリに無く、作業機と hp-z440 からの ping に応答せず、hp-z440 の ARP は INCOMPLETE、OPNsense の ARP 表にも無い。
 - **Implications**:
   - `sdc` には要件 9.2 の 3 役割のほかに、現 NAS のデータ(`vm-201-disk-0`)がある。`sdc` を移すと VM 201 は hp-z440 で自分のデータを失うので、NAS のデータの移行(要件 7)は `sdc` の移設と同じ作業の流れに入る。
   - NAS の共有の消費者は Nextcloud だけでなく gitea(LXC 200)もある。VM 201 を撤去する前に、gitea の NFS の参照先も TrueNAS へ移す必要がある。
