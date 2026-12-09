@@ -139,7 +139,7 @@
 - **Implications**: console のポリシーは groups claim ではなく「Keycloak でログインした」ことを条件にする。
 
 ### バージョン
-- Keycloak: ダウンロードページの最新は 26.8.2。イメージ `quay.io/keycloak/keycloak:26.8.2`、ダイジェスト `sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43`(2026-12-08 の pull で確認)。
+- Keycloak: ダウンロードページの最新は 26.8.2。イメージ `quay.io/keycloak/keycloak:26.8.2`、ダイジェスト `sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43`(マルチアーキの OCI index。2026-12-08 の pull と、2026-12-09 の quay.io の manifest の取得で一致を確認)。
 - terraform-provider-keycloak: 公式(`keycloak/keycloak`)の最新は 5.11.0(2026-11-20)。
 - Samba: Proxmox の VM テンプレートが Debian 12 のため 4.17.12-Debian。実験で 4.17.12 の DC を確認済み。
 
@@ -285,11 +285,18 @@
 - OPNsense の Query Forwarding(手作業)が失われると、AD のドメインが解決できない — Gatus の DNS 監視を置き換えて検知する。
 
 ### Infisical の `prod` のキー(2026-12-09、キー名だけを取得。全 102 キー)
-- 本 spec に関係する実在のキー: `KANIDM_ADMIN_PASSWORD`、`KANIDM_OIDC_DEV_PLATFORM_SERVICES_CLIENT_SECRET`、`KANIDM_OIDC_DEV_PLATFORM_WORKSPACE_CLIENT_SECRET`、`KANIDM_OIDC_FORWARD_AUTH_CLIENT_SECRET`、`MAIL_LDAP_SEARCH_PASSWORD`、`NAS_SMB_SYNC_KANIDM_TOKEN`、`NEXTCLOUD_OIDC_CLIENT_SECRET`、`NEXTCLOUD_SMB_PASSWORD`、`NEXTCLOUD_SMB_USER`、`TF_VAR_kanidm_oidc_guacamole_client_secret`、`TF_VAR_kanidm_token`、`CLOUDFLARE_DNS01_API_TOKEN`、`NEXTCLOUD_MAIL_SMTP_SALT`、`NEXTCLOUD_MAIL_SMTP_PASSWORD`、`MAIL_MASTER_PASSWORD`、`TF_VAR_proxmox_api_token_id`、`PROXMOX_API_TOKEN_ID`。
-- design の Data Contracts の新設のキー(`SAMBA_AD_ADMIN_PASSWORD`、`TF_VAR_keycloak_ldap_bind_password`、`TF_VAR_keycloak_client_secret`、`KEYCLOAK_DB_PASSWORD`、`TF_VAR_oidc_*_client_secret`)は未登録。
+- 本 spec に関係する実在のキー: `KANIDM_ADMIN_PASSWORD`、`KANIDM_OIDC_DEV_PLATFORM_SERVICES_CLIENT_SECRET`、`KANIDM_OIDC_DEV_PLATFORM_WORKSPACE_CLIENT_SECRET`、`KANIDM_OIDC_FORWARD_AUTH_CLIENT_SECRET`、`MAIL_LDAP_SEARCH_PASSWORD`(Kanidm の検索用トークン。AD 用は新設の `MAIL_AD_SEARCH_PASSWORD` に置き、メールの切り替えまで上書きしない。撤去の段階で消す)、`NAS_SMB_SYNC_KANIDM_TOKEN`、`NEXTCLOUD_OIDC_CLIENT_SECRET`、`NEXTCLOUD_SMB_PASSWORD`、`NEXTCLOUD_SMB_USER`、`TF_VAR_kanidm_oidc_guacamole_client_secret`、`TF_VAR_kanidm_token`、`CLOUDFLARE_DNS01_API_TOKEN`、`NEXTCLOUD_MAIL_SMTP_SALT`、`NEXTCLOUD_MAIL_SMTP_PASSWORD`、`MAIL_MASTER_PASSWORD`、`TF_VAR_proxmox_api_token_id`、`PROXMOX_API_TOKEN_ID`。
+- design の Data Contracts の新設のキー(`SAMBA_AD_ADMIN_PASSWORD`、`MAIL_AD_SEARCH_PASSWORD`、`TF_VAR_keycloak_ldap_bind_password`、`TF_VAR_keycloak_client_secret`、`KEYCLOAK_DB_PASSWORD`、`TF_VAR_oidc_*_client_secret`)は未登録。
 - 確認済み(2026-12-09、Infisical の値を候補と照合し値は出力していない): Terraform の `TF_VAR_proxmox_api_token_id` は `terraform@pve!terraform`(`TF_VAR_proxmox_auth_method = token`)、Ansible の `PROXMOX_API_USER` / `PROXMOX_API_TOKEN_ID` は `root@pam` / `root@pam!ansible`。`root@pam!terraform` はどこからも使われていない。`terraform@pve` を作り直すとトークンが消えるため、作り直し後に `TF_VAR_proxmox_api_token_secret` を新しいトークンの値に更新する。
 - HA の `proxmoxve` 用のトークンの値は `PROXMOX_HOMEASSISTANT_API_TOKEN_SECRET`(新設。Ansible の `PROXMOX_API_TOKEN_SECRET`、`PROXMOX_PBS_*` に `PROXMOX_` 接頭辞を揃え、Terraform は使わないので `TF_VAR_` は付けない)。
 - dev-platform 系と Guacamole のキーは Out of scope なので撤去しない。`KANIDM_ADMIN_PASSWORD` は Kanidm の `admin` のパスワードで、Kanidm にだけ使うので撤去する。
+
+### Keycloak の resources(2026-12-09、ローカル docker で実測)
+- **慣習**(gitops-apps の `apps/` を読んだ結果): 「メモリは requests == limits、CPU は requests のみ」(`apps/cert-manager`・`apps/garage`・`apps/home-assistant`・`apps/kanidm`・`apps/mailbox` の `deployment.yaml`、方針は iac-hygiene-remediation の要件 10.1)。メモリの requests と limits を分けているのは、`apps/mailbox/clamav.yaml`・`apps/hermes-agent/values.yaml` のように、使用量の幅が大きいと確認したものに限る。
+- **測定**: `quay.io/keycloak/keycloak:26.8.2` を `start`(`KC_DB=postgres`、DB はローカルの `postgres:16` コンテナ、`KC_HTTP_ENABLED=true`、`KC_HEALTH_ENABLED=true`、`KC_PROXY_HEADERS=xforwarded`)で起動し、realm を 1 つ、クライアントとパスワードの利用者を 1 件作って、パスワードのログイン(トークンの取得)を 20 回通した後に、`docker stats` の MEM USAGE を 10 秒おきに 3 回測った。
+  - メモリの制限なし(JVM のヒープがホストのメモリを基準に決まる): 1.097GiB、1.097GiB、1.096GiB(ログインの前の起動直後は 2.0GiB を超えていた)。CPU は 0.2〜1%。
+  - 参考として、メモリを 1152MiB に制限して同じ手順を 60 回のログインで行うと、定常は 607〜608MiB で OOM と再起動は無かった。
+- **決定**: メモリは、制限なしの測定値の最大(1.097GiB = 1123MiB)を 128MiB 単位で切り上げた 1152Mi の requests == limits。CPU は requests のみで 100m(`apps/hermes-agent`・`apps/mailbox/clamav.yaml` の 100m と同じ値。測定では常時 1% 未満で、100m は起動時の余裕)。
 
 ## References
 - [Proxmox VE User Management](https://pve.proxmox.com/pve-docs/chapter-pveum.html) — OpenID Connect realm、Groups mapping

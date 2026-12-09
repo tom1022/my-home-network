@@ -117,7 +117,7 @@ graph LR
 | Layer | Choice / Version | Role in Feature | Notes |
 |-------|------------------|-----------------|-------|
 | ディレクトリ | Samba 4.17.12(Debian 12、AD DC) | アカウント・パスワード・LDAP・Kerberos・NTLM | VM テンプレートが Debian 12 のため。4.17.12 で書き戻しを実験済み |
-| IdP | Keycloak 26.8.2(`quay.io/keycloak/keycloak@sha256:b12c63c2...`) | OIDC、Passkey、MFA、AD へのパスワードの書き戻し | k3s |
+| IdP | Keycloak 26.8.2(`quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43`) | OIDC、Passkey、MFA、AD へのパスワードの書き戻し | k3s |
 | IdP の宣言 | Terraform + `keycloak/keycloak` 5.11.0(完全一致で固定) | realm、LDAP federation、フロー、クライアント | HCP ワークスペース `keycloak-identity` |
 | DB | CNPG `postgres-cluster`(既存) | Keycloak の DB | `Database` リソースで追加 |
 | LDAPS の証明書 | certbot + `python3-certbot-dns-cloudflare`(Debian パッケージ) | `dc1.ad.fickledev.com` の公開 CA 証明書 | DNS-01 |
@@ -179,7 +179,7 @@ gitops-apps/apps/postgres/keycloak-database.yaml   # CNPG Database keycloak
 - `ansible/inventory/group_vars/all/vault.yml.example` — 変数名の一覧を更新する(`vault_nas_smb_sync_kanidm_token` を削る)
 - `docs/mail-client-setup.md` — アプリケーションパスワードの手順を、ログインパスワードでの設定に書き換える
 - `.kiro/steering/{product,tech,structure}.md` — 認証基盤の記述を Samba AD + Keycloak にする
-- gitops-apps: `apps/oauth2-proxy/{deployment,infisical-secret,error-redirect-middleware}.yaml`、`apps/common/middlewares.yaml`、`apps/code-server/deployment.yaml`、`apps/hermes-agent/{values.yaml,README.md}`、`apps/nextcloud/{scripts/configure.sh,scripts/reassign-account.sh,infisical-secrets.yaml}`、`apps/mailbox/{configmap,deployment,service,networkpolicy,clamav,kustomization}.yaml`(`infisical-mailbox-master-secret.yaml` を削除)、`apps/postgres/{postgres-cluster.yaml,kustomization.yaml}`、`apps/home-assistant/values.yaml`(chart 0.3.95 への更新、`install-hacs` の削除、`auth_oidc` の導入、`configuration`、`/` の Ingress の forward-auth の middleware の削除)、`apps/coredns-custom/configmap.yaml`(`mailbox.server` を `samba-ad.server` に置き換える)、`.kiro/steering/product.md`(認証基盤の記述)
+- gitops-apps: `apps/oauth2-proxy/{deployment,infisical-secret,error-redirect-middleware}.yaml`、`apps/common/middlewares.yaml`、`apps/code-server/deployment.yaml`、`apps/hermes-agent/{values.yaml,README.md}`、`apps/nextcloud/{scripts/configure.sh,scripts/reassign-account.sh,infisical-secrets.yaml}`、`apps/mailbox/{configmap,deployment,service,networkpolicy,clamav,kustomization}.yaml`(`infisical-mailbox-master-secret.yaml` を削除)、`apps/postgres/{postgres-cluster.yaml,kustomization.yaml}`、`apps/home-assistant/values.yaml`(chart 0.3.95 への更新、`install-hacs` の削除、`auth_oidc` の導入、`configuration`、`/` の Ingress の forward-auth の middleware の削除)、`apps/coredns-custom/configmap.yaml`(DC を作る段階で `samba-ad.server` を追加し、撤去の段階で `mailbox.server` を削除する)、`.kiro/steering/product.md`(認証基盤の記述)
 - 削除: `terraform-kanidm/`(`nas.tf` を含む)、`ansible/roles/kanidm_unixd/`、`ansible/roles/mailserver/templates/user-patches.sh.j2`、`ansible/roles/nas/tasks/smb_kanidm_sync.yml`、`ansible/roles/nas/files/nas-smb-sync.py`、`ansible/roles/nas/templates/nas-smb-sync.{service,timer}.j2`、`scripts/test_nas_smb_sync.py`、gitops-apps の `apps/kanidm/`
 
 ## System Flows
@@ -317,7 +317,7 @@ sequenceDiagram
 #### KeycloakDeploy(`gitops-apps/apps/keycloak`)
 要約のみ記載する。
 
-- Deployment 1 レプリカ。`start`(本番モード)、`KC_DB=postgres`、`KC_DB_URL` は `postgres-cluster-rw.postgres.svc`、DB `keycloak`、`KC_HOSTNAME=https://id.fickledev.com`、`KC_PROXY_HEADERS=xforwarded`、`KC_HTTP_ENABLED=true`、`KC_HEALTH_ENABLED=true`(probe は管理ポート 9000)。
+- Deployment 1 レプリカ。resources は `requests: { cpu: 100m, memory: 1152Mi }`、`limits: { memory: 1152Mi }`(gitops-apps の慣習どおり、メモリは requests == limits、CPU は requests のみ。根拠は research の「Keycloak の resources」)。`start`(本番モード)、`KC_DB=postgres`、`KC_DB_URL` は `postgres-cluster-rw.postgres.svc`、DB `keycloak`、`KC_HOSTNAME=https://id.fickledev.com`、`KC_PROXY_HEADERS=xforwarded`、`KC_HTTP_ENABLED=true`、`KC_HEALTH_ENABLED=true`(probe は管理ポート 9000)。
 - `KC_BOOTSTRAP_ADMIN_CLIENT_ID=terraform`、`KC_BOOTSTRAP_ADMIN_CLIENT_SECRET` は Infisical。master realm に人のアカウントを作らない。
 - DC の証明書は公開 CA なので truststore を設定しない。
 - 公開: IngressRoute(`id.fickledev.com`、`tls-fickledev-com`)。Cloudflare のトンネルに `id.fickledev.com` → Traefik の ingress を明示し、DNS の CNAME も明示する(dev-platform 用のワイルドカードに依らない)。
@@ -406,7 +406,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 - **hermes ダッシュボード**: `admin.dashboard.oidc.issuer` を Keycloak にする。
 - **Cloudflare Access**: `cloudflare_zero_trust_access_identity_provider` を `keycloak`(`type = "oidc"`、`client_id = "cloudflare-access"`、`auth_url` / `token_url` / `certs_url` は上表、`scopes = ["openid", "profile", "email"]`、`claims` と `email_claim_name` は既定、`pkce_enabled = true`)にする。console のポリシーは `include = [{ login_method = { id = <keycloak IdP> } }]`、名前を `Keycloak` にする。guacamole のアプリの `allowed_idps` とポリシーは、IdP の参照だけを同じ形に付け替える。
 - **Home Assistant**(gitops-apps の `apps/home-assistant/values.yaml`):
-  - 導入: `auth_oidc` v1.4.0 を、initContainer(`alpine` のダイジェスト固定、`curl` で `https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.4.0/hass-oidc-auth.zip` を取得、sha256 `b0d27b8128ccc9bdca9f0962fd5fa44c5c790c34fa6c01851b73a8ac4b43a0fb` を `sha256sum -c` で確かめ、`/config/custom_components/auth_oidc/` へ展開)で置く。zip はリリース資産を使う(ソースの zip には `static/style.css` が無い)。既に `manifest.json` の `version` が 1.4.0 なら何もしない。
+  - 導入: `auth_oidc` v1.4.0 を、initContainer(`alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce`。既存の `install-hacs` と `apps/xrayvpn` が使う同じダイジェスト、`curl` で `https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.4.0/hass-oidc-auth.zip` を取得、sha256 `b0d27b8128ccc9bdca9f0962fd5fa44c5c790c34fa6c01851b73a8ac4b43a0fb` を `sha256sum -c` で確かめ、`/config/custom_components/auth_oidc/` へ展開)で置く。zip はリリース資産を使う(ソースの zip には `static/style.css` が無い)。既に `manifest.json` の `version` が 1.4.0 なら何もしない。
   - 設定: chart の `configuration.templateConfig` に `auth_oidc:` を足す。`client_id: home-assistant`、`discovery_url: https://id.fickledev.com/realms/fickledev/.well-known/openid-configuration`、`client_secret` は置かない(public + PKCE。PKCE は `auth_oidc` の既定)、`features.include_groups_scope: false`(Keycloak に `groups` スコープを作らず、固定値の claim で渡す)。`claims.username` は既定の `preferred_username`。
   - HACS: 2026.11 で core の Marketplace に置き換わり、`hacs` は loader でブロックされ、起動時に `custom_components/hacs` が消される。initContainer `install-hacs` を外す。Lovelace の `/hacsfiles/` のリソースは UI に保存された設定なので、継続して動く。
   - 更新: HA 2026.12.1、chart `pajikos/home-assistant` 0.3.95(appVersion が 2026.12.1。`image.tag` は上書きしない)。2026.3.2 → 2026.12.1 の破壊的変更で影響するのは HACS、`http`、`proxmoxve`(PveAccess)、chart。chart 0.3.49 → 0.3.95 で削除・改名された values のキーは無い(両版の `helm template` の差分で確認)。影響が無いことを確認したもの: alexa_devices、backup、go2rtc、google、google_translate、met、radio_browser、shopping_list、sun。`tuya` は単位の変更で長期統計の Repair が出る可能性があり、2026.11 のマルチチャネルの子デバイス化は名前の変更だけ。2026.11 の認証の Origin の検査は影響しない。`tuya_smart_ir_ac` 2025.10.0 は config entry に無く未使用。
@@ -469,7 +469,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 要約のみ記載する。
 
 - **VPS(docker-mailserver)**:
-  - `LDAP_SERVER_HOST=ldaps://dc1.ad.fickledev.com`、`LDAP_SEARCH_BASE=CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_DN=CN=mail-ldap-search,CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_PW` は `MAIL_LDAP_SEARCH_PASSWORD`
+  - `LDAP_SERVER_HOST=ldaps://dc1.ad.fickledev.com`、`LDAP_SEARCH_BASE=CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_DN=CN=mail-ldap-search,CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_PW` は `MAIL_AD_SEARCH_PASSWORD`
   - `LDAP_QUERY_FILTER_USER=(&(objectClass=user)(mail=%s)(uidNumber=*))`。エイリアスとグループは `(&(objectClass=group)(mail=%s))`(AD のグループは `mail` を持たないので常に 0 件。空フィルタを避ける既存の理由のまま)
   - `DOVECOT_PASSDB_LDAP_FILTER=(&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*))`
   - `dovecot.cf`: 既定の `passdb ldap` に `bind = yes` と `username_filter = !{{ mailserver_noreply_address }}` を足し、`fields` の `user = %{ldap:sAMAccountName}` と `password = %{ldap:userPassword | default}` を上書きする。Kanidm 用の `bind_userdn` / `ldap_base` 等の記述を削る。`userdb static` は変えない
@@ -487,7 +487,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 - **k3s(`mailbox` の Dovecot)**:
   - `passdb ldap`: `ldap_uris = ldaps://dc1.ad.fickledev.com`、`ldap_base` は上と同じ、`bind = yes`、`passdb_ldap_filter` は VPS と同じ
   - `userdb ldap`: `userdb_ldap_filter = (&(objectClass=user)(uidNumber=*)(|(sAMAccountName=%{user | username})(mail=%{user})))`、`fields { user = %{ldap:sAMAccountName | lower}; uid = vmail; gid = vmail; home = /srv/vmail/%{ldap:sAMAccountName | lower} }`。`userdb static` を置き換える
-  - 検索用の資格情報(`ldap_auth_dn` と `ldap_auth_dn_password`、グローバル)は、`InfisicalStaticSecret` のテンプレートで描画した設定ファイルとして、ConfigMap と同じ `conf.d` へ projected volume で置く
+  - 検索用の資格情報(`ldap_auth_dn` と `ldap_auth_dn_password`、グローバル)は、`InfisicalStaticSecret` のテンプレートで描画した設定ファイルとして、ConfigMap と同じ `conf.d` へ projected volume で置く。参照するキーは `MAIL_AD_SEARCH_PASSWORD`
   - master user `mailmaster`(5.5): `passdb master_static` と `import_environment`、Deployment の `MASTER_PASSWORD` の環境変数と `infisical-mailbox-master-secret.yaml`(`mailbox-master-secret`)を削り、次に置き換える。`auth_master_user_separator = *` は変えない(Nextcloud Mail の `<利用者>*mailmaster` は変わらない)
     ```
     passdb master-ldap {
@@ -513,7 +513,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 
 | クライアント | リゾルバ | 対処 |
 |--------------|----------|------|
-| k3s の Pod(Keycloak、`mailbox` の Dovecot) | CoreDNS → ノード(`192.168.1.1`) | gitops-apps の `apps/coredns-custom/configmap.yaml` の `mailbox.server` を `samba-ad.server` に置き換え、`dc1.ad.fickledev.com:53 { hosts { 192.168.1.203 dc1.ad.fickledev.com; fallthrough } }` にする(既存と同じ独立した Server Block。Dovecot の LDAP クライアントは `/etc/hosts` を見ないので、`hostAliases` ではなく DNS 応答で固定する) |
+| k3s の Pod(Keycloak、`mailbox` の Dovecot) | CoreDNS → ノード(`192.168.1.1`) | DC を作る段階で、gitops-apps の `apps/coredns-custom/configmap.yaml` に `samba-ad.server` を**追加**する。内容は `dc1.ad.fickledev.com:53 { hosts { 192.168.1.203 dc1.ad.fickledev.com; fallthrough }; forward . /etc/resolv.conf }`(既存の `mailbox.server` と同じ、独立した Server Block を `.server` で import する形。Dovecot の LDAP クライアントは `/etc/hosts` を見ないので、`hostAliases` ではなく DNS 応答で固定する)。既存の `mailbox.server`(`ldaps.kanidm.fickledev.com` の上書き)は、メールの切り替えが終わるまで残す |
 | VPS のホスト | `/etc/hosts` → tailscale DNS(`100.100.100.100`、Resolver `192.168.1.1`) | `vps_proxy_static_dns_overrides` を `dc1.ad.fickledev.com` → `192.168.1.203` に置き換える |
 | VPS の docker-mailserver のコンテナ | `100.100.100.100` | 固定しない(Dovecot が `/etc/hosts` を見ないため、`extra_hosts` は効かない)。OPNsense の Query Forwarding に依る |
 
@@ -525,7 +525,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 #### KanidmRemoval
 要約のみ記載する。
 
-- コードから削除: `terraform-kanidm/`(`nas.tf` のサービスアカウント `nas_smb_sync` を含む)、`ansible/roles/kanidm_unixd/`、`user-patches.sh.j2`、NAS の同期ジョブ一式(`smb_kanidm_sync.yml`、`nas-smb-sync.py`、service と timer のテンプレート、`scripts/test_nas_smb_sync.py`、CI の ruff の対象)、gitops-apps の `apps/kanidm/`。CoreDNS の上書きは `ldaps.kanidm.fickledev.com` から `dc1.ad.fickledev.com` に置き換える。Kanidm を指す記述とコメントを、File Structure Plan の変更ファイルで書き換える。
+- コードから削除: `terraform-kanidm/`(`nas.tf` のサービスアカウント `nas_smb_sync` を含む)、`ansible/roles/kanidm_unixd/`、`user-patches.sh.j2`、NAS の同期ジョブ一式(`smb_kanidm_sync.yml`、`nas-smb-sync.py`、service と timer のテンプレート、`scripts/test_nas_smb_sync.py`、CI の ruff の対象)、gitops-apps の `apps/kanidm/`。CoreDNS の `mailbox.server`(`ldaps.kanidm.fickledev.com` の上書き)は削除するだけにする(`dc1.ad.fickledev.com` の固定は DC を作る段階で追加済み)。Kanidm を指す記述とコメントを、File Structure Plan の変更ファイルで書き換える。
 - 前提: 現 NAS(VM 201)の `kanidm_unixd`(POSIX ログイン)と同期ジョブ一式(SMB)は Kanidm に依存している。Kanidm の撤去は、NAS が Gen10(TrueNAS)へ移行済みで Kanidm から離れていること(別 spec)を前提にし、それまで完了できない。NAS 関連の撤去(`kanidm_unixd` role、同期ジョブ一式、`NAS_SMB_SYNC_KANIDM_TOKEN`)は撤去の対象に含める。
 - Cloudflare: `kanidm.fickledev.com` の CNAME とトンネルの ingress を削除する(`terraform/` の apply)。
 - 稼働中の構成から削除(Git 外): ArgoCD の prune で `kanidm` namespace と PVC、HCP の `kanidm-identity` ワークスペース、OPNsense の `ldaps.kanidm.fickledev.com` の host override、Infisical のキー(下表)。
@@ -539,7 +539,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 | `NEXTCLOUD_OIDC_CLIENT_SECRET` | 削除(`TF_VAR_oidc_nextcloud_client_secret` へ) |
 | `NAS_SMB_SYNC_KANIDM_TOKEN` | 削除(同期ジョブの撤去) |
 | `NEXTCLOUD_MAIL_SMTP_SALT` | 削除(`noreply.passwd` の撤去) |
-| `MAIL_LDAP_SEARCH_PASSWORD` | 残す。値を Samba AD の `mail-ldap-search` のパスワードに置き換える |
+| `MAIL_LDAP_SEARCH_PASSWORD` | 削除(Kanidm の `mail-ldap-search` の検索用トークン。メールの切り替えの後は参照されない。AD の検索用のパスワードは `MAIL_AD_SEARCH_PASSWORD`) |
 
 - 表のキーはすべて Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。
 - 撤去しない Kanidm のキー: `TF_VAR_kanidm_oidc_guacamole_client_secret`(Guacamole)、`KANIDM_OIDC_DEV_PLATFORM_SERVICES_CLIENT_SECRET`・`KANIDM_OIDC_DEV_PLATFORM_WORKSPACE_CLIENT_SECRET`(dev-platform 系)。いずれも Out of scope。
@@ -559,7 +559,8 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 |------------------|--------|------|
 | `SAMBA_AD_ADMIN_PASSWORD` | `samba_ad_dc` | provision 時の `--adminpass` |
 | `TF_VAR_keycloak_ldap_bind_password` | `samba_ad_dc`、`terraform-keycloak` | `keycloak-ldap` のパスワード |
-| `MAIL_LDAP_SEARCH_PASSWORD` | `samba_ad_dc`、`mailserver`、`mailbox` | `mail-ldap-search` のパスワード |
+| `MAIL_AD_SEARCH_PASSWORD` | `samba_ad_dc`、`mailserver`、`mailbox` | AD の `mail-ldap-search` のパスワード |
+| `IDTEST_PASSWORD` | 統合テスト(Playwright 等) | 検証用の利用者 `idtest` のパスワード。検証の間だけ置き、終わったら消す(「Testing Strategy」) |
 | `NEXTCLOUD_MAIL_SMTP_PASSWORD` | `samba_ad_dc`、`apps/nextcloud` | `noreply` のパスワード(Nextcloud の `mail_smtppassword`)。`mailserver` は使わなくなる |
 | `MAIL_MASTER_PASSWORD` | `samba_ad_dc`、`apps/nextcloud` | `mailmaster` のパスワード(Nextcloud Mail の代理接続)。`mailserver` と `apps/mailbox` は使わなくなる |
 | `CLOUDFLARE_DNS01_API_TOKEN` | `vps_proxy`(既存)、`samba_ad_dc` | DNS-01 |
@@ -571,7 +572,8 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 | `TF_VAR_oidc_proxmox_client_secret` | `terraform-keycloak`、`proxmox_access` | PVE の realm の `client-key` |
 | `PROXMOX_HOMEASSISTANT_API_TOKEN_SECRET` | `proxmox_access`(作成時に登録)、HA の `proxmoxve`(reconfigure で入力) | `root@pam!homeassistant` の API トークンの値。Ansible の `PROXMOX_API_TOKEN_SECRET`(`root@pam!ansible`)と `PROXMOX_PBS_*` の `PROXMOX_` 接頭辞に揃え、Terraform は使わないので `TF_VAR_` は付けない |
 
-- 表のキーのうち `MAIL_LDAP_SEARCH_PASSWORD` と `CLOUDFLARE_DNS01_API_TOKEN` は Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。`NEXTCLOUD_MAIL_SMTP_PASSWORD` と `MAIL_MASTER_PASSWORD` も実在する既存のキーで、値を AD のサービスアカウントのパスワードとして使う。他は新設(2026-12-09 時点で未登録)。
+- 表のキーのうち `CLOUDFLARE_DNS01_API_TOKEN` は Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。`NEXTCLOUD_MAIL_SMTP_PASSWORD` と `MAIL_MASTER_PASSWORD` も実在する既存のキーで、値を AD のサービスアカウントのパスワードとして使う。この 2 つの値は、Samba の既定の複雑性(7 文字以上、大文字・小文字・数字・記号のうち 3 種以上、アカウント名を含まない)を満たす(値は出さずに確認済み)。他は新設(2026-12-09 時点で未登録)。
+- `MAIL_AD_SEARCH_PASSWORD` は新しいキーとして登録し、既存の `MAIL_LDAP_SEARCH_PASSWORD`(Kanidm の `mail-ldap-search` の検索用トークン)は上書きしない。メールの切り替えまで VPS の宛先照合(`mailserver_ldap_search_*`)と k3s の Dovecot の検索が `MAIL_LDAP_SEARCH_PASSWORD` を使うので、切り替えの前に `vps.yml` / `site.yml` を流しても現在の検索が壊れず、切り戻しでも旧値が使える。参照するキーは、メールの切り替えの段階で `MAIL_AD_SEARCH_PASSWORD` に変える。旧キーは Kanidm の撤去の段階で、他の Kanidm 由来のキーと一緒に消す(KanidmRemoval)。
 - Terraform と他の消費者が同じ値を使うときは、`TF_VAR_` 付きのキーを 1 つだけ持ち、Ansible と k8s もそのキー名を読む(同じ値のキーを 2 つ持たない)。
 
 ## Error Handling
@@ -593,6 +595,15 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 ## Testing Strategy
 
 ### Integration Tests(実機、適用後)
+利用者の資格情報が要る項目は、実装者が検証用の利用者 `idtest` で実行する。
+
+- 検証用の利用者: 実装者が `idtest` を Samba AD に一時的に作る(`uidNumber` あり、`givenName`・`sn`、`mail` は `idtest@fickledev.com`、パスワードは乱数で Infisical の `IDTEST_PASSWORD`)。Keycloak の MFA は、`idtest` に OTP を登録して(Playwright 等で TOTP を計算)通す。Passkey は Chromium の仮想認証器(CDP の WebAuthn)で登録とログインを試す。
+- 後片付け: 検証が終わったら、`idtest` を AD から消し、`IDTEST_PASSWORD` を Infisical から消し、各連携先に作られた `idtest` の利用者(Nextcloud・Home Assistant・ArgoCD 等の自動作成分、メールボックス)も消す。
+- `idtest` の作成と削除は本番の変更なので、実施の前に承認を取る。
+- 運用者本人のアカウント(Nextcloud の `tochi`、HA の owner。4.4)の確認は、運用者がふだんどおりログインすることに任せ、実装者は Keycloak のイベント等のログで成功を確かめる。
+
+以下の項目のうち、利用者のログインを伴うものを `idtest` で行う(4.4 の同じ利用者になることの確認を除く)。
+
 - 同じアカウント名とパスワードで、IMAP(993)、SMTP submission(465)、各 Web サービス(PVE の Web UI を含む)に入れること(1.2、4.2、4.7、5.1)
 - 誤ったパスワードが、IMAP・SMTP・Keycloak のすべてで拒否されること(5.2)
 - Keycloak のアカウントコンソールでパスワードを変えた直後に、新しいパスワードが全経路で通り、旧パスワードが全経路で拒否されること(6.1、6.2)
@@ -641,7 +652,7 @@ graph TD
 
 ## 手作業(Git 外の操作)
 1. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.203` へ転送する Query Forwarding(type forward)を足す。撤去の段階で `ldaps.kanidm.fickledev.com` の host override を消す。
-2. Infisical の `prod` に、Data Contracts の新しいキーを乱数の値で登録する。`MAIL_LDAP_SEARCH_PASSWORD` の値を置き換える。
+2. Infisical の `prod` に、Data Contracts の新しいキーを乱数の値で登録する。`MAIL_LDAP_SEARCH_PASSWORD` は上書きしない(Data Contracts)。
 3. HCP Terraform に `keycloak-identity` ワークスペースを作る。撤去の段階で `kanidm-identity` を消す。
 4. 利用者の作成: DC 上で `samba-tool user create <name> --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000 --login-shell=/bin/bash --unix-home=/home/<name>` を実行し、利用者自身がパスワードを設定する。
 5. Keycloak で、利用者に `realm-management` の `realm-admin` を与える。
@@ -650,3 +661,4 @@ graph TD
 8. 撤去の段階で、Infisical の削除対象のキーを消す。
 9. `terraform@pve` の作り直し(root で実行): `pveum user delete terraform@pve` → `pveum user add terraform@pve`(パスワードを付けない)→ `pveum user token add terraform@pve terraform --privsep 0` → ACL 3 件(`/` の `TerraformProvisioner`、`/sdn/zones/localnetwork/vmbr0` と `vmbr1` の `PVESDNUser`)を `pveum acl modify` で付け直す。新しいトークンの秘密を Infisical に登録する。Terraform が使うトークンは `terraform@pve!terraform`(確認済み)で、作り直すとトークンが消えるので、作り直し後に `TF_VAR_proxmox_api_token_secret` を新しいトークンの値に更新する。
 10. Keycloak の `proxmox` クライアントの秘密 `TF_VAR_oidc_proxmox_client_secret` を Infisical に登録する(手作業 2 に含む)。
+11. 統合テストの `idtest`: 作成(AD、`IDTEST_PASSWORD` の登録)と、検証後の削除(AD、Infisical、各連携先の自動作成分)。いずれも本番の変更なので、実施の前に承認を取る。
