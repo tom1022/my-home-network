@@ -1,0 +1,626 @@
+# Design Document
+
+## Overview
+**Purpose**: ホームラボの利用者のアカウントを Samba AD の 1 つに揃え、NAS の SMB・SSH とメール基盤の認証を Samba AD のログインパスワードで成立させる。DC は HPE MicroServer Gen10 の TrueNAS Community Edition 25.10.8 の VM に置き、NAS は TrueNAS に移す。
+
+**Users**: 利用者は、同じアカウント名とログインパスワードで、TrueNAS の SMB 共有・SSH と、メールクライアント(IMAP・SMTP 送信)に入る。管理者は Samba AD に利用者を作るだけで、連携先ごとの登録をしない。
+
+**Impact**: Gen10 に TrueNAS を入れ、hp-z440 の HDD 2 台(`sdc`、`sdb`)を Gen10 へ移す。`sdc` の `zfs-pool` は TrueNAS が import し、各役割の消費者(VM 152 の Nextcloud と Garage、LXC 202 の PBS)へ iSCSI で出し直す。現 NAS(VM 201)のデータを TrueNAS の dataset へ移し、Nextcloud と gitea の NFS の参照先を TrueNAS に切り替えて VM 201 を撤去する。メール基盤 2 系統の LDAP の接続先を Kanidm から Samba AD に変え、`noreply` と `mailmaster` を AD のサービスアカウントにする。Web の OIDC は Kanidm のまま変えない。
+
+### Goals
+- TrueNAS の SMB と SSH、メールの IMAP・SMTP で、Samba AD の同じアカウント名とログインパスワードの認証が成立する(1.2、2.1、3.1、5.1)
+- 利用者のアカウントが Samba AD だけにあり、別の資格情報(RADIUS 秘密、アプリケーションパスワード)を使わない(1.1、1.3、1.4、2.3、5.4)
+- `sdc` と `sdb` を Gen10 へ移しても、各役割のデータを失わずに機能が続く(9.1〜9.5)
+- 現 NAS のデータを件数と合計サイズの一致を確かめて TrueNAS へ移し、VM 201 を撤去する(7.1〜7.5)
+- DC と TrueNAS の構成をコードで宣言し、2 回目の適用で変更が出ない(8.1〜8.4)
+
+### Non-Goals
+- spec `keycloak-oidc` の範囲(Keycloak、OIDC と Passkey、Web の連携先の移し替え、Kanidm の撤去、`terraform-kanidm/` と `kanidm_unixd` role の削除、Kanidm 由来の Infisical のキーの削除)
+- TrueNAS の管理 UI への AD の利用者のログイン(Enterprise 限定。ローカル admin を使う)
+- ホストの OS ログイン(k3s・VPS・console-pi・PVE ノード)
+- spec `nextcloud-k3s-migration` の文書の変更と、同 spec の退避の CronJob の中身の変更
+- Kanidm の利用者のパスワードの移行(Kanidm からはハッシュを取り出せない。利用者は Samba AD で新しいパスワードを設定する)
+
+## Boundary Commitments
+
+### This Spec Owns
+- Gen10 の TrueNAS(導入、ネットワーク、AD 参加、SSH、SMB、NFS、iSCSI、DC の VM、データ用プールの扱い)と、その宣言(`terraform-truenas/`)
+- Samba AD DC の構成(Ansible role `samba_ad_dc`。ドメイン、TLS、パスワードの方針、メール用のサービスアカウント、退避)
+- `sdc` と `sdb` の移設と、移設後に各役割の消費者へ記憶領域を出し直すこと(VM 152 と VM 201 のゲストの iSCSI 接続、hp-z440 の PBS のデータストアの iSCSI 接続)
+- 現 NAS のデータの TrueNAS への移行、Nextcloud(gitops-apps の `apps/nextcloud` の NFS の `server`)と gitea(`nfs_client` role)の参照先の切り替え、VM 201 とその宣言(`nas` role、`nas.yml`、インベントリ、Terraform、PBS の対象、監視の対象)の撤去
+- 要件 10 の条件のときの、Nextcloud の宅内の退避先の用意
+- メール基盤 2 系統の LDAP 認証とアドレス解決、`noreply` と `mailmaster` の AD のサービスアカウント化
+- DC の名前解決(CoreDNS の固定、VPS の `/etc/hosts`、OPNsense の Query Forwarding の手作業、Gatus の DNS 監視)
+
+### Out of Boundary
+- 人間の利用者の作成とその属性・パスワード(DC 上で運用者が行う。コードは宣言しない)
+- Keycloak の bind 用のサービスアカウント(`keycloak-ldap`)とその権限。spec `keycloak-oidc` が `samba_ad_dc` role に足す
+- OPNsense の Unbound の設定の宣言化(spec `opnsense-iac`)
+- spec `nas-smb-kanidm-auth` の文書。その spec の実装物のうち `nas` role の中にあるもの(同期ジョブ一式)は VM 201 の撤去とともに消える。`terraform-kanidm/nas.tf` と Infisical の `NAS_SMB_SYNC_KANIDM_TOKEN` は spec `keycloak-oidc` が消す
+- 退避のオフサイトへの複製(spec `backup-durability-and-alerting`)
+
+### Allowed Dependencies
+- Proxmox(`terraform/` の `vms`)、PBS(LXC 202、`pbs_backup_targets`)
+- k3s の CoreDNS(`coredns-custom`)、Infisical Operator、gitops-apps の `apps/nextcloud`・`apps/mailbox`
+- Cloudflare の DNS-01(`CLOUDFLARE_DNS01_API_TOKEN`)
+- OPNsense の Unbound による `ad.fickledev.com` の転送(手作業)
+- Tailscale(VPS → `192.168.1.0/24` の経路)
+- 既存の通知経路(`systemd_failure_notify`、Beszel、Gatus)
+
+### Revalidation Triggers
+- TrueNAS のメジャー更新(26 系)。idmap の API、`ssh.config` の `password_login_groups`、REST の廃止(27)、iSCSI の extent の扱いが変わりうる
+- terraform-provider-truenas の更新(完全一致で固定する)
+- hp-z440 側の OpenZFS の更新と `zpool upgrade`(移設前)
+- docker-mailserver の更新。既定の `auth-ldap.conf.ext` の `fields` の形が変わると、`dovecot.cf` の上書きが合わなくなる
+- 利用者の印(`uidNumber`)の規則を変える変更
+- DC のホスト名・ドメイン名・アドレスの変更(証明書、メールの接続先、OPNsense の転送、CoreDNS と VPS の固定、TrueNAS の AD 参加が連動する)
+- TrueNAS のアドレスの変更(iSCSI の portal、NFS の参照先が連動する)
+- spec `nextcloud-k3s-migration` のタスク 11 の宅内の退避先の形(プール名・マウント先)の変更
+
+## Architecture
+
+### Existing Architecture Analysis
+- 認証基盤は k3s の Kanidm。メールは VPS の docker-mailserver と k3s の `mailbox`(Dovecot)が `ldaps.kanidm.fickledev.com` にアプリケーションパスワードで bind する。NAS(VM 201)は `kanidm_unixd` で SSH を受け、SMB は Kanidm の RADIUS 秘密を tdbsam へ写す同期ジョブで受ける。
+- hp-z440 の `zfs-pool`(`sdc`)に、Nextcloud の本番データ(`vm-152-disk-1`、xfs)、Garage の `data_dir`(`vm-152-disk-0`、xfs)、現 NAS のデータ(`vm-201-disk-0`、ext4)、PBS のデータストア(`subvol-202-disk-0`)がある。`sdb` は VM 105 の領域。
+- NAS の共有の消費者は 2 つ。k3s の Nextcloud が `/srv/nas-data/smb` を NFS で `/mnt/smb` にマウントし、PVE ノードが `/srv/nas-data/shares/gitea` を NFS で `/mnt/pve/nas-gitea` にマウントして LXC 200 へ渡す。
+- 名前解決: k3s のノードと NAS は `192.168.1.1`(AdGuard Home → Unbound)を引く。`ad.fickledev.com` の転送は未設定で、公開 DNS の `*.fickledev.com` ワイルドカードに吸われる。VPS は tailscale の DNS と `/etc/hosts` の固定を使う。
+- 詳細は `research.md` の「現行構成」「実機の読み取り調査」。
+
+### Architecture Pattern & Boundary Map
+
+```mermaid
+graph LR
+    User --> SmbClient
+    User --> SshClient
+    User --> MailClient
+    SmbClient --> TrueNAS
+    SshClient --> TrueNAS
+    MailClient --> Dms
+    MailClient --> Dovecot
+    TrueNAS --> SambaAD
+    Dms --> SambaAD
+    Dovecot --> SambaAD
+    subgraph Gen10
+        TrueNAS
+        SambaAD
+        ZfsPool
+        ZfsBackup
+    end
+    SambaAD --> ZfsPool
+    TrueNAS --> ZfsPool
+    TrueNAS --> ZfsBackup
+    K3sAgentZ440 --> TrueNAS
+    Pbs --> HpZ440
+    HpZ440 --> TrueNAS
+    Nextcloud --> K3sAgentZ440
+    Garage --> K3sAgentZ440
+    Gitea --> N100
+    N100 --> TrueNAS
+```
+
+- **Selected pattern**: ディレクトリ 1 つ(Samba AD)に、SMB・SSH(TrueNAS の winbind)とメール(LDAPS)が直接つながる。記憶領域は TrueNAS に集め、ブロックは iSCSI、ファイルは NFS / SMB で消費者に出す。
+- **Domain boundaries**: パスワードを検証するのは Samba AD だけ(LDAP bind、NTLM、Kerberos)。TrueNAS は AD のメンバーで、利用者を独自に持たない。消費者の VM はゲストの中から iSCSI に接続し、FS とマウント先を自分で持つ。
+- **利用者の印**: 利用者は `uidNumber` を持ち、サービスアカウントは持たない。TrueNAS の `idmap_ad` は `uidNumber` の無いアカウントを解決せず、Dovecot / Postfix はフィルタ `(uidNumber=*)` で除く。
+- **Existing patterns preserved**: IdP 相当の宣言は独立した Terraform ルートモジュールと HCP ワークスペース(`terraform-kanidm/` と同じ形)。ホストの構成は Ansible role。シークレットは Infisical(Ansible は `lookup('env')`、Terraform は `TF_VAR_`、k8s は `InfisicalStaticSecret`)。人間の利用者は宣言しない。消費者のデータディスクは `agent_data_disks`(`storage_disk` role)でラベル付きの FS としてマウントする。
+- **Steering compliance**: `192.168.1.200` 番台はゲスト(DC の VM)だけに使い、TrueNAS(物理ホスト)には使わない。実体(Nextcloud、Garage、PBS、退避)は HDD に置く。継続的な退避の保存先を、守る対象と同じ記憶装置に置かない(Nextcloud の本番 `sdc` と宅内の退避先 `sdb`)。
+
+### Technology Stack
+
+| Layer | Choice / Version | Role in Feature | Notes |
+|-------|------------------|-----------------|-------|
+| NAS / 仮想化 | TrueNAS Community Edition 25.10.8 "Goldeye"(OpenZFS 2.3.9) | SMB・NFS・iSCSI、DC の VM(libvirt)、AD メンバー | 起動用は余っている HDD |
+| ディレクトリ | Samba 4.22 系(Debian 13 のパッケージ、AD DC) | アカウント・パスワード・LDAP・Kerberos・NTLM | 4.22.11 の DC で実験済み |
+| TrueNAS の宣言 | Terraform >= 1.11 + `truenas/truenas` 1.9.3(完全一致で固定) | ネットワーク、プール、dataset、zvol、共有、iSCSI、VM、AD 参加、SSH | HCP ワークスペース `truenas` |
+| LDAPS の証明書 | certbot + `python3-certbot-dns-cloudflare`(Debian パッケージ) | `dc1.ad.fickledev.com` の公開 CA 証明書 | DNS-01 |
+| DC の退避 | `samba-tool domain backup offline` + `proxmox-backup-client` | DC の日次の退避を PBS へ | Proxmox の client リポジトリ |
+| iSCSI の接続 | open-iscsi(Debian のパッケージ) | VM 152・VM 201・hp-z440 からの接続 | 新しい Ansible role |
+| メール | docker-mailserver v16.0.0(既存)、Dovecot(`apps/mailbox` の既存のダイジェスト) | LDAP の検索 + bind で認証、`mail` 属性で宛先を解決 | ダイジェストは変えない |
+
+## File Structure Plan
+
+### Directory Structure
+```
+terraform-truenas/                       # terraform-kanidm/ と同じ形の独立ルートモジュール
+├── backend.tf                           # HCP ワークスペース truenas
+├── versions.tf                          # Terraform >= 1.11、truenas/truenas 1.9.3 を完全一致で固定
+├── providers.tf                         # API キー(TF_VAR_truenas_api_key)
+├── variables.tf                         # アドレス、AD の管理者パスワード
+├── network.tf                           # br0(物理 NIC を収める。IP 192.168.1.10/24)、既定経路、DNS
+├── storage.tf                           # zfs-pool・zfs-backup の import、dataset、zvol、scrub
+├── shares.tf                            # NFS(nextcloud の smb、gitea)、SMB、NFS 用のローカルのユーザー・グループ
+├── iscsi.tf                             # portal、initiator の許可、target と extent
+├── dc_vm.tf                             # DC の VM(CPU、メモリ、ディスク、NIC、autostart)
+├── directory.tf                         # AD 参加と idmap
+├── services.tf                          # SSH(password_login_groups)、SMB、NFS、iSCSI のサービス
+├── alerts.tf                            # 既存の通知経路へのアラート
+└── README.md                            # ブートストラップ(初回の順序)と適用手順
+ansible/roles/samba_ad_dc/
+├── defaults/main.yml                    # レルム、ドメイン、ホスト名、サービスアカウント名
+├── tasks/main.yml                       # provision、smb.conf、TLS、方針、サービスアカウント、退避
+├── templates/smb.conf.j2
+├── templates/certbot-deploy-hook.sh.j2  # 証明書の更新後に samba-ad-dc を再起動する
+├── templates/samba-ad-backup.{service,timer}.j2
+└── handlers/main.yml
+ansible/roles/iscsi_initiator/
+├── defaults/main.yml                    # portal、initiator 名、接続する target の一覧
+├── tasks/main.yml                       # open-iscsi、initiator 名、discovery と login、自動 login
+└── templates/iscsi-mount-guard.conf.j2  # マウント前提の systemd drop-in
+ansible/playbooks/samba_ad_dc.yml
+ansible/playbooks/iscsi_initiator.yml
+ansible/inventory/host_vars/samba-ad/main.yml
+```
+
+### Modified Files
+- `ansible/inventory/inventory.yml` — `samba-ad`(`192.168.1.203`)を `target_hosts` と専用グループに足す。`iscsi_initiators` グループ(k3s-agent-z440、hp-z440、移行中の nas)を足す。撤去の段階で `nas` を消す
+- `ansible/inventory/host_vars/k3s-agent-z440/main.yml` — 接続する iSCSI の target(nextcloud、garage-data、退避先)。`agent_data_disks` の `garage-data` の注記を TrueNAS に直す。退避先の段階で `nextcloud-backup` を足す
+- `ansible/inventory/host_vars/hp-z440/main.yml` — `host_health_zfs_pools` から `zfs-pool` を外す。PBS のデータストアの iSCSI とマウント
+- `ansible/inventory/host_vars/pbs/main.yml` — `k3s-agent-z440` の `backup_excluded_disks` から `scsi2` を外す(ディスクごと VM から外れる)。`nas` を撤去の段階で消す。コメントの `zfs-pool` を直す
+- `ansible/roles/pbs/`(または `host_vars/pbs`) — DC 用の API トークンと datastore の権限
+- `ansible/roles/storage_disk/tasks/provision.yml` — 新しく作る iSCSI のディスクを、SCSI アドレスでなく `by_path` の glob で特定できるようにする(`agent_data_disks` の項目に `by_path` を任意で足す)
+- `ansible/roles/nfs_client/defaults/main.yml` — gitea の NFS の参照先を TrueNAS(`192.168.1.10:/mnt/zfs-pool/nas/gitea`)に変える
+- `ansible/roles/mailserver/{defaults/main.yml,tasks/main.yml,templates/compose.yaml.j2,templates/dovecot.cf.j2,templates/ldap.conf.j2,templates/fail2ban-jail.cf.j2}`、`ansible/inventory/host_vars/vps/main.yml` — 接続先とフィルタを Samba AD に変える。`noreply` と `mailmaster` を AD の passdb にする。`templates/user-patches.sh.j2` とその配置、`noreply.passwd` の配置、`MASTER_PASSWORD` を削る
+- `ansible/roles/vps_proxy/defaults/main.yml` — `vps_proxy_static_dns_overrides` に `dc1.ad.fickledev.com` → `192.168.1.203` を足す(`ldaps.kanidm` の固定は spec `keycloak-oidc` が消す)
+- `ansible/inventory/group_vars/console/main.yml` — Beszel の `beszel_systems` に `samba-ad` を足し、`nas` を消し、hp-z440 の説明を直す。Gatus に `samba-ad-dns` を足す
+- `ansible/inventory/group_vars/all/vault.yml.example` — 新しい変数名を足し、`nas` だけが使う変数名を消す
+- `ansible/playbooks/site.yml` — `samba_ad_dc.yml` と `iscsi_initiator.yml` を import し、`nas.yml` を消す
+- `terraform/locals.tf` — VM 152 の `zfs_pools` を空にする(Nextcloud と Garage のディスクを VM から外す)。`nas` を消す
+- `.github/workflows/ci.yml` — Terraform の matrix に `terraform-truenas` を足す。ruff の対象から `ansible/roles/nas/files/nas-smb-sync.py` を外す
+- `scripts/check_host_address_drift.py` とそのテスト — `samba-ad` と TrueNAS が Terraform の `locals` に無いホストとして扱われることを確かめ、必要なら `STATIC_UNMANAGED_HOSTS` に足す
+- `docs/mail-client-setup.md` — アプリケーションパスワードの手順を、ログインパスワードでの設定に書き換える
+- gitops-apps: `apps/nextcloud/deployment.yaml`(NFS の `server` と `path` を TrueNAS に)、`apps/mailbox/{configmap,deployment,kustomization}.yaml`(`infisical-mailbox-master-secret.yaml` を削除、検索用の資格情報の Secret を足す)、`apps/coredns-custom/configmap.yaml`(`samba-ad.server` を足す)、`apps/garage/values.yaml`(`data_dir` の注記)
+- 削除: `ansible/roles/nas/`(同期ジョブ一式を含む)、`ansible/playbooks/nas.yml`、`ansible/inventory/host_vars/nas/`、`scripts/test_nas_smb_sync.py`、`ansible/roles/mailserver/templates/user-patches.sh.j2`
+
+## System Flows
+
+### `sdc` の移設
+```mermaid
+sequenceDiagram
+    participant Op as Operator
+    participant Z as HpZ440
+    participant T as TrueNAS
+    participant G as K3sAgentZ440
+    participant N as Nas201
+    Op->>Z: check feature flags of zfs-pool
+    Op->>G: stop nextcloud and garage workloads
+    Op->>N: stop nas
+    Op->>Z: stop pbs and remove zfs-pool disks from guests
+    Op->>Z: zpool export zfs-pool
+    Op->>Z: shutdown and move sdc to Gen10
+    Op->>T: import zfs-pool via UI
+    Op->>T: terraform apply iscsi targets and extents
+    G->>T: iscsi login nextcloud and garage-data
+    N->>T: iscsi login nas data
+    Op->>G: start workloads
+```
+- 前提(spec `nextcloud-k3s-migration` との関係):
+  - 同 spec のタスク 8.5(宅外への最初の世代)が完了していること。実行中の Job `nextcloud-backup-initial-2` は k3s-agent-z440 の `/var/lib/nextcloud` を読むので、完了までは k3s-agent-z440 を止めず、`sdc` の zvol を外さない。
+  - 同 spec のタスク 9(宅外からの全量復元の確認)も完了していること。根拠: `sdc` は Nextcloud の本番データの唯一の宅内の実体で、宅内の退避先(`sdb`)はまだ無い。本設計は「突き合わせが一致するまで元のデータを消さない」を移行の原則にしており(Error Strategy)、物理の移設と import は本番の実体そのものを危険にさらす操作なので、それに先立って、残るもう 1 つの複製(宅外)から戻せることが確かめられている必要がある。
+  - 移設の日時はユーザーの判断事項として未定。
+- 移設の前に hp-z440 で `zpool get all zfs-pool` を見て、2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない。
+- VM 152・VM 201 の zvol のディスクは、PVE の VM の設定から外す(Terraform の `zfs_pools` を空にする)。`zfs-pool` の PVE のストレージの登録も消す。ボリュームの削除はさせない(プールは export 済みで PVE から見えない状態にしてから外す)。
+- import の後、VM 152 と VM 201 はラベルでディスクを見つけ、元のマウント先にマウントする。中身は変わらない。
+- PBS のデータストアは別の段階で移す(下)。`sdc` の移設から PBS の移行までの間、vzdump は止まる。
+
+### PBS のデータストアの移行(決定 D-2)
+- `zfs-pool/pbs-datastore`(新しい zvol)を iSCSI で hp-z440 に出し、xfs(ラベル `pbs-store`)で `/mnt/pbs-datastore` にマウントする。PBS を止めたまま、旧 dataset(`/mnt/zfs-pool/subvol-202-disk-0`、TrueNAS の上)を移行の間だけ hp-z440 へ読み取り専用の NFS(Maproot root)で出し、hp-z440 の上で rsync で uid と hardlink を保って写す。件数と合計サイズを突き合わせる。移行の後に一時の NFS の共有を消す。
+- LXC 202 の `mp0` を、`zfs-pool:subvol-202-disk-0` から hp-z440 のホストのパス `/mnt/pbs-datastore`(コンテナ内は `/mnt/zfs-pool-0` のまま)へ変える。非特権 LXC の uid の写像(100034 等)は旧 dataset と同じ値で保つ。
+- 突き合わせが一致し、PBS の `verify` が通った後に、旧 dataset を消す。
+
+### 起動の順序
+```mermaid
+graph TD
+    Gen10Boot[Gen10 boot] --> SystemReady[TrueNAS system ready]
+    SystemReady --> DcStart[DC VM autostart]
+    SystemReady --> AdInit[AD init may FAULT]
+    DcStart --> AdRecover[AD recover within about 10 min]
+    SystemReady --> IscsiUp[iSCSI target up]
+    IscsiUp --> GuestLogin[guest iSCSI login retry]
+    GuestLogin --> Mounts[data mounts]
+    Mounts --> K3s[k3s agent and PBS start]
+```
+- 消費者は、マウントが揃うまで k3s の agent と LXC 202 を起動しない。k3s-agent-z440 は `k3s-agent.service` に `RequiresMountsFor=/var/lib/nextcloud /var/lib/garage-data`(退避先を足した後はそれも)、hp-z440 は `pve-guests.service` に `RequiresMountsFor=/mnt/pbs-datastore` の drop-in を置く。マウント先のディレクトリは未マウントの間 `chattr +i` にして、起動ディスクへ書き込む経路を作らない。
+- TrueNAS が後から起動したときに備え、iSCSI の login は失敗しても一定の間隔で再試行する(`iscsi_initiator` role の oneshot の service を `Restart=on-failure` にする)。
+- AD の FAULTED は受け入れたリスク(research.md の Decision)。
+
+### メールの認証と配送
+- submission(VPS): Postfix → Dovecot の `passdb ldap` が `mail-ldap-search` で `(&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*))` を検索し、見つかった DN と利用者のパスワードで bind する。
+- 宛先の照合(VPS): Postfix が `(&(objectClass=user)(mail=%s)(uidNumber=*))` で検索する。
+- IMAP・LMTP(k3s): `passdb ldap` は VPS と同じ方式。`userdb ldap` は `sAMAccountName` と `mail` のどちらでも引き、`sAMAccountName` の小文字を利用者名と home にする。
+
+## Requirements Traceability
+
+| Requirement | Summary | Components | Interfaces | Flows |
+|-------------|---------|------------|------------|-------|
+| 1.1 | アカウントは Samba AD だけ | SambaAdDc, TrueNasDirectory, MailAuth | `idmap_ad`、LDAP の検索 | — |
+| 1.2 | 同じ名前とパスワード | TrueNasDirectory, MailAuth | `sAMAccountName` + AD のパスワード | メール |
+| 1.3 | 連携先のローカルユーザーを使わない | TrueNasDirectory, NasShares, MailAuth | SMB・SSH は AD のアカウントだけ。NFS 用のローカルのユーザーは認証に使わない | — |
+| 1.4 | 別の資格情報を使わない | MailAuth, Nas201Removal | アプリケーションパスワードと RADIUS 秘密の同期ジョブの撤去 | — |
+| 2.1, 2.2 | SMB の認証 | TrueNasDirectory, NasShares | `security = ADS`、NTLMv2 / Kerberos | — |
+| 2.3 | SMB 用の資格情報を別に持たない | TrueNasDirectory | winbind が DC で検証 | — |
+| 3.1 | AD の利用者の SSH | TrueNasDirectory | `password_login_groups = [domain users]`、`passwordauth = true` | — |
+| 3.2 | `kanidm_unixd` に依らない | TrueNasDirectory | winbind | — |
+| 4.1, 4.2 | TrueNAS 25.10.8、HDD の起動 | TrueNasHost | インストール(手作業) | — |
+| 4.3 | AD 参加 | TrueNasDirectory | `truenas_directoryservices` | 起動の順序 |
+| 5.1, 5.2 | IMAP・SMTP の認証 | MailAuth | 検索 + bind | メール |
+| 5.3 | 宛先の解決 | MailAuth | `mail` 属性、`userdb ldap` | メール |
+| 5.4 | 既定設定の打ち消しに依らない | MailAuth | `dovecot.cf` の公式の上書き、`user-patches.sh` の撤去 | — |
+| 5.5 | `noreply`・`mailmaster` を AD で | MailAuth, SambaAdDc | AD のサービスアカウント、LDAP bind | メール |
+| 6.1, 6.2 | DC は TrueNAS の VM、ブリッジ | TrueNasHost, SambaAdDc | `truenas_vm`、`br0` | 起動の順序 |
+| 7.1, 7.2, 7.3 | NAS のデータの移行と突き合わせ | NasShares | rsync、件数と合計サイズ | 移行 |
+| 7.4 | Nextcloud の参照先の切り替え | NasShares | `apps/nextcloud` の NFS | 移行 |
+| 7.5 | VM 201 の撤去 | Nas201Removal | Proxmox と宣言 | 移行 |
+| 8.1 | 宣言 | TrueNasHost, TrueNasDirectory, SambaAdDc, NasShares | `terraform-truenas/`、`samba_ad_dc` | — |
+| 8.2 | 人間の利用者を宣言しない | 全体 | 利用者の作成は手作業 | — |
+| 8.3 | シークレットは Infisical | 全体 | Data Contracts の表 | — |
+| 8.4 | 冪等 | 全体 | 状態を確かめてから変える | — |
+| 9.1 | HDD 2 台の移設 | StorageRelocation, NextcloudBackupTarget | 物理の移設と import | `sdc` の移設 |
+| 9.2, 9.3 | `sdc` の 3 役割の維持と無損失 | StorageRelocation, PbsDatastore | iSCSI、PBS のデータストアの移行 | `sdc` の移設 |
+| 9.4 | `sdb` は VM 105 の撤去の後 | NextcloudBackupTarget | 移設の前提の確認 | 移行 |
+| 9.5 | `sdb` の役割の維持 | NextcloudBackupTarget | `zfs-backup` の import と iSCSI | 移行 |
+| 10.1〜10.5 | 宅内の退避先の用意 | NextcloudBackupTarget | `zfs-backup`、`/var/lib/nextcloud-backup`、Beszel | 移行 |
+
+## Components and Interfaces
+
+| Component | Domain/Layer | Intent | Req Coverage | Key Dependencies | Contracts |
+|-----------|--------------|--------|--------------|------------------|-----------|
+| TrueNasHost | Gen10 / Terraform | TrueNAS のネットワーク、プール、DC の VM、サービス | 4.1, 4.2, 6.1, 6.2, 8.1, 8.4 | Gen10 (P0) | State |
+| SambaAdDc | DC の VM / Ansible | ドメイン、方針、サービスアカウント、TLS、退避 | 1.1, 5.5, 6.1, 8.1, 8.3, 8.4 | TrueNasHost (P0), Cloudflare DNS-01 (P0), PBS (P1) | State, Batch |
+| TrueNasDirectory | Terraform | AD 参加、idmap、SSH、SMB の認証 | 1.2, 1.3, 2.1〜2.3, 3.1, 3.2, 4.3 | SambaAdDc (P0) | State |
+| NasShares | Terraform / gitops-apps / Ansible | NAS の dataset・共有、データの移行、参照先の切り替え | 1.3, 7.1〜7.4 | TrueNasDirectory (P0) | Batch |
+| StorageRelocation | Terraform / Ansible | `sdc` の移設と zvol の iSCSI での出し直し | 9.1〜9.3 | TrueNasHost (P0) | State |
+| PbsDatastore | Terraform / Ansible | PBS のデータストアの新しい置き場への移行 | 9.2, 9.3 | StorageRelocation (P0) | Batch |
+| NextcloudBackupTarget | Terraform / Ansible | `sdb` の移設と宅内の退避先 | 9.1, 9.4, 9.5, 10.1〜10.5 | StorageRelocation (P0), spec `nextcloud-k3s-migration` (P0) | State |
+| MailAuth | Ansible / gitops-apps | メールの認証と宛先解決 | 1.2〜1.4, 5.1〜5.5 | SambaAdDc (P0), NameResolution (P0) | — |
+| NameResolution | 手作業 / gitops-apps / Ansible | `dc1.ad.fickledev.com` の解決 | 4.3, 5.1 | OPNsense (P0) | — |
+| Nas201Removal | 全リポジトリ | VM 201 とその宣言の撤去 | 1.4, 7.5 | NasShares (P0) | — |
+
+### Gen10
+
+#### TrueNasHost(`terraform-truenas/`)
+
+| Field | Detail |
+|-------|--------|
+| Intent | TrueNAS のネットワーク・プール・サービス・DC の VM を宣言どおりに保つ |
+| Requirements | 4.1, 4.2, 6.1, 6.2, 8.1, 8.4 |
+
+**Responsibilities & Constraints**
+- 導入(手作業): TrueNAS CE 25.10.8 を、余っている HDD(8,000,000,000 バイト以上)に入れる。HDD の起動は公式に非推奨だが許される。管理 UI はローカルの `truenas_admin`(公開鍵とパスワード)で使う。
+- アドレス(決定 D-5): TrueNAS は `192.168.1.10/24`、ゲートウェイと DNS は `192.168.1.1`。ユーザーの決定で、発言は「proxmoxノードではないので10か20など別の場所にして」。Proxmox ノードの連番(hp-z440 `.2`、n100 `.3`、akishima `.4`)とは別の範囲に置き、空いている `.10` を使う。DC の VM は `192.168.1.203`(steering の「200 番台はゲスト」による設計の値)。`192.168.1.0/24` に DHCP の範囲と静的割り当ては無い。
+- `172.16.0.0/16` のアドレスは持たない。このセグメントは PVE ノードの別の物理 NIC(`vmbr1`)にあり、LAN ポートが 1 本の Gen10 は物理的につながらない。TrueNAS の消費者(k3s-agent-z440 の `192.168.1.152`、hp-z440 の `192.168.1.2`、n100 の `192.168.1.3`、移行中の nas の `192.168.1.201`)はすべて `192.168.1.0/24` から接続するので、iSCSI と NFS の許可も `192.168.1.0/24` のアドレスで書く。
+- ネットワーク: 物理 NIC を収めるブリッジ `br0` に IP を置き、DC の VM の NIC を `br0` に付ける(macvlan ではホストから VM に届かない)。`truenas_network_interface` はロールバック付きで commit する。
+- プール: `zfs-pool` は UI で import し(手作業)、`truenas_pool` に `terraform import` する。dataset・zvol の `force_destroy` は false のまま。月次の scrub(`truenas_scrub_task`)。
+- DC の VM: 2 vCPU、メモリ 1536 MiB(決定 D-4)、ディスクは zvol `zfs-pool/vm/samba-ad`(32G、VirtIO)、NIC は `br0`(VirtIO)、`autostart = true`。OS(Debian 13)は netinst の ISO からの手作業の導入で、以降は Ansible が構成する。
+- メモリの予算: 8 GB から DC の 1536 MiB を除いた分を TrueNAS 本体・winbind・ARC が使う。公式の目安(基本 8 GB、ディレクトリサービス +2 GB、VM の分)を下回ることは受け入れる前提で設計する(research.md)。起動時の自動起動は overcommit なしで、空きが足りないと DC が起動しない。起動直後の ARC は小さいので通常は起動できる。
+- サービス: SMB、NFS(v3 と v4)、iSCSI、SSH を有効にする。
+
+**Dependencies**
+- External: `truenas/truenas` 1.9.3(P0)。API キーは `TF_VAR_truenas_api_key`
+
+**Contracts**: State [x]
+
+##### State Management
+- **State model**: HCP ワークスペース `truenas`。パスワード系の属性は write-only で state に戻らない。
+- **Consistency**: 2 回目の plan で差分が出ないことを確かめる。初回の import の直後は write-only の属性を再設定する差分が出るので、その apply の後の plan で確かめる。
+
+**Implementation Notes**
+- 初回の構築の順序(README に書く): ネットワーク → プールの import → DC の VM → Ansible の `samba_ad_dc` → AD 参加(`directory.tf`)。AD 参加は DC が無いと失敗するので、初回だけ `-target` で前段を先に適用する。日常の適用は 1 回の `terraform apply`。
+- Risks: Gen10 の CPU の型番(コア数と AMD-V)は未確認。DC の 2 vCPU は 2 コアの型番でも割り当てられる(overcommit)。
+
+#### TrueNasDirectory(`terraform-truenas/directory.tf`・`services.tf`)
+
+| Field | Detail |
+|-------|--------|
+| Intent | TrueNAS を AD に参加させ、AD の利用者で SMB と SSH を受ける |
+| Requirements | 1.2, 1.3, 2.1, 2.2, 2.3, 3.1, 3.2, 4.3 |
+
+**Responsibilities & Constraints**
+- `truenas_directoryservices`: `service_type = ACTIVEDIRECTORY`、`domain = ad.fickledev.com`、`hostname = truenas`、`credential` は `KERBEROS_USER` の `Administrator` と `TF_VAR_samba_ad_admin_password`(write-only)。一般のアカウントでの参加は Samba の DC が拒否する(research.md の実験)。
+- idmap: `idmap_domain` は `name = FICKLEDEV`、`idmap_backend = AD`、`schema_mode = RFC2307`、`unix_primary_group = true`、`unix_nss_info = false`、範囲 `10000`〜`99999`。`builtin` は既定。範囲の上限を `99999` にするのは、gitea の NFS の写像先(uid `100999`、gid `101000`)と重ねないため。
+- 利用者の印: `idmap_ad` は `uidNumber` の無いアカウントを解決しないので、`Administrator` とサービスアカウントは SMB にも SSH にも入れない。`Domain Users` に `gidNumber = 10000` を付ける(SambaAdDc)。
+- SSH: `truenas_ssh_config` の `passwordauth = true`、`password_login_groups = ["FICKLEDEV\\domain users"]`(グループ名の表記は未確認。実装の最初に `getent group` の値で確定する)、`kerberosauth = false`。ホームは `/var/empty`、シェルは `/bin/sh`(`unix_nss_info = false` のため)。AD の利用者は公開鍵を使わない。ローカルの `truenas_admin` は公開鍵だけ。
+- SMB: NTLMv1 は既定の無効のまま。AD の利用者の NT ハッシュは TrueNAS に置かない(winbind が DC に問い合わせる)。
+- 要件 3 の成立は middleware 25.10.8 のソースで確かめた(research.md)。実機での AD の利用者の SSH ログインは未検証で、Integration Tests の最初の項目で確かめる。成立しなければ要件 3 が満たせないので、その時点で止めて報告する。
+
+**Contracts**: State [x]
+
+### ディレクトリ
+
+#### SambaAdDc(`ansible/roles/samba_ad_dc`、ホスト `samba-ad`)
+
+| Field | Detail |
+|-------|--------|
+| Intent | AD ドメインを作り、パスワードの方針・TLS・メール用のサービスアカウント・退避を宣言どおりに保つ |
+| Requirements | 1.1, 5.5, 6.1, 8.1, 8.3, 8.4 |
+
+**Responsibilities & Constraints**
+- ドメイン: DNS ドメイン `ad.fickledev.com`、レルム `AD.FICKLEDEV.COM`、NetBIOS 名 `FICKLEDEV`、DC のホスト名 `dc1.ad.fickledev.com`、DNS バックエンド `SAMBA_INTERNAL`、`--use-rfc2307`。DNS の forwarder は `192.168.1.1`。
+- `smb.conf` に `old password allowed period = 0`、`tls enabled = yes`、`tls keyfile` / `tls certfile` / `tls cafile` に certbot の `live/dc1.ad.fickledev.com/` を指定する。`ldap server require strong auth` は既定(`yes`)のまま。
+- パスワードの方針: `samba-tool domain passwordsettings set --max-pwd-age=0`。それ以外(複雑性、最短長 7、履歴 24、ロックアウトなし)は Samba の既定。
+- `Domain Users` に `gidNumber = 10000` を付ける。
+- `Administrator` は `uidNumber` を持たない。DC の日常の管理は DC 上の root(Ansible)が `samba-tool` で行う。
+- サービスアカウント(`uidNumber` と `mail` を持たない。パスワードは Infisical):
+  - `mail-ldap-search`: 既定の Authenticated Users の読み取り権限だけ
+  - `noreply` と `mailmaster`: 自分の DN で bind できればよく、特別な権限は無い
+- 人間の利用者は宣言しない。
+- 退避(決定 D-3): 日次の systemd timer で `samba-tool domain backup offline --targetdir=<一時ディレクトリ>` を作り、`proxmox-backup-client backup samba-ad.pxar:<一時ディレクトリ>` で PBS(`192.168.1.202`、datastore `zfs-pool`)へ送って一時ディレクトリを消す。PBS の認証は DC 専用の API トークン(datastore の `DatastoreBackup` だけ)で、値は Infisical の `PBS_SAMBA_AD_TOKEN_SECRET`。失敗は `OnFailure=notify-failure@%n.service`(既存の `systemd_failure_notify`)。
+
+**Dependencies**
+- Outbound: Cloudflare API — DNS-01(P0)、PBS — 退避(P1)
+- External: Debian 13 のパッケージ `samba`、`winbind`、`krb5-user`、`smbclient`、`ldb-tools`、`certbot`、`python3-certbot-dns-cloudflare`(P0)、Proxmox の client リポジトリの `proxmox-backup-client`(P1)
+
+**Contracts**: State [x] / Batch [x]
+
+##### State Management
+- **State model**: `sam.ldb`。宣言の対象は、ドメインの存在、方針の値、`Domain Users` の `gidNumber`、サービスアカウント 3 件の存在とパスワード。
+- **Idempotency**: provision は `/var/lib/samba/private/sam.ldb` が無いときだけ行う。サービスアカウントは `samba-tool user show` で存在を確かめてから作る。パスワードは LDAPS の bind で確かめ、失敗したときだけ `samba-tool user setpassword` する。方針は `samba-tool domain passwordsettings show` の値と比べる。秘密は標準入力か環境変数で渡し、`no_log: true` にする。
+
+##### Batch / Job Contract
+- Trigger: 日次の timer(PBS の vzdump の 04:30 と重ねない時刻)
+- Output / destination: PBS の datastore `zfs-pool` の host 型の退避 `samba-ad`。世代の整理は PBS の既存の方針に従う
+- Idempotency & recovery: 毎回新しい一時ディレクトリに作り、終わったら消す。復元は `samba-tool domain backup restore`
+
+**Implementation Notes**
+- Integration: `samba-ad-dc.service` を有効にし、`smbd` / `nmbd` / `winbindd` の個別ユニットは無効にする。`/etc/krb5.conf` は provision が生成した `private/krb5.conf` を使う。
+- TLS: certbot は `--dns-cloudflare` で `dc1.ad.fickledev.com` を取得する。認証情報ファイルは root:root 0600。更新は Debian の `certbot.timer`、deploy hook が `samba-ad-dc` を再起動する。初回の provision の前に証明書を取得する。更新の失敗は `certbot.service` の `OnFailure=notify-failure@%n.service` で通知する。
+- Risks: DC が 1 台だけで、TrueNAS の停止で全経路の認証が止まる。PBS のデータストアも `sdc` にあるので、オフサイトができるまでは DC の退避と DC が同じディスクに残る。
+
+### 記憶領域
+
+#### StorageRelocation
+
+| Field | Detail |
+|-------|--------|
+| Intent | `sdc` を Gen10 へ移し、zvol を iSCSI で元の消費者に出し直す |
+| Requirements | 9.1, 9.2, 9.3 |
+
+**Responsibilities & Constraints**
+- 出し直しの一覧(決定 D-1):
+
+| zvol | iSCSI の target | 接続するホスト | ゲストのマウント先 | 退避 |
+|------|-----------------|----------------|--------------------|------|
+| `zfs-pool/vm-152-disk-1` | `nextcloud` | k3s-agent-z440 | `/var/lib/nextcloud`(ラベル `nextcloud`) | restic(spec `nextcloud-k3s-migration`)。vzdump 対象外は今と同じ |
+| `zfs-pool/vm-152-disk-0` | `garage-data` | k3s-agent-z440 | `/var/lib/garage-data`(ラベル `garage-data`) | vzdump から外れる。TrueNAS の日次スナップショット(7 世代)で置き換える(決定 D-1) |
+| `zfs-pool/vm-201-disk-0` | `nas-data` | nas(移行の間だけ) | `/srv/nas-data` | 移行の後に消す |
+| `zfs-pool/pbs-datastore`(新設、600G) | `pbs-datastore` | hp-z440 | `/mnt/pbs-datastore`(ラベル `pbs-store`) | PbsDatastore |
+
+- iSCSI: portal は `192.168.1.10:3260`。target ごとに許可する initiator(IQN)と接続元(`192.168.1.152/32` 等)を絞る。CHAP は使わない(同じ LAN の中で、接続元と IQN で絞る)。
+- `iscsi_initiator` role: open-iscsi を入れ、`/etc/iscsi/initiatorname.iscsi` をホストごとの固定の IQN にし、host_vars の target に discovery と login をして `node.startup = automatic` にする。login を再試行する oneshot の service と、マウントを前提にする systemd の drop-in(System Flows の「起動の順序」)を置く。
+- 既存のディスクは FS のラベルで見つかる(`storage_disk` role は先にラベルで探す)ので、`agent_data_disks` の値は変えない。
+- Terraform(`terraform/`): VM 152 の `zfs_pools` を空にする。PVE の `zfs-pool` のストレージの登録は手作業で消す(`terraform/` が管理していない)。外す前にプールを export して、ボリュームの削除が走らないようにする。
+
+**Contracts**: State [x]
+
+##### State Management
+- **Invariant**: 1 つの zvol は 1 つの extent と 1 つの接続ホストだけに使う。同じ zvol を 2 つのホストに同時に出さない。
+- **Idempotency**: role は `iscsiadm -m session` を見て、未接続の target だけに login する。
+
+**Implementation Notes**
+- Validation: import の後、各マウント先のファイル数と使用量が移設前の記録と一致することを確かめる(9.3)。
+- Risks: Gen10 の 1GbE を全役割で分ける。夜間の PBS と Nextcloud の退避が重なる。
+
+#### PbsDatastore
+
+| Field | Detail |
+|-------|--------|
+| Intent | PBS のデータストアを、PBS の文書が扱うローカルの FS の上に移す |
+| Requirements | 9.2, 9.3 |
+
+**Responsibilities & Constraints**
+- 決定 D-2。根拠: PBS の文書はデータストアを ext4・xfs・zfs 上のディレクトリとして説明し、NFS の可否を書かない。
+- 新しい zvol `zfs-pool/pbs-datastore` は 600G(今の dataset の上限 500G と使用 313G に余裕を持たせた値。D-2 の推奨案の値として承認済み)。
+- 手順は System Flows の「PBS のデータストアの移行」。コンテナ内のパス `/mnt/zfs-pool-0`、PVE のストレージ `pbs-zfs-pool`、`pbs_backup_target_dataset_path` は変えない。`mail_backup` role の `mail-backup/` も同じ FS に移る。
+- hp-z440 の Terraform の `containers.pbs.zfs_pools = [500]` は、LXC 202 の `mp0` をホストのパスの bind mount にする形に変える(`container_bind_mounts` の既存の仕組み。`backup = false`、`shared = false`)。
+
+**Contracts**: Batch [x]
+
+##### Batch / Job Contract
+- Trigger: `sdc` の移設の後の 1 回
+- Input / validation: PBS を止め、旧 dataset と新しい FS のファイル数と合計サイズを突き合わせ、PBS の `verify` を通す
+- Idempotency & recovery: rsync は再実行できる。不一致か `verify` の失敗なら、PBS を止めたまま写し直す。旧 dataset は一致と `verify` の成功まで消さない
+
+#### NextcloudBackupTarget
+
+| Field | Detail |
+|-------|--------|
+| Intent | `sdb` を Gen10 へ移し、Nextcloud の宅内の退避先を保つか用意する |
+| Requirements | 9.1, 9.4, 9.5, 10.1, 10.2, 10.3, 10.4, 10.5 |
+
+**Responsibilities & Constraints**
+- 前提(9.4): `sdb` は今、保守モードで稼働中の移行元 VM 105 のデータディスク(`/media/hdd0`)として使われている。spec `nextcloud-k3s-migration` のタスク 10(VM 105 の撤去)が完了し、`pvesh get /cluster/resources` に VMID 105 が無いことを確かめてから hp-z440 を止める。場合 A と場合 B のどちらになるかは、同 spec のタスク 11(未着手、着手日は未定)の進み具合で移設の時点に決まる。移設の日時はユーザーの判断事項として未定。
+- 場合 A(同 spec のタスク 11 が完了済み): hp-z440 で `zfs-backup` を export し、Gen10 で import する。zvol を iSCSI の target `nextcloud-backup` で k3s-agent-z440 に出し、既存のラベルで `/var/lib/nextcloud-backup` にマウントする。VM 152 の Terraform の宣言(`datastore_disks.restic_local`)とプールの PVE のストレージの登録を外し、`host_health_zfs_pools` から `zfs-backup` を外す。
+- 場合 B(タスク 11 が未完了、10.1): 同 spec のタスク 11 と同じ形を TrueNAS の上に作る。
+  - `sdb` を移した後、TrueNAS の SMART の long テストの結果を記録してから(同 spec 8.8)、`sdb` をプール `zfs-backup` にする。対象と影響範囲を記録してから初期化する(同 spec 8.7)。暗号化しない(同 spec 8.6)
+  - zvol `zfs-backup/nextcloud-backup`(プールの空きの 90% を 100G 単位で切り捨てた値)を iSCSI で k3s-agent-z440 に出し、`agent_data_disks` に `nextcloud-backup`(`by_path` で特定、xfs、`/var/lib/nextcloud-backup`)を足す
+  - gitops-apps の退避の CronJob を、同 spec のタスク 11.5 と同じ内容で有効にする(宅内のリポジトリの作成、宅内への取得と宅外への `copy`、`suspend: false`)。Nextcloud 本体の Pod はこの退避先をマウントしない(同 spec 8.6)
+  - 使用率の監視(10.5): Beszel の k3s-agent-z440 の追加ファイルシステムに `/var/lib/nextcloud-backup` を足し、既存の `Disk` アラートの閾値で通知する(同 spec のタスク 11.7 と同じ)
+- 10.2: Nextcloud の本番データは `sdc`、宅内の退避先は `sdb` で、物理的に異なるディスクになる。
+
+**Contracts**: State [x]
+
+### NAS
+
+#### NasShares
+
+| Field | Detail |
+|-------|--------|
+| Intent | 現 NAS の共有を TrueNAS の dataset に移し、Nextcloud と gitea の参照先を切り替える |
+| Requirements | 1.3, 7.1, 7.2, 7.3, 7.4 |
+
+**Responsibilities & Constraints**
+- dataset: `zfs-pool/nas/smb`(ACL は NFSv4)と `zfs-pool/nas/gitea`。
+- `smb` の共有:
+  - SMB 共有 `smb`(AD の利用者が使う)。ACL は `FICKLEDEV\domain users` に modify、NFS の写像先のローカルのユーザー `nextcloud-nfs` に modify、いずれも継承。今の `force user` の代わりに ACL で、SMB の利用者と Nextcloud の両方が読み書きできるようにする
+  - NFS の共有(`192.168.1.152` だけ、Mapall `nextcloud-nfs`。今の `all_squash` と `anonuid=994`・`anongid=992` に揃える)
+  - 同じ dataset を SMB と NFS で出すときの SMB の共有の purpose の扱いは未確認。実装の最初に確かめる
+- `gitea` の共有: NFS(n100 の `192.168.1.3` と hp-z440 の `192.168.1.2`、Mapall `gitea-nfs`。uid `100999`、gid `101000`)。
+- NFS の写像先のローカルのユーザー・グループ(`nextcloud-nfs` 994/992、`gitea-nfs` 100999/101000)は、ファイルの所有者の番号を合わせるためだけにあり、ログインも SMB の認証もしない(1.3)。
+- 移行(7.1〜7.3): VM 201 が iSCSI で `/srv/nas-data` を持った状態で、rsync で TrueNAS の dataset へ写す(VM 201 から TrueNAS の NFS へ。最終の差分は Nextcloud を保守モードにし、gitea を止めて写す)。移行の前後で、各共有のファイルの件数(`find -type f | wc -l`)と合計サイズ(`du -sb`)を突き合わせ、spec の記録に残す。差異があれば切り替えと撤去をしない。
+- 切り替え(7.4): gitops-apps の `apps/nextcloud/deployment.yaml` の NFS を `server: 192.168.1.10`、`path: /mnt/zfs-pool/nas/smb` に変える。gitea は `nfs_client` role の参照先を変え、LXC 200 を再起動する。
+
+**Contracts**: Batch [x]
+
+##### Batch / Job Contract
+- Trigger: `sdc` の移設と AD 参加の後の 1 回
+- Input / validation: 件数と合計サイズの一致
+- Idempotency & recovery: rsync は再実行できる。切り戻しは参照先を VM 201 に戻すこと(VM 201 の撤去の前に限る)
+
+#### Nas201Removal
+要約のみ記載する。
+- 7.4 と gitea の切り替えの後に、VM 201 を止め、Terraform の `locals.tf` の `nas`、インベントリ、`nas.yml`、`site.yml` の import、`host_vars/nas/`、`ansible/roles/nas/`(同期ジョブ一式)、`scripts/test_nas_smb_sync.py`、CI の ruff の対象、`pbs_backup_targets` の `nas`、Beszel の `nas`、`vault.yml.example` の `nas` 専用の変数を消し、`terraform apply` で VM 201 を削除する。
+- 旧 NAS のデータの zvol `zfs-pool/vm-201-disk-0` と iSCSI の target `nas-data` は、VM 201 の削除の後に消す。
+- `kanidm_unixd` role と `terraform-kanidm/nas.tf` は残す(spec `keycloak-oidc` が消す)。
+
+### メール
+
+#### MailAuth
+要約のみ記載する。設定の値は research.md の実験で確かめたもの。
+
+- **VPS(docker-mailserver)**:
+  - `LDAP_SERVER_HOST=ldaps://dc1.ad.fickledev.com`、`LDAP_SEARCH_BASE=CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_DN=CN=mail-ldap-search,CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_PW` は `MAIL_AD_SEARCH_PASSWORD`
+  - `LDAP_QUERY_FILTER_USER=(&(objectClass=user)(mail=%s)(uidNumber=*))`。エイリアスとグループは `(&(objectClass=group)(mail=%s))`
+  - `DOVECOT_PASSDB_LDAP_FILTER=(&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*))`
+  - `dovecot.cf`: 既定の `passdb ldap` に `bind = yes` と `username_filter = !{{ mailserver_noreply_address }}` を足し、`fields` の `user = %{ldap:sAMAccountName}` と `password = %{ldap:userPassword | default}` を上書きする。`userdb static` は変えない
+  - `noreply`(5.5): passwd-file の `passdb noreply` を `passdb noreply-ldap { driver = ldap; username_filter = {{ mailserver_noreply_address }}; passdb_ldap_bind = yes; passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user | username})); result_failure = return-fail }` に置き換える
+  - 既定の `passdb ldap` の否定の `username_filter` は必須(無いと `noreply` の成功で fail2ban の失敗行が出る)
+  - master user `mailmaster`(5.5): `passdb master-static` と `import_environment` を、k3s と同じ `passdb master-ldap` に置き換え、compose の `MASTER_PASSWORD` を削る
+  - fail2ban: `fail2ban-jail.cf`(`[postfix]`・`mode = normal`)を `tasks/main.yml` の設定ファイルの loop に足し、SASL 認証の失敗を dovecot jail だけが数えるようにする。内容が変わった回は既存の `--force-recreate` の分岐でコンテナを作り直す(`docker restart` では反映されない)
+  - 撤去: `user-patches.sh` とその配置、`noreply.passwd` の配置と bind mount、`mailserver_noreply_salt`、`mailserver_dovecot_gid`、`mailserver_master_password`
+  - `ldap.conf`(システムの CA バンドル、`TLS_REQCERT demand`)は中身を変えない
+- **k3s(`mailbox` の Dovecot)**:
+  - `passdb ldap`: `ldap_uris = ldaps://dc1.ad.fickledev.com`、`ldap_base` は上と同じ、`bind = yes`、`passdb_ldap_filter` は VPS と同じ
+  - `userdb ldap`: `userdb_ldap_filter = (&(objectClass=user)(uidNumber=*)(|(sAMAccountName=%{user | username})(mail=%{user})))`、`fields { user = %{ldap:sAMAccountName | lower}; uid = vmail; gid = vmail; home = /srv/vmail/%{ldap:sAMAccountName | lower} }`。`userdb static` を置き換える
+  - 検索用の資格情報(`ldap_auth_dn`・`ldap_auth_dn_password`、グローバル)は、`InfisicalStaticSecret` のテンプレートで描画した設定ファイルとして `conf.d` へ projected volume で置く
+  - `mailmaster`: `passdb master_static` と `import_environment`、Deployment の `MASTER_PASSWORD` と `infisical-mailbox-master-secret.yaml` を削り、`passdb master-ldap { driver = ldap; master = yes; username_filter = mailmaster; passdb_ldap_bind = yes; passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user})); result_success = continue }` に置き換える。`auth_master_user_separator = *` は変えない。`passdb static { password = {CRYPT}* }` は残す
+  - メールボックスの home は今と同じ `/srv/vmail/<アカウント名の小文字>`
+- 切り替えの前提: 利用者 `tochi` が AD にあり、`mail` が `tochi@fickledev.com`、`uidNumber` があること。
+
+### 名前解決
+
+#### NameResolution
+`dc1.ad.fickledev.com` は、OPNsense の `ad.fickledev.com` の Query Forwarding(手作業 1)が無い経路では公開 DNS のワイルドカードに解決される。DC の名前を経路に依らず固定できるものは固定する。
+
+| クライアント | リゾルバ | 対処 |
+|--------------|----------|------|
+| TrueNAS | `192.168.1.1` | OPNsense の Query Forwarding に依る(AD 参加は SRV レコードも引くので、固定では足りない) |
+| k3s の Pod(`mailbox` の Dovecot) | CoreDNS → `192.168.1.1` | `apps/coredns-custom/configmap.yaml` に `samba-ad.server`(`dc1.ad.fickledev.com:53 { hosts { 192.168.1.203 dc1.ad.fickledev.com; fallthrough }; forward . /etc/resolv.conf }`)を足す。既存の `mailbox.server` は spec `keycloak-oidc` が消す |
+| VPS のホスト | `/etc/hosts` → tailscale DNS | `vps_proxy_static_dns_overrides` に `dc1.ad.fickledev.com` → `192.168.1.203` を足す |
+| VPS の docker-mailserver のコンテナ | `100.100.100.100` | 固定しない(Dovecot が `/etc/hosts` を見ない)。OPNsense の Query Forwarding に依る |
+
+- OPNsense の Query Forwarding は Unbound の type forward。25.7 以降のテンプレートが `domain-insecure` と `private-domain` を自動で出す。2026-12-10 に OPNsense は 26.7.11 に更新されており、この挙動の 26.7 での確認は未確認(実装の最初に確かめる)。
+- 検知は Monitoring の `samba-ad-dns`。
+
+## Data Models
+
+### Domain Model
+- **利用者**(Samba AD の user): `sAMAccountName`(小文字)、`givenName`、`sn`、`mail`(`<アカウント名>@fickledev.com`)、`uidNumber`(利用者の印、`10001` 以降)、パスワード。主グループは `Domain Users`(`gidNumber = 10000`)。`givenName` と `sn` は spec `keycloak-oidc` の Keycloak が要るので、作成の手順で必須にする。
+- **サービスアカウント**: `mail-ldap-search`、`noreply`、`mailmaster`。`Administrator` を含め、`uidNumber` と `mail` を持たない。
+- **NFS の写像先**(TrueNAS のローカル): `nextcloud-nfs`(994/992)、`gitea-nfs`(100999/101000)。認証に使わない。
+- 不変条件: パスワードは Samba AD にしか無い。`uidNumber` を持つアカウントだけが、TrueNAS とメールで利用者として扱われる。AD の `uidNumber` は idmap の範囲 `10000`〜`99999` に収める。
+
+### Data Contracts & Integration
+
+| Infisical のキー | 消費者 | 用途 |
+|------------------|--------|------|
+| `TF_VAR_truenas_api_key` | `terraform-truenas` | TrueNAS の API キー(`truenas_admin`) |
+| `TF_VAR_samba_ad_admin_password` | `samba_ad_dc`、`terraform-truenas` | provision の `--adminpass` と TrueNAS の AD 参加 |
+| `MAIL_AD_SEARCH_PASSWORD` | `samba_ad_dc`、`mailserver`、`mailbox` | `mail-ldap-search` のパスワード |
+| `NEXTCLOUD_MAIL_SMTP_PASSWORD`(既存) | `samba_ad_dc`、`apps/nextcloud` | `noreply` のパスワード。`mailserver` は使わなくなる |
+| `MAIL_MASTER_PASSWORD`(既存) | `samba_ad_dc`、`apps/nextcloud` | `mailmaster` のパスワード。`mailserver` と `apps/mailbox` は使わなくなる |
+| `CLOUDFLARE_DNS01_API_TOKEN`(既存) | `vps_proxy`、`samba_ad_dc` | DNS-01 |
+| `PBS_SAMBA_AD_TOKEN_SECRET` | `pbs`(作成時に登録)、`samba_ad_dc` | DC の退避の PBS の API トークン |
+| `IDTEST_PASSWORD` | 統合テスト | 検証用の利用者 `idtest`。検証の間だけ置く |
+
+- 既存のキーは 2026-12-09 にキー名で実在を確認済み。他は新設。`MAIL_LDAP_SEARCH_PASSWORD`(Kanidm の検索用)は上書きしない。メールの切り替えまで現行の経路が使い、spec `keycloak-oidc` が消す。
+- Terraform と他の消費者が同じ値を使うときは、`TF_VAR_` 付きのキーを 1 つだけ持つ。
+
+## Error Handling
+
+### Error Strategy
+- 構成の適用は、状態を確かめてから変える。確かめられないとき(DC・TrueNAS に到達できない等)は適用を失敗させる。
+- 移行と移設は、件数と合計サイズの突き合わせが一致するまで、元のデータ(旧 zvol、旧 dataset、VM 201)を消さない。
+
+### Error Categories and Responses
+- **DC に到達できない**: SMB・SSH(AD の利用者)とメールの認証が失敗する。`noreply` と `mailmaster` も AD で認証するので、Nextcloud の通知メールは失われ、Nextcloud Mail の送信は Outbox に残る(research.md「DC の停止中の Nextcloud のメール」)。fail2ban は postfix jail の SASL 認証失敗の群を外してあるので、正しいパスワードでの再試行で送信元が BAN されない。ローカルの `truenas_admin` の SSH と管理 UI は使える。
+- **TrueNAS の起動時に DC が未起動**: AD が FAULTED になり、最大約 10 分で自動回復する見込み(未実測、受け入れたリスク)。
+- **DC の VM の自動起動のメモリ不足**: ENOMEM で起動しない。TrueNAS のアラートで知らせ、手で `vm.start` する。
+- **iSCSI の切断(TrueNAS の停止・再起動)**: k3s-agent-z440 の Nextcloud と Garage、hp-z440 の PBS が I/O エラーになる。起動時はマウントが揃うまで k3s の agent と LXC を起動しない。
+- **属性の欠け**: `uidNumber` が無い → どこにも入れない。`mail` が無い → メールの宛先にならない。
+
+### Monitoring
+- Gatus: `samba-ad-dns`(`192.168.10.1` に `dc1.ad.fickledev.com` の A を問い合わせ、`[DNS_RCODE] == NOERROR` と `[BODY] == 192.168.1.203`)を足す。ワイルドカードに吸われた応答は `[BODY]` で失敗する。
+- Beszel: `samba-ad` を足し、`nas` を消す。
+- TrueNAS のアラート(プールの状態・容量、SMART、scrub、VM の起動の失敗、AD の状態)は、既存の Discord の webhook へ送る。TrueNAS 25.10 のアラートの送り先に Discord は無く、Slack 互換の webhook(Discord の `/slack` の受け口)で届くかは未確認。
+- certbot と DC の退避の失敗は `notify-failure@`。
+
+## Testing Strategy
+
+### Integration Tests(実機、適用後)
+利用者の資格情報が要る項目は、実装者が検証用の利用者 `idtest` で行う(作成と削除は本番の変更なので、実施の前に承認を取る)。
+
+- 最初に: AD の利用者が TrueNAS に SSH でパスワードでログインでき、誤ったパスワードとサービスアカウントが拒否されること(3.1)。成立しなければ止めて報告する
+- TrueNAS の `wbinfo -u` / `getent passwd` が `uidNumber` を持つ利用者だけを返し、`kanidm_unixd` が無いこと(3.2)
+- SMB 共有に AD の利用者で接続でき、誤ったパスワードが拒否されること。TrueNAS に利用者の SMB 用の資格情報が無いこと(2.1〜2.3)
+- SMB の利用者が書いたファイルを Nextcloud の `/mnt/smb` から読み書きでき、その逆もできること(7.4)
+- IMAP(993)・submission(465)が同じアカウントとパスワードで通り、誤ったパスワードが拒否されること(5.1、5.2)。宛先のメールが同じ利用者のメールボックスに届くこと(5.3)
+- `noreply@fickledev.com` が AD のパスワードで送信でき、`<利用者>*mailmaster` で IMAP と submission に入れ、`mailmaster`・`noreply` 単独では IMAP に入れないこと。`noreply` の成功で fail2ban の失敗行が出ないこと(5.5)
+- DC の停止中に、正しいパスワードの再試行で BAN されないこと。誤パスワードは dovecot jail が 6 回目で BAN すること
+- `sdc` の移設の前後で、各マウント先のファイル数と使用量が一致し、Nextcloud・Garage が動くこと(9.2、9.3)。PBS の移行の後に `verify` が通り、次の vzdump が成功すること
+- NAS の移行の件数と合計サイズの記録(7.2)
+- 場合 B のとき: 退避の CronJob の毎晩の実行が成功し、宅内と宅外に世代が増えること。`/var/lib/nextcloud-backup` が Beszel に見えること(10.4、10.5)
+- DC の退避が PBS に現れ、`samba-tool domain backup restore` で別の場所に展開できること
+- `terraform-truenas` の 2 回目の plan で差分が 0、`samba_ad_dc.yml`・`iscsi_initiator.yml`・`vps.yml` の 2 回目で changed が 0(8.4)
+- Gen10 の再起動で、DC が自動起動し、AD が回復し、k3s-agent-z440 と PBS がマウントを取り戻すこと
+
+### Static Checks(CI)
+- `terraform validate`(`terraform-truenas/` を matrix に追加)、`ansible-lint`(新しい role と変更した role)、`pytest scripts/`
+
+## Security Considerations
+- TrueNAS の API キーは全権を持つ。Infisical と HCP の実行環境だけに置く。
+- iSCSI は CHAP を使わず、target ごとに initiator の IQN と接続元のアドレスで絞る。iSCSI と NFS は `192.168.1.0/24` の中だけで使う。
+- DC の LDAP は simple bind に TLS を要求する(Samba の既定)。メールのクライアントは `ldaps://` と証明書の検証を使う。
+- 利用者の印が属性 1 つなので、`uidNumber` を付けるのは利用者だけにする。
+- `Administrator` のパスワードは TrueNAS の AD 参加にも使う。TrueNAS は write-only の属性として受け、state に残さない。
+
+## Migration Strategy
+
+```mermaid
+graph TD
+    P1[1 TrueNAS install on Gen10] --> P2[2 sdc move and iSCSI]
+    P2 --> P3[3 PBS datastore move]
+    P2 --> P4[4 DC VM and OPNsense forward]
+    P4 --> P5[5 Human account in AD]
+    P5 --> P6[6 TrueNAS AD join SMB SSH]
+    P5 --> P7[7 Switch mail]
+    P6 --> P8[8 NAS data move and switch]
+    P8 --> P9[9 Remove VM 201]
+    NC85[nextcloud-k3s-migration 8.5 and 9] --> P2
+    NC10[nextcloud-k3s-migration 10] --> P10
+    P2 --> P10[10 sdb move after VM 105 removal]
+```
+- 2 の前提は、spec `nextcloud-k3s-migration` のタスク 8.5 と 9 の完了(System Flows の「`sdc` の移設」)。10 の前提は同 spec のタスク 10(VM 105 の撤去)の完了。
+- 2 は hp-z440 の停止を伴う。Nextcloud、Garage、PBS、NAS、gitea、hp-z440 の他のゲストが止まる。
+- DC の VM の zvol は `zfs-pool` に置くので、4 は 2 の後になる。
+- 6・7 は互いに依存しない。10 は 2 以降で、VM 105 の撤去の後ならいつでもよい。
+- 切り戻し: 7 は変更の revert で Kanidm に戻る。8 は VM 201 の撤去の前なら参照先を戻せる。2 の後に hp-z440 へ `sdc` を戻すことは想定しない(TrueNAS の上で `zpool export` すれば戻せるが、iSCSI の構成を外す必要がある)。
+
+## 手作業(Git 外の操作)
+1. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.203` へ転送する Query Forwarding(type forward)を足す。
+2. Infisical の `prod` に、Data Contracts の新しいキーを登録する(`TF_VAR_truenas_api_key` は 3 の後)。
+3. Gen10 に TrueNAS CE 25.10.8 を入れ(`192.168.1.10`)、初期のネットワークとローカルの `truenas_admin` を設定し、API キーを発行する。HCP Terraform に `truenas` ワークスペースを作る。作業機の `known_hosts` に n100 の旧ホスト鍵が `192.168.1.10` で残っていると、TrueNAS への初回の SSH でホスト鍵の不一致になる。TrueNAS は Ansible の対象ではないので `refresh_known_hosts.yml` は効かない。運用者がその 1 行を消してから接続する。
+4. `sdc` の移設: hp-z440 の feature の確認、ゲストの停止、`zpool export`、PVE のストレージ `zfs-pool` の登録の削除、hp-z440 の停止と HDD の移設、TrueNAS の UI での import、`terraform import`。
+5. DC の VM に Debian 13 を netinst の ISO から入れる(TrueNAS の VM の表示から)。
+6. 利用者の作成: DC 上で `samba-tool user create <name> --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000` を実行し、利用者自身がパスワードを設定する。
+7. `sdb` の移設: VM 105 の撤去の確認、hp-z440 の停止と HDD の移設、(場合 A)`zfs-backup` の import と `terraform import`。
+8. 統合テストの `idtest` の作成と削除(本番の変更なので、実施の前に承認を取る)。
+
+## 決定
+ユーザーが 2026-12-10 に推奨案で承認したもの:
+- D-1: `sdc` の zvol をゲストの iSCSI で出し直す。Garage の `data_dir` は vzdump から外れ、TrueNAS の日次スナップショット(7 世代)で置き換える
+- D-2: PBS のデータストアを新しい zvol(600G)+ iSCSI に写す(NFS で既存の dataset を出す案を採らない)
+- D-3: DC の退避は `samba-tool domain backup offline` を PBS へ送る
+- D-4: DC の VM のメモリは 1536 MiB
+- D-6: TrueNAS 自身の構成は Terraform と Infisical から作り直す前提とし、標準の日次の設定 DB の保存以上の退避を足さない
+
+ユーザーが 2026-12-10 に決めたもの:
+- D-5: TrueNAS は `192.168.1.10`。発言は「proxmoxノードではないので10か20など別の場所にして」。Proxmox ノードの連番(`.2`〜、`.4` は akishima)とは別の範囲に置く。`.10` は n100 が `.3` へ移って空いた(origin/main の `9a2659d`)。空きは 2026-12-10 に、hp-z440 からの ping(応答なし)と ARP(FAILED)、OPNsense の ARP 表(記載なし)と DHCP の設定(`192.168.1.0/24` に範囲も静的割り当ても無い)、OPNsense の `config.xml`・hp-z440 と n100 の `/etc/hosts`・`corosync.conf`・`storage.cfg`・`/etc/network/interfaces`・両リポジトリの稼働中の構成に記載が無いことで確かめた
+- DC の VM の `192.168.1.203` は、steering の「200 番台はゲスト」に従った設計の値で、ユーザーの明示の決定ではない
