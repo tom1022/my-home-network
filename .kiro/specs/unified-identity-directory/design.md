@@ -377,6 +377,7 @@ graph TD
 - ドメイン: DNS ドメイン `ad.fickledev.com`、レルム `AD.FICKLEDEV.COM`、NetBIOS 名 `FICKLEDEV`、DC のホスト名 `dc1.ad.fickledev.com`、DNS バックエンド `SAMBA_INTERNAL`、`--use-rfc2307`。DNS の forwarder は `192.168.1.1`。
 - `smb.conf` に `old password allowed period = 0`、`tls enabled = yes`、`tls keyfile` / `tls certfile` / `tls cafile` に certbot の `live/dc1.ad.fickledev.com/` を指定する。`ldap server require strong auth` は既定(`yes`)のまま。
 - パスワードの方針: `samba-tool domain passwordsettings set --max-pwd-age=0`。それ以外(複雑性、最短長 7、履歴 24、ロックアウトなし)は Samba の既定。
+- 人間の利用者の置き場所として OU `OU=People,DC=ad,DC=fickledev,DC=com` を作る。サービスアカウントと組み込みのアカウント(`Administrator`、`krbtgt`)は `CN=Users` に残す。spec `keycloak-oidc` の `keycloak-ldap` の書き込み権限はこの OU に限る(`CN=Users` に付けると `Administrator` と `krbtgt` にも効く。`keycloak-oidc` の research.md の「Samba AD の継承 ACE が届く範囲」)。
 - `Domain Users` に `gidNumber = 10000` を付ける。
 - `Administrator` は `uidNumber` を持たない。DC の日常の管理は DC 上の root(Ansible)が `samba-tool` で行う。
 - サービスアカウント(`uidNumber` と `mail` を持たない。パスワードは Infisical):
@@ -393,8 +394,8 @@ graph TD
 **Contracts**: State [x] / Batch [x]
 
 ##### State Management
-- **State model**: `sam.ldb`。宣言の対象は、ドメインの存在、方針の値、`Domain Users` の `gidNumber`、サービスアカウント 3 件の存在とパスワード、`truenas` の A レコード。
-- **Idempotency**: provision は `/var/lib/samba/private/sam.ldb` が無いときだけ行う。サービスアカウントは `samba-tool user show` で存在を確かめてから作る。パスワードは LDAPS の bind で確かめ、失敗したときだけ `samba-tool user setpassword` する。方針は `samba-tool domain passwordsettings show` の値と比べる。A レコードは `samba-tool dns query` で確かめ、無いときだけ `samba-tool dns add` する。秘密は標準入力か環境変数で渡し、`no_log: true` にする。
+- **State model**: `sam.ldb`。宣言の対象は、ドメインの存在、方針の値、`OU=People` の存在、`Domain Users` の `gidNumber`、サービスアカウント 3 件の存在とパスワード、`truenas` の A レコード。
+- **Idempotency**: provision は `/var/lib/samba/private/sam.ldb` が無いときだけ行う。OU は `samba-tool ou list` に無いときだけ `samba-tool ou create` する。サービスアカウントは `samba-tool user show` で存在を確かめてから作る。パスワードは LDAPS の bind で確かめ、失敗したときだけ `samba-tool user setpassword` する。方針は `samba-tool domain passwordsettings show` の値と比べる。A レコードは `samba-tool dns query` で確かめ、無いときだけ `samba-tool dns add` する。秘密は標準入力か環境変数で渡し、`no_log: true` にする。
 
 ##### Batch / Job Contract
 - Trigger: 日次の timer(PBS の vzdump の 04:30 と重ねない時刻)
@@ -533,7 +534,7 @@ graph TD
 要約のみ記載する。設定の値は research.md の実験で確かめたもの。
 
 - **VPS(docker-mailserver)**:
-  - `LDAP_SERVER_HOST=ldaps://dc1.ad.fickledev.com`、`LDAP_SEARCH_BASE=CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_DN=CN=mail-ldap-search,CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_PW` は `MAIL_AD_SEARCH_PASSWORD`
+  - `LDAP_SERVER_HOST=ldaps://dc1.ad.fickledev.com`、`LDAP_SEARCH_BASE=OU=People,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_DN=CN=mail-ldap-search,CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_PW` は `MAIL_AD_SEARCH_PASSWORD`
   - `LDAP_QUERY_FILTER_USER=(&(objectClass=user)(mail=%s)(uidNumber=*))`。エイリアスとグループは `(&(objectClass=group)(mail=%s))`
   - `DOVECOT_PASSDB_LDAP_FILTER=(&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*))`
   - `dovecot.cf`: 既定の `passdb ldap` に `bind = yes` と `username_filter = !{{ mailserver_noreply_address }}` を足し、`fields` の `user = %{ldap:sAMAccountName}` と `password = %{ldap:userPassword | default}` を上書きする。`userdb static` は変えない
@@ -569,7 +570,7 @@ graph TD
 ## Data Models
 
 ### Domain Model
-- **利用者**(Samba AD の user): `sAMAccountName`(小文字)、`givenName`、`sn`、`mail`(`<アカウント名>@fickledev.com`)、`uidNumber`(利用者の印、`10001` 以降)、パスワード。主グループは `Domain Users`(`gidNumber = 10000`)。`givenName` と `sn` は spec `keycloak-oidc` の Keycloak が要るので、作成の手順で必須にする。
+- **利用者**(Samba AD の `OU=People` の user): `sAMAccountName`(小文字)、`givenName`、`sn`、`mail`(`<アカウント名>@fickledev.com`)、`uidNumber`(利用者の印、`10001` 以降)、パスワード。主グループは `Domain Users`(`gidNumber = 10000`)。`givenName` と `sn` は spec `keycloak-oidc` の Keycloak が要るので、作成の手順で必須にする。
 - **サービスアカウント**: `mail-ldap-search`、`noreply`、`mailmaster`。`Administrator` を含め、`uidNumber` と `mail` を持たない。
 - **NFS の写像先**(TrueNAS のローカル): `nextcloud-nfs`(994/992)、`gitea-nfs`(100999/101000)。認証に使わない。
 - 不変条件: パスワードは Samba AD にしか無い。`uidNumber` を持つアカウントだけが、TrueNAS とメールで利用者として扱われる。AD の `uidNumber` は idmap の範囲 `10000`〜`99999` に収める。
@@ -670,7 +671,7 @@ graph TD
 4. `sdc` の移設: hp-z440 の feature の確認、ゲストの停止、各マウント先の件数とサイズの記録、代わりの無いデータ 3 つの `local-lvm` の一時 LV への複製と一致の確認(Nextcloud 以外。TrueNAS の import の後、突き合わせが一致してから一時 LV とスナップショットを消す)、PVE のストレージ `zfs-pool` の無効化(`pvesm set zfs-pool --disable 1`)、VM 152 と VM 201 のディスクの取り外し(適用の前に `terraform plan` で replace が出ないことを確かめ、適用の後に `unusedN` とボリュームの残りを確かめる)、LXC 202 の停止(`mp0` と `zfs_pools` は 4b まで変えない)、`zpool export`、一定時間(pvestatd の周期より長く)おいてから `zpool list` に `zfs-pool` が出ないことの確認、hp-z440 の停止と HDD の移設、TrueNAS の UI での import、`terraform import`、PVE のストレージ `zfs-pool` の登録の削除。
 4b. PBS のデータストアの移行の `mp0` の切り替え(LXC 202 は 4 から停止したまま): 先に実機を `pct set 202 -mp0` で変え、Terraform の宣言を合わせ、適用の前に `terraform plan` で LXC 202 に replace が出ないことを確かめる(出たら適用せず止める)。bpg/proxmox v0.111.1 は Read で `mount_point` を API から読み戻し、`unusedN` を解釈しないので、宣言を実機に合わせれば差分は出ない作り(`proxmoxtf/resource/container/container.go` L3053-3120、`proxmox/nodes/containers/containers_types.go` L1126-1160)。実機での plan はこの関門で確かめる。戻すときは `pct set 202 -mp0` で元の設定に戻す。
 5. DC の VM に Debian 13 を netinst の ISO から入れる(TrueNAS の VM の表示から)。
-6. 利用者の作成: DC 上で `samba-tool user create <name> --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000` を実行し、利用者自身がパスワードを設定する。
+6. 利用者の作成: DC 上で `samba-tool user create <name> --userou=OU=People --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000` を実行し、利用者自身がパスワードを設定する。
 7. `sdb` の移設: VM 105 の撤去の確認、(場合 A)移設前の記録、PVE のストレージ `zfs-backup` の無効化、VM 152 からの zvol の取り外し(適用の前に `terraform plan` で replace と destroy が出ないことを確かめ、適用の後に `unusedN` と zvol の残りを確かめる)、`zpool export zfs-backup`、一定時間おいてから `zpool list` に出ないことの確認、hp-z440 の停止と HDD の移設、(場合 A)`zfs-backup` の import と `terraform import`、PVE のストレージ `zfs-backup` の登録と Terraform の `proxmox_storage_zfspool` の宣言の削除。
 8. 統合テストの `idtest` の作成と削除(本番の変更なので、実施の前に承認を取る)。
 

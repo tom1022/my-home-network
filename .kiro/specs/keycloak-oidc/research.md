@@ -60,6 +60,35 @@
   - LDAP federation の Import Users を有効にすると、OTP・WebAuthn 等の LDAP が持たない資格情報は Keycloak の DB に保存される。
 - **Implications**: Kanidm の現状(アカウント単位の MFA)に合わせ、realm の browser flow を「Passkey、またはパスワード + 第 2 要素」に限る。クライアント単位の差し替えは使わない。
 
+### Keycloak 26.8.2 の第 2 要素の強制(ソースと実験)
+- **Context**: 移行直後は Kanidm の Passkey・OTP を移せず、全利用者が第 2 要素を持たない。その状態で要件 4.6 を守りつつログインできるか。
+- **Sources Consulted**:
+  - Keycloak 26.8.2 のソース `services/.../authentication/DefaultAuthenticationFlow.java`、`authenticators/conditional/ConditionalCredentialAuthenticator.java`、`server-spi-private/.../DefaultAuthenticationFlows.java`(タグ `26.8.2`)
+  - 実験: `quay.io/keycloak/keycloak:26.8.2`(`start-dev`)、Passkey 有効の realm。パスワード経路は HTTP でフォームを辿り、Passkey 経路は Playwright の Chromium に CDP の仮想認証器(ctap2、resident key、UV あり)を付けて確認
+- **Findings**:
+  - 利用者が未登録の手順で required action(`CONFIGURE_TOTP` 等)を出すのは REQUIRED の手順だけ。ALTERNATIVE の手順は `CREDENTIAL_SETUP_REQUIRED` 例外になり、全滅するとサブフローは失敗する。第 2 要素のサブフローに WebAuthn と OTP を ALTERNATIVE で並べただけのフローでは、未登録の利用者はパスワードの後に `Invalid username or password.`(HTTP 400)で止まり、登録画面に進まなかった。
+  - `Condition - credential` の `credentials` は `##` 区切りで読まれる。既定の browser flow は `webauthn-passwordless` の単一値。JSON 配列の文字列(`["webauthn-passwordless"]`)にすると一致せず、Passkey でログインしても OTP を求められた。
+  - 第 2 要素のサブフロー(CONDITIONAL、`Condition - credential` = `credentials: webauthn-passwordless`、`included: false`)の中を、次の 2 つの CONDITIONAL のサブフローに分けた:
+    - 登録済み: `Condition - user configured`(REQUIRED)、WebAuthn Authenticator(ALTERNATIVE)、OTP Form(ALTERNATIVE)
+    - 未登録: `Condition - sub-flow executed`(REQUIRED、`flow_to_check` = 登録済みのサブフローの alias、`check_result = not-executed`)、OTP Form(REQUIRED)
+  - この形で次のとおりになった:
+    - 未登録の利用者: パスワードの後に `CONFIGURE_TOTP`(Mobile Authenticator Setup)が出て、登録すると認可コードが得られた
+    - OTP 登録済み: パスワードの後に OTP を求められ、誤ったコードは `Invalid authenticator code.` で拒否された
+    - Passkey(`webauthn-passwordless`)登録済み: conditional UI の Passkey でログインすると、第 2 要素を求められずにアカウントコンソールへ到達した。同じ利用者がパスワードでログインすると OTP を求められた
+    - 第 2 要素用の `webauthn` だけを登録済み: パスワードの後に WebAuthn を求められ、それで通った
+    - どの利用者も、パスワードだけで認可コードが得られる経路は無かった
+  - アカウントコンソールの signing-in ページでは、「Passwordless」側の Set up Passkey が `webauthn-passwordless`、「Two-factor authentication」側が `webauthn` を登録する。
+- **Implications**: browser flow の第 2 要素のサブフローは、登録済み・未登録の 2 つの条件付きサブフローに分ける。
+
+### Samba AD の継承 ACE が届く範囲(実験)
+- **Context**: bind 用アカウントの権限が、組み込みの特権アカウントに及ぶか。
+- **Sources Consulted**: 実験: `debian:bookworm`(Samba 4.17.12)の DC。sysvol の xattr を Docker で書けないため、provision に `xattr_tdb` を使う 2 つの `--option` を付けた(sysvol の ACL の保存先だけが変わり、LDAP の ACL 判定には関係しない)
+- **Findings**:
+  - `CN=Users` に下の「書き戻しのための権限」の 2 つの継承専用 ACE を付けると、既存の `Administrator` と `krbtgt` にも `OA;CIID` として即座に伝搬した。どちらも `adminCount = 1` だが DACL は `D:AI`(protected でない)で、Samba は AdminSDHolder による保護を行わない。
+  - bind 用アカウント(特権グループに属さない)で、`Administrator` と `krbtgt` の `unicodePwd` の置換と `description` の書き換えが成功した。`Administrator` は新しいパスワードで `smbclient -L` に入れ、旧パスワードは `NT_STATUS_LOGON_FAILURE` になった。
+  - 対照として、ACE を持たない一般利用者による `Administrator` の書き換えは `00002098: ... has no write property access` で失敗した。
+- **Implications**: `CN=Users` に権限を付けると、bind 用アカウントの漏洩がドメインの乗っ取り(krbtgt を含む)に直結する。権限は人間の利用者だけを置く場所に限る必要がある。
+
 ### Home Assistant の OIDC 化
 - **Context**: 要件 1.3・4.4。HA の owner は Kanidm を介さないローカルアカウント。
 - **Sources Consulted**: hass-oidc-auth v1.4.0 の `custom_components/auth_oidc/{config/schema.py,tools/oidc_client.py,provider.py,endpoints/callback.py}`、`docs/{configuration.md,faq.md}`、`hacs.json`、リリース資産。Discussion #67。HA core 2026.12.1 の `homeassistant/auth/providers/homeassistant.py`、`homeassistant/components/config/auth_provider_homeassistant.py`、`homeassistant/scripts/auth.py`、frontend 20260312.0 の `src/panels/config/users/dialog-user-detail.ts`。chart `home-assistant-0.3.95` と `home-assistant-0.3.49` の `values.yaml` と `templates/`。ローカル実験(結び付けとローカル認証の無効化)
@@ -154,10 +183,10 @@
 - **Rationale**: Kanidm の現状は `idm_all_persons` の既定が `mfa` で、MFA はアカウント単位にかかっている。クライアント単位の差し替えは、別のクライアントで先にパスワードだけで作った SSO セッションを、フローの Cookie 判定が引き継ぐ形になり、差し替えの意味が薄れる。
 - **Trade-offs**: Nextcloud・ArgoCD・hermes の Web ログインでも第 2 要素が要る(Kanidm と同じ)。
 
-### Decision: 書き戻しのための権限は `CN=Users` の user オブジェクトに限る
+### Decision: 書き戻しのための権限は `OU=People` の user オブジェクトに限る
 - **Context**: Keycloak の bind 用アカウントは、パスワードの置換と、その後の `pwdLastSet` / `userAccountControl` を含む属性の書き込みを行う。
-- **Selected Approach**: `CN=Users` に継承専用で、user クラスのオブジェクトに対する Reset Password(拡張権)と Write Property(全属性)を与える。Domain Admins には入れない。
-- **Rationale**: 実験で、これより狭い権限では書き戻しが失敗した。継承先を user クラスに限ることで、グループや DC 自身のオブジェクトには及ばない。
+- **Selected Approach**: 人間の利用者を `OU=People`(spec `unified-identity-directory` の SambaAdDc が作る)に置き、その OU に継承専用で、user クラスのオブジェクトに対する Reset Password(拡張権)と Write Property(全属性)を与える。`CN=Users` には与えない。Domain Admins には入れない。
+- **Rationale**: 実験で、これより狭い権限では書き戻しが失敗した。`CN=Users` に付けると `Administrator` と `krbtgt` にも効く(「Samba AD の継承 ACE が届く範囲」)。OU に限れば、組み込みのアカウントとサービスアカウントには及ばない。
 - **Trade-offs**: bind 用アカウントのパスワードが漏れると、全利用者のパスワードを書き換えられる。値は Infisical だけに置き、Keycloak の Pod と DC の Ansible 実行時にしか渡さない。
 
 ### Decision: 旧パスワードの猶予を 0 にする
@@ -175,7 +204,7 @@
 - **Rationale**: `postgres-cluster` は Garage への継続的な退避を既に持つ。Keycloak の DB には、AD から取り込んだ利用者の写しのほかに、Passkey・OTP の資格情報とセッションが入る。新しい CNPG クラスタを作ると、退避も別に組む必要がある。
 
 ## Risks & Mitigations
-- bind 用アカウントの権限が広い — 権限の継承先を `CN=Users` の user オブジェクトに限る。値は Infisical だけに置く。
+- bind 用アカウントの権限が広い — 権限の継承先を `OU=People` の user オブジェクトに限る。値は Infisical だけに置く。
 
 ### Infisical の `prod` のキー(2026-12-09、キー名だけを取得。全 102 キー)
 - 本 spec に関係する実在のキー: `KANIDM_ADMIN_PASSWORD`、`KANIDM_OIDC_DEV_PLATFORM_SERVICES_CLIENT_SECRET`、`KANIDM_OIDC_DEV_PLATFORM_WORKSPACE_CLIENT_SECRET`、`KANIDM_OIDC_FORWARD_AUTH_CLIENT_SECRET`、`NEXTCLOUD_OIDC_CLIENT_SECRET`、`TF_VAR_kanidm_oidc_guacamole_client_secret`、`TF_VAR_kanidm_token`、`TF_VAR_proxmox_api_token_id`、`PROXMOX_API_TOKEN_ID`。
