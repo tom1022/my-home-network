@@ -1,0 +1,183 @@
+# Implementation Plan
+
+- [ ] 1. 前提の確認と準備
+- [ ] 1.1 TrueNAS の導入の状態を確かめて記録する
+  - TrueNAS の版が Community Edition 25.10.8 であることと、起動ディスクが余っている HDD であることを API で確かめる
+  - 2 つの NIC の現在のアドレス・MTU・リンクの状態を記録する
+  - 版・起動ディスク・NIC の実測値が記録に残っている
+  - _Requirements: 1.1, 1.2_
+- [ ] 1.2 ストレージ側の NIC を 172.16 のセグメントにつなぐ
+  - ストレージ側の NIC の物理的な結線は運用者が行う(配線先は用意済み)
+  - 結線の後、リンクが up であることを確かめる
+  - k3s-agent-z440・hp-z440・n100・nas の各々から、TrueNAS のストレージ側のアドレスへ MTU 9000 の ping(断片化なし)が通る
+  - _Requirements: 3.2_
+- [ ] 1.3 TrueNAS の API キーとシークレットの置き場を用意する
+  - TrueNAS のローカル管理者で API キーを発行し、Infisical の `prod` に登録する
+  - アラートの webhook のキーを、既存の Discord の webhook のキーへの参照として登録し、値を複製しない
+  - HCP Terraform に TrueNAS 用のワークスペースを作る
+  - 2 つのキーがキー名で Infisical にあり、ワークスペースが存在する(値は表示しない)
+  - _Requirements: 2.2_
+
+- [ ] 2. TrueNAS 本体の構成の宣言
+- [ ] 2.1 TrueNAS の宣言の土台を作る
+  - 既存の Kanidm の宣言と同じ形の独立したルートモジュールを作り、Terraform とプロバイダの版を完全一致で固定する
+  - API キーと webhook の URL は sensitive な変数として Infisical から受け取る
+  - CI の Terraform の検証の対象に加え、アドレスのずれの検査が TrueNAS を管理外のホストとして扱うことをテストで確かめる
+  - 初回の構築の順序と適用手順を README に書く
+  - CI の検証が通り、`terraform init` が HCP の state につながる
+  - _Requirements: 2.1, 2.2_
+- [ ] 2.2 ネットワークの構成を宣言して実機に合わせる
+  - LAN 側の NIC(192.168.1.10/24)、ストレージ側の NIC(172.16.0.10/24、MTU 9000、既定経路なし)、既定経路・DNS・ホスト名を宣言する。ブリッジは作らない
+  - 既存の構成を import してから適用し、変更はロールバック付きで commit する
+  - 適用の後の 2 回目の plan で差分が 0 になる
+  - _Requirements: 2.1, 2.3_
+- [ ] 2.3 SSH・NFS・iSCSI のサービスを宣言する
+  - SSH はパスワード認証を無効にし、ローカル管理者の公開鍵だけで入れる状態を宣言する
+  - NFS と iSCSI の全体設定を宣言し、待ち受けをストレージ側のアドレスに限る。iSCSI の portal を作る
+  - 3 つのサービスが有効で、2 回目の plan で差分が 0 になり、ローカル管理者が公開鍵で SSH に入れる
+  - _Requirements: 2.1, 2.3_
+- [ ] 2.4 アラートを既存の通知経路へ送る
+  - Slack 形式のアラートの送り先を、webhook の URL を write-only で渡して宣言する
+  - TrueNAS からテストのアラートを送り、Discord のチャンネルに届くことを確かめる
+  - テストのアラートが Discord に届き、2 回目の plan で差分が 0 になる
+  - _Requirements: 2.1, 2.2, 2.3_
+
+- [ ] 3. 消費者側の iSCSI 接続とマウントの仕組み
+- [ ] 3.1 (P) データディスクを by-path の指定でも特定できるようにする
+  - ディスクの項目に by-path の glob を任意で指定でき、指定時は SCSI アドレスの代わりに使う
+  - 既存のホストの項目は変えずに、既存の挙動が変わらない
+  - ansible-lint が通り、既存のホストへの check モードの実行で差分が出ない
+  - _Requirements: 3.2_
+  - _Boundary: storage_disk_
+- [ ] 3.2 (P) NAS のデータディスクのマウントの opts を変えられるようにする
+  - NAS の role がデータディスクの項目に mount の opts を渡し、既定は今と同じ `defaults` にする
+  - nas の host_vars では `_netdev,nofail` を指定する(反映は 4.2)
+  - ansible-lint が通り、既定のままなら fstab が変わらない
+  - _Requirements: 3.2_
+  - _Boundary: nas role_
+- [ ] 3.3 iSCSI の initiator の role を作る
+  - open-iscsi を入れ、ホストごとに固定の IQN を設定し、host_vars の target へ discovery と login をして自動 login にする。接続済みの target には何もしない
+  - login を再試行し、成功の後に指定した unit を起動し直す oneshot の service を置く
+  - マウントを前提にする systemd の drop-in と、hp-z440 だけの LXC 202 の起動用の oneshot の service を置く
+  - hp-z440 では login の後に新しいディスク(`pbs-store`)の作成とマウントを行う
+  - 対象のホストのグループを inventory に足し、site の playbook で NAS の playbook より前に実行する
+  - ansible-lint が通る
+  - _Requirements: 2.3, 3.2_
+- [ ] 3.4 (P) LXC の起動時の自動起動を宣言できるようにする
+  - コンテナのモジュールに自動起動の変数を足し、既定は今と同じ有効にする
+  - `terraform plan` で既存のコンテナに差分が出ない
+  - _Requirements: 2.3_
+  - _Boundary: terraform container module_
+
+- [ ] 4. `sdc` の移設
+- [ ] 4.1 移設の前提を確かめ、移設前の状態を記録する
+  - spec `nextcloud-k3s-migration` のタスク 8.5・9・10.1 が完了していることを確かめる。未完了なら止める
+  - 移設の日時をユーザーに確かめる
+  - hp-z440 で `zfs-pool` の 2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない
+  - Nextcloud・Garage・NAS の各マウント先のファイル数と使用量を記録し、NAS のデータの FS に `nas-data` のラベルを付ける
+  - 記録が残り、NAS のデータの FS がラベルで引ける
+  - _Requirements: 3.3_
+- [ ] 4.2 消費者の fstab を移設後の形にしてから FS を外す
+  - k3s-agent-z440 の iSCSI に移るディスクの項目と NAS の項目に `_netdev,nofail` を反映し、それぞれのストレージの playbook を適用する
+  - k3s-agent-z440 の k3s の agent と、NAS のサービスを止め、`sdc` の上の FS を umount する
+  - fstab の opts が `_netdev,nofail` になり、ゲストの中で `sdc` の FS がマウントされていない
+  - _Requirements: 3.2, 3.3_
+- [ ] 4.3 代わりの無いデータを一時的な LV へ複製する
+  - hp-z440 の `local-lvm` に一時的な LV を作る
+  - NAS の `smb/` と `shares/gitea`、Garage の `data_dir` を、スナップショットの clone をマウントして uid・hardlink・ACL・xattr を保って写す
+  - 写し終えた clone を消す
+  - 3 つのファイル数と合計サイズが移設前の記録と一致する
+  - _Requirements: 3.3_
+- [ ] 4.4 hp-z440 から `zfs-pool` を切り離す
+  - VM 152 と VM 201 から `zfs-pool` のディスクを外す宣言にし、plan で replace と destroy が無いことを関門にして適用する。適用の後、外したディスクが unused として残り zvol が消えていないことを確かめる
+  - LXC 202 を停止する。マウントポイントの宣言は変えない
+  - PVE のストレージ `zfs-pool` を無効化してから export し、pvestatd の周期より長くおいて import し直されないことを確かめる
+  - hp-z440 を停止する。ここから PBS の移行の完了まで、Proxmox の宣言を適用しない
+  - `zpool list` に `zfs-pool` が無い状態で hp-z440 が停止している
+  - _Requirements: 3.1, 3.3_
+- [ ] 4.5 TrueNAS で `zfs-pool` を受け入れて宣言する
+  - 運用者が `sdc` を Gen10 へ移す
+  - TrueNAS の UI で import し、プールと既存の zvol を宣言に import する
+  - 月次の scrub と、Garage の `data_dir` の日次スナップショット(7 世代)を宣言する
+  - プールが ONLINE で、2 回目の plan で差分が 0 になる
+  - _Requirements: 2.1, 2.3, 3.1, 3.2_
+- [ ] 4.6 消費者へ iSCSI で出し直してサービスを戻す
+  - Nextcloud・Garage・NAS の zvol の target と extent を、接続元の IQN とアドレスで絞って宣言する
+  - k3s-agent-z440 と nas に initiator の role を適用し、元のマウント先にマウントされることを確かめる
+  - k3s の agent と NAS のサービスを起動し、Nextcloud・Garage・NAS の共有(SMB と NFS)が動くことを確かめる
+  - 各マウント先のファイル数と使用量が移設前の記録と一致する
+  - _Requirements: 3.2, 3.3_
+- [ ] 4.7 hp-z440 側の `zfs-pool` の名残を片付ける
+  - PVE のストレージ `zfs-pool` の登録を消す
+  - hp-z440 の `zfs-pool` の監視を外し、PBS の除外ディスクの設定と、Garage・Beszel の注記を TrueNAS に合わせる
+  - Nextcloud と Garage の分の一時 LV とスナップショットを消す。NAS の分は spec `unified-identity-directory` の NAS の移行まで残す
+  - hp-z440 の構成の playbook の 2 回目で changed が 0 になる
+  - _Requirements: 3.2_
+
+- [ ] 5. PBS のデータストアの移行
+- [ ] 5.1 PBS のデータストアの新しい置き場を用意する
+  - 新しい zvol(600G)と、その target を hp-z440 に絞って宣言する
+  - 旧 dataset を hp-z440 にだけ読み取り専用で出す一時の NFS の共有を宣言する
+  - hp-z440 に initiator の role を適用し、新しいディスクが xfs でマウントされ、LXC 202 の起動の前提(drop-in と起動用の service)が置かれる
+  - hp-z440 で新しい置き場と旧 dataset の両方が見える
+  - _Requirements: 3.2_
+- [ ] 5.2 PBS のデータを写して突き合わせる
+  - PBS を止めたまま、旧 dataset から新しい置き場へ uid と hardlink を保って写す
+  - 旧と新のファイル数と合計サイズが一致する
+  - _Requirements: 3.3_
+- [ ] 5.3 LXC 202 のマウントポイントを切り替えて PBS を戻す
+  - LXC 202 の停止中に、マウントポイントを新しい置き場の bind mount に変える。コンテナ内のパスは変えない
+  - LXC 202 を起動用の service から起動し、PBS の verify を通す
+  - verify が成功する
+  - _Requirements: 3.2, 3.3_
+- [ ] 5.4 Proxmox の宣言を実機に合わせ、移行の名残を片付ける
+  - LXC 202 の旧ボリュームの宣言を外し、bind mount と自動起動の無効を宣言する。plan で replace と起動状態の差分が無いことを関門にして適用する
+  - 次の vzdump とメールの退避が成功することを確かめる
+  - 一時の NFS の共有を宣言から消し、旧 dataset を消す
+  - Proxmox と TrueNAS の 2 回目の plan で差分が 0 になる
+  - _Requirements: 2.3, 3.2, 3.3_
+
+- [ ] 6. `sdb` の移設
+- [ ] 6.1 `sdb` の移設の前提を確かめ、進め方を決める
+  - spec `nextcloud-k3s-migration` のタスク 10(VM 105 の撤去)が完了し、クラスタの資源に VMID 105 が無いことを確かめる。無ければ止める
+  - 同 spec のタスク 11 の完了の有無で、場合 A(移設だけ)か場合 B(TrueNAS 上に用意)かを決めて記録する
+  - 移設の日時をユーザーに確かめる
+  - 前提の確認結果と、場合 A / B の判定が記録に残っている
+  - _Requirements: 3.4, 4.1_
+- [ ] 6.2 場合 A: `zfs-backup` を TrueNAS へ移して退避先を保つ
+  - 退避先のマウント先の記録、fstab の `_netdev,nofail` の反映、退避の CronJob の停止と umount を行う
+  - VM 152 から退避先のディスクを外し(plan の関門は 4.4 と同じ)、PVE のストレージを無効化して export し、import し直されないことを確かめてから hp-z440 を停止する
+  - `sdb` を Gen10 へ移して import し、宣言に import し、target で k3s-agent-z440 に出して元のマウント先にマウントする
+  - PVE のストレージの登録と宣言、hp-z440 の監視の対象から `zfs-backup` を外す
+  - 退避先のファイル数と使用量が移設前と一致し、次の退避の実行が成功する
+  - _Requirements: 3.1, 3.5_
+- [ ] 6.3 場合 B: TrueNAS 上に宅内の退避先を用意する
+  - `sdb` を Gen10 へ移し、SMART の long テストの結果を記録する
+  - 対象と影響範囲を記録してから、`sdb` を暗号化しないプール `zfs-backup` にする
+  - プールの空きの 90% を 100G 単位で切り捨てた大きさの zvol を作り、target で k3s-agent-z440 に出す
+  - k3s-agent-z440 で by-path で特定して xfs を作り、退避先のマウント先にマウントする。Nextcloud 本体はマウントしない
+  - 退避先がマウントされ、本番データ(`sdc`)と別の物理ディスクにある
+  - _Requirements: 3.1, 4.1, 4.2, 4.3_
+- [ ] 6.4 場合 B: 退避の全段と使用率の監視を有効にする
+  - gitops-apps の退避の CronJob を、spec `nextcloud-k3s-migration` のタスク 11.5 と同じ内容で有効にする(宅内のリポジトリ、宅内への取得、宅外への複製)
+  - 退避先のマウント先を Beszel の追加ファイルシステムに足し、既存の Disk アラートの閾値で通知されるようにする
+  - 毎晩の退避で宅内と宅外の世代が増え、Beszel に退避先の使用率が見える
+  - _Requirements: 4.3, 4.4, 4.5_
+
+- [ ] 7. 統合の検証
+- [ ] 7.1 宣言の冪等性とシークレットの扱いを確かめる
+  - TrueNAS の宣言の 2 回目の plan で差分が 0、initiator の playbook の 2 回目で changed が 0 になる
+  - リポジトリに平文のシークレットが無いことを gitleaks で確かめる
+  - 3 つの確認がすべて通る
+  - _Requirements: 2.1, 2.2, 2.3_
+- [ ] 7.2 Gen10 の再起動と遅れた起動からの回復を確かめる
+  - Gen10 を再起動し、k3s-agent-z440・nas・hp-z440 がマウントを取り戻し、Nextcloud・Garage・NAS・PBS が動くことを確かめる
+  - TrueNAS を 90 秒以上遅れて起動させ、login の再試行の成功の後に k3s の agent と LXC 202 が自動で起動することを確かめる
+  - TrueNAS の停止中に、マウント先のディレクトリへ起動ディスクの書き込みが起きないことを確かめる
+  - 両方の場合で全サービスが人手なしで戻る
+  - _Requirements: 3.2_
+- [ ] 7.3 Garage の世代と監視の継続を確かめる
+  - Garage の `data_dir` の日次スナップショットが 7 世代で回ることを確かめる
+  - プールの scrub が実行され、その結果がアラートの対象になっていることを確かめる
+  - スナップショットが 7 世代を超えて残らず、scrub の実行記録がある
+  - _Requirements: 3.2_
