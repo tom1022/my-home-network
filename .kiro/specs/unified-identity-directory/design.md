@@ -199,7 +199,8 @@ sequenceDiagram
 - 前提(spec `nextcloud-k3s-migration` との関係):
   - 同 spec のタスク 8.5(宅外への最初の世代)が完了していること。実行中の Job `nextcloud-backup-initial-2` は k3s-agent-z440 の `/var/lib/nextcloud` を読むので、完了までは k3s-agent-z440 を止めず、`sdc` の zvol を外さない。
   - 同 spec のタスク 9(宅外からの全量復元の確認)も完了していること。根拠: `sdc` は Nextcloud の本番データの唯一の宅内の実体で、宅内の退避先(`sdb`)はまだ無い。本設計は「突き合わせが一致するまで元のデータを消さない」を移行の原則にしており(Error Strategy)、物理の移設と import は本番の実体そのものを危険にさらす操作なので、それに先立って、残るもう 1 つの複製(宅外)から戻せることが確かめられている必要がある。
-  - VM 105 についての前提は置かない。hp-z440 の停止で、保守モードで稼働中の VM 105 も止まる。VM 105 は `onboot: 0`(2026-12-10 に実機で確認)なので、hp-z440 の起動後も停止したまま撤去を待つ。spec `nextcloud-k3s-migration` は VM 105 への操作を関門 A0〜A4 に限っているが、この停止はその例外で、ユーザーの決定による(決定 Q-12)。`sdb` はこの移設で外さないので、VM 105 のデータディスクは残る。
+  - 同 spec のタスク 10.1(Pi-hole の参照が残っていないことの確認)が完了していること。根拠: VM 105 は Pi-hole を載せており、hp-z440 の停止で止まる。Pi-hole を参照する機器や設定が残っていれば、その DNS は停止中も、`onboot: 0` のため起動後も切れたままになる。また 10.1 は Pi-hole のクエリログを読むので、VM 105 が止まった後では行えない。
+  - 上記のほかに VM 105 についての前提は置かない。hp-z440 の停止で、保守モードで稼働中の VM 105 も止まる。VM 105 は `onboot: 0`(2026-12-10 に実機で確認)なので、hp-z440 の起動後も停止したまま撤去を待つ。spec `nextcloud-k3s-migration` は VM 105 への操作を関門 A0〜A4 に限っているが、この停止はその例外で、ユーザーの決定による(決定 Q-12)。`sdb` はこの移設で外さないので、VM 105 のデータディスクは残る。
   - 移設の日時はユーザーの判断事項として未定。
 - 移設の前に hp-z440 で `zpool get all zfs-pool` を見て、2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない。
 - hp-z440 での手順は次の順序にする。PVE の `ZFSPoolPlugin::activate_storage` は、プールが import されていないと `zpool import` を実行し、pvestatd の `storage_info` から定期的に呼ばれる。PVE のストレージ `zfs-pool` が有効なまま export すると、すぐに import し直されるため(research.md の「`zfs-pool` の TrueNAS への移設」)。
@@ -618,11 +619,11 @@ graph TD
     P5 --> P7[7 Switch mail]
     P6 --> P8[8 NAS data move and switch]
     P8 --> P9[9 Remove VM 201]
-    NC85[nextcloud-k3s-migration 8.5 and 9] --> P2
+    NC85[nextcloud-k3s-migration 8.5, 9 and 10.1] --> P2
     NC10[nextcloud-k3s-migration 10] --> P10
     P2 --> P10[10 sdb move after VM 105 removal]
 ```
-- 2 の前提は、spec `nextcloud-k3s-migration` のタスク 8.5 と 9 の完了(System Flows の「`sdc` の移設」)。10 の前提は同 spec のタスク 10(VM 105 の撤去)の完了。
+- 2 の前提は、spec `nextcloud-k3s-migration` のタスク 8.5・9・10.1 の完了(System Flows の「`sdc` の移設」)。10 の前提は同 spec のタスク 10(VM 105 の撤去)の完了。
 - 2 は hp-z440 の停止を伴う。Nextcloud、Garage、PBS、NAS、gitea、hp-z440 の他のゲストが止まる。
 - DC の VM の zvol は `zfs-pool` に置くので、4 は 2 の後になる。
 - 6・7 は互いに依存しない。10 は 2 以降で、VM 105 の撤去の後ならいつでもよい。
@@ -651,3 +652,4 @@ graph TD
 - D-5: TrueNAS は `192.168.1.10`。発言は「proxmoxノードではないので10か20など別の場所にして」。Proxmox ノードの連番(`.2`〜、`.4` は akishima)とは別の範囲に置く。`.10` は n100 が `.3` へ移って空いた(origin/main の `9a2659d`)。空きは 2026-12-10 に、hp-z440 からの ping(応答なし)と ARP(FAILED)、OPNsense の ARP 表(記載なし)と DHCP の設定(`192.168.1.0/24` に範囲も静的割り当ても無い)、OPNsense の `config.xml`・hp-z440 と n100 の `/etc/hosts`・`corosync.conf`・`storage.cfg`・`/etc/network/interfaces`・両リポジトリの稼働中の構成に記載が無いことで確かめた
 - D-5: DC の VM は `192.168.1.20`。発言は「20の方がnasの物理ホストときれいに分かれていると思うのですが」(その前に「proxmoxのゲストでもないしLXCでもないのでは？」)。空きは 2026-12-10 に、作業機と hp-z440 からの ping(応答なし)、hp-z440 の ARP(INCOMPLETE)、OPNsense の ARP 表(記載なし)、リポジトリ(記載なし)で確かめた
 - Q-12: `sdc` の移設で hp-z440 と一緒に VM 105 が止まることを、関門 A2 の外の停止として許す。発言は「廃止予定なのにそんなモノ配慮する必要ある？」、続けて案(VM 105 の前提を置かず、`onboot: 0` で停止したまま残す)に「その案で」
+- Q-13: `sdc` の移設の前提に、spec `nextcloud-k3s-migration` のタスク 10.1 の完了を足す。発言は「逆に何で足してないんですか？」
