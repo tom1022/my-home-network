@@ -1,20 +1,20 @@
 {
   "feature_name": "unified-identity-directory",
   "created_at": "2026-12-08T07:53:26Z",
-  "updated_at": "2026-12-09T12:00:00Z",
+  "updated_at": "2026-12-09T16:13:20Z",
   "language": "ja",
-  "phase": "tasks-generated",
+  "phase": "requirements-generated",
   "approvals": {
     "requirements": {
       "generated": true,
-      "approved": true
+      "approved": false
     },
     "design": {
-      "generated": true,
-      "approved": true
+      "generated": false,
+      "approved": false
     },
     "tasks": {
-      "generated": true,
+      "generated": false,
       "approved": false
     }
   },

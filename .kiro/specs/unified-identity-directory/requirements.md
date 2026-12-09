@@ -1,40 +1,35 @@
 # Requirements Document
 
 ## Project Description (Input)
-Kanidm を Samba AD DC + Keycloak に置き換え、全サービスのアカウントを統一する。アカウントの源は Samba AD とし、SMB(NT ハッシュ/Kerberos)・LDAP・Kerberos を Samba AD が、OIDC と Passkey を Keycloak(Samba AD を LDAP federation で参照)が担う。サービスごとの独自アカウントや、ログインパスワードとは別の資格情報(Kanidm の RADIUS 秘密・アプリケーションパスワード)は使わない。
+Samba AD DC を全サービスのアカウントの源とし、HPE MicroServer Gen10 に導入する TrueNAS Community Edition 上の VM で動かす。TrueNAS を Samba AD に参加させ、NAS の SMB 認証と POSIX ログイン、メール基盤(VPS の docker-mailserver と k3s の Dovecot)の認証を Samba AD に移す。hp-z440 の HDD 2 台(`sdc`、`sdb`)を Gen10 へ移設し、移設後も各 HDD の役割を保つ。現 NAS(Proxmox VM 201)のデータを TrueNAS へ移し、Nextcloud の NAS 共有の参照先を切り替えたうえで VM 201 を撤去する。`sdb` の移設の時点で Nextcloud の宅内の退避先が未用意なら、TrueNAS 上に用意する。Keycloak による OIDC と Passkey、Kanidm の撤去は spec `keycloak-oidc` が扱う。
 
 ## Introduction
 ホームラボのすべてのサービス・アプリケーションのアカウントを、1 つの統合アカウントに揃える。サービスごとの独自アカウントは認めない。
 
 現在の IdP である Kanidm は Kerberos・NT ハッシュ・LDAP 書き込みを持たず、LDAP は bind と search だけを提供する。そのため SMB はログインパスワードで認証できず、メールは Kanidm のアプリケーションパスワードで LDAP bind する経路になっている。これらはログインパスワードとは別の資格情報であり、統一の要件を満たさない。
 
-本 spec は Kanidm を Samba AD DC と Keycloak に置き換える。アカウントの源は Samba AD とし、SMB・LDAP・Kerberos を Samba AD が、OIDC と Passkey を Keycloak が担う。Keycloak は Samba AD を LDAP federation で参照し、アカウントを独自に持たない。
+本 spec は統合アカウントの源を Samba AD DC とし、SMB・LDAP・Kerberos を Samba AD が担う。Proxmox クラスタには新しい VM を置く余裕が無いため、DC は HPE MicroServer Gen10 に導入する TrueNAS 上の VM に置き、NAS と DC を TrueNAS でまとめて管理する。Gen10 はメモリ 8GB、LAN ポート 1 本である。NAS は TrueNAS に移り、Samba AD のアカウントで SMB と SSH を受ける。メール基盤は Samba AD に LDAPS で直接つなぐ。OIDC と Passkey(Keycloak)は spec `keycloak-oidc` が扱い、それまでは Kanidm が OIDC を担う。
 
 ## Boundary Context
 - **In scope**:
-  - Samba AD DC と Keycloak の構築と、統合アカウントの源を Samba AD にすること
-  - Kanidm に依存する現行の連携すべての移し替え
-    - OIDC クライアント(`terraform-kanidm/oauth2_clients.tf`): argocd, nextcloud, hermes-dashboard, forward-auth(oauth2-proxy。背後に Home Assistant・Garage 等)
-    - Cloudflare Access の識別提供元(`terraform/cloudflare_zero_trust.tf`。console-pi の管理画面群)
-    - LDAP: メール基盤(VPS の docker-mailserver の Postfix / Dovecot と k3s の `mailbox` の Dovecot。検索用サービスアカウント `mail-ldap-search` を含む)
-  - Kanidm を介さない独自アカウントの統合アカウントへの置き換え: Home Assistant の独自ユーザー
-  - Proxmox VE(n100・hp-z440)の Web UI。人間は Keycloak の OIDC realm でログインする。`root@pam` は PVE の仕組み上削除できないが、日常の人間のログインに使わない
-  - ArgoCD のローカル `admin` の無効化(`admin.enabled: "false"`)
-  - Proxmox VE のシステム用アカウント: Home Assistant の `proxmoxve` 連携(現在は `root@pam` のパスワードで hp-z440 に接続)の API トークンへの切り替え、`terraform@pve` のパスワードの撤去(API トークンだけにする)、`ansible@pve` の削除
+  - Gen10 への TrueNAS Community Edition 25.10.8 "Goldeye" の導入。起動用ディスクは余っている HDD を使う
+  - Samba AD DC の構築(TrueNAS 上の VM、ブリッジ接続)と、統合アカウントの源を Samba AD にすること
+  - TrueNAS の AD 参加と、NAS の SMB の認証・POSIX ログイン(SSH)
+  - hp-z440 の HDD 2 台の Gen10 への移設と、移設後の各役割の維持
+    - `sdc`(4TB、ST4000VN006、`zfs-pool`): Nextcloud の本番データ(`vm-152-disk-1`)、Garage の実体(`object_storage`)、PBS のデータストア(`subvol-202-disk-0`)
+    - `sdb`(1.8T): 現在は VM 105 の領域
+  - 現 NAS(Proxmox VM 201)から TrueNAS へのデータ移行、Nextcloud の NAS 共有の参照先の切り替え、VM 201 の撤去
+  - `sdb` の移設の時点で spec `nextcloud-k3s-migration` のタスク 11(`/dev/sdb` の転用と退避の全段の有効化)が完了していない場合の、Nextcloud の宅内の退避先の用意と退避の全段の有効化
+  - メール基盤の認証の Samba AD への切り替え: VPS の docker-mailserver の Postfix / Dovecot と k3s の `mailbox` の Dovecot が Samba AD に LDAPS で直接つなぐ。Kanidm の検索用サービスアカウント `mail-ldap-search` の置き換えを含む
   - メール基盤のシステム用アカウントの、Samba AD のサービスアカウントへの置き換え: VPS の docker-mailserver の `noreply`(通知送信専用)と、Dovecot の master user `mailmaster`(Nextcloud Mail の代理接続用。k3s の `mailbox` と VPS の両方)
-  - Kanidm とその連携のための構成(`terraform-kanidm/`、`kanidm_unixd`、k3s 上の `kanidm`、`ldaps.kanidm.fickledev.com` の名前解決と公開経路)の撤去
 - **Out of scope**:
-  - HPE MicroServer Gen10 の NAS の導入・OS(TrueNAS に決定)・AD 参加(別 spec)
-  - NAS の AD 連携(SMB の認証と POSIX ログイン)。Gen10 の NAS の spec が扱う。現 NAS の `kanidm_unixd`(POSIX ログイン)と SMB の同期ジョブ(spec `nas-smb-kanidm-auth` の実装)の Kanidm からの切り離しを含む
-  - ホストの OS ログイン(k3s・VPS・console-pi・PVE ノード・NAS のローカル `tochi`)
-  - Guacamole(廃止済み)。`terraform/cloudflare_zero_trust.tf` の Access アプリ・ポリシー・トンネルと、それらが参照する Kanidm の識別提供元リソースを含む
-  - dev-platform 系(devplatform-gateway, dev-platform-services, dev-platform-workspace。廃止予定)。oauth2-proxy の `--extra-jwt-issuers` 等、dev-platform 系に残る Kanidm への参照を含む
-  - Crafty Controller(`crafty.fickledev.com`。ローカル admin)
-  - code-server の VS Code tunnel(Microsoft dev tunnels。GitHub アカウント経由)
-  - Gitea(廃止予定)
+  - spec `keycloak-oidc` が扱うもの: Keycloak(k3s)の構築と Samba AD への LDAP federation、OIDC と Passkey、Web の連携先の移し替え、Home Assistant の OIDC 化、Proxmox VE の OIDC realm とシステム用アカウント、ArgoCD のローカル `admin` の無効化、ArgoCD と Cloudflare Access のグループによる認可の撤去、Kanidm とその連携のための構成の撤去、全経路でのパスワードの一元性の確認
+  - TrueNAS の管理 UI へのログイン。ローカル admin を使う(AD 利用者の Web UI ログインが Enterprise 限定のため。steering `product.md` の例外)
+  - ホストの OS ログイン(k3s・VPS・console-pi・PVE ノード)
 - **Adjacent expectations**:
-  - spec `nas-smb-kanidm-auth`(RADIUS 秘密を Samba tdbsam へ同期する計画)は、本 spec と Gen10 の NAS の spec の採用により不要になる。本 spec はその spec を変更しない
-  - console-pi の Beszel は Cloudflare Access が渡すメールアドレス(`beszel_hub_trusted_user_email`)で利用者を照合しており、統合アカウントのメールアドレスの形式に追従する必要がある
+  - spec `keycloak-oidc` は、本 spec の Samba AD を LDAP federation で参照する。Kanidm の撤去は、本 spec の NAS の移行とメール認証の切り替えの完了後に `keycloak-oidc` が行う。本 spec の期間中、Web サービスの OIDC は Kanidm のまま
+  - Nextcloud の宅内の退避先を spec `nextcloud-k3s-migration` と本 spec のどちらが用意するかは実装順で決まる。同 spec のタスク 11 が `sdb` の移設より前に完了していれば、本 spec は `sdb` 上の退避先を移設後も保つ(要件 9)。完了していなければ本 spec が用意する(要件 10)。宅内の退避先が満たすべき条件は同 spec の要件 8 が定める
+  - spec `nas-smb-kanidm-auth`(RADIUS 秘密を Samba tdbsam へ同期する計画)は、本 spec の採用により不要になる。本 spec はその spec を変更しない
   - 人間の利用者を公開リポジトリで宣言しない現行の境界(`terraform-kanidm/identities.tf` 冒頭)は、移行先でも保つ
 
 ## Requirements
@@ -47,27 +42,29 @@ Kanidm を Samba AD DC + Keycloak に置き換え、全サービスのアカウ�
 2. The 統合アカウント基盤 shall 本 spec の対象のすべての連携先で、同じアカウント名と同じログインパスワードによる認証を成立させる
 3. The 統合アカウント基盤 shall サービスごとの独自アカウント(連携先のローカルユーザー)を利用者の認証に使わない
 4. The 統合アカウント基盤 shall ログインパスワードとは別の資格情報(RADIUS 秘密・アプリケーションパスワード等)を利用者の認証に使わない。統合アカウントでのログインを経て発行され、そのアカウントに紐づき失効できるトークン(Nextcloud の Login Flow v2 で発行されるアプリパスワード、Home Assistant の長期アクセストークン等)は、ログインパスワードとは別の資格情報に当たらない
-5. The Keycloak shall 利用者のアカウントを Samba AD から LDAP federation で参照し、Keycloak 独自の利用者アカウントで認証しない
-6. The ArgoCD shall ローカルの `admin` を無効にする(`admin.enabled: "false"`)
 
 ### Requirement 2: SMB の認証
-本 spec では扱わない。Gen10 の NAS の spec が扱う(Boundary Context の Out of scope)。
-
-### Requirement 3: POSIX ログイン
-本 spec では扱わない。Gen10 の NAS の spec が扱う(Boundary Context の Out of scope)。
-
-### Requirement 4: OIDC と Passkey
-**Objective:** As a 利用者, I want Web サービスに統合アカウントで OIDC ログインでき、Passkey も使えること, so that ブラウザ経由のサービスを同じアカウントで使える
+**Objective:** As a 利用者, I want NAS の SMB 共有に統合アカウントのログインパスワードで接続できること, so that NAS 専用の資格情報を持たずに済む
 
 #### Acceptance Criteria
-1. The Keycloak shall Boundary Context に列挙した OIDC クライアントと Cloudflare Access の識別提供元を、Kanidm の代わりに受け持つ
-2. When 利用者が各連携先へ統合アカウントでログインする, the Keycloak shall Samba AD のアカウントとログインパスワードで認証し、連携先へ ID トークンを発行する
-3. Where 利用者が Passkey を登録している, the Keycloak shall Passkey による認証を受け付ける
-4. When 利用者が移し替え後の各連携先にログインする, the 各連携先 shall 移し替え前と同じ利用者を同じ利用者として扱う(Nextcloud の uid、ArgoCD の利用者等)
-5. The 統合アカウント基盤 shall 統合アカウントを持つ利用者に、すべての連携先へのアクセスを許可し、グループによる連携先ごとの認可を持たない
-6. The Keycloak shall 現在の Kanidm(ドメイン既定 `credential_type_minimum = mfa`)と同じく、すべての連携先へのログインでパスワード単体での認証を受け付けない
-7. When 利用者が Proxmox VE(n100・hp-z440)の Web UI にログインする, the Proxmox VE shall Keycloak の OIDC realm で認証する
-8. The 統合アカウント基盤 shall Proxmox VE の `root@pam`(PVE の仕組み上削除できない)を日常の人間のログインに使わない
+1. When 利用者が統合アカウントのアカウント名とログインパスワードで NAS(TrueNAS)の SMB 共有に接続する, the NAS SMB サービス shall NT ハッシュまたは Kerberos による認証で接続を許可する
+2. If 利用者が誤ったパスワードで接続する, then the NAS SMB サービス shall 接続を拒否する
+3. The NAS SMB サービス shall NAS 上に利用者ごとの SMB 用資格情報を別に登録・同期することなく、Samba AD のアカウントで認証する
+
+### Requirement 3: POSIX ログイン
+**Objective:** As a 利用者, I want NAS への SSH ログインを統合アカウントで行えること, so that Kanidm の撤去後もホストへのログイン経路が保たれる
+
+#### Acceptance Criteria
+1. When 利用者が統合アカウントで NAS(TrueNAS)に SSH ログインする, the NAS shall Samba AD のアカウントでユーザー・グループを解決し、ログインを許可する
+2. The NAS shall Kanidm(`kanidm_unixd`)に依存せずにユーザー・グループを解決する
+
+### Requirement 4: TrueNAS の導入と AD 参加
+**Objective:** As a 管理者, I want Gen10 に TrueNAS を導入して Samba AD に参加させること, so that NAS と DC を TrueNAS でまとめて管理できる
+
+#### Acceptance Criteria
+1. The Gen10 shall TrueNAS Community Edition 25.10.8 "Goldeye" で稼働する
+2. The TrueNAS shall 余っている HDD を起動用ディスクに使う
+3. The TrueNAS shall Samba AD のドメインに参加する
 
 ### Requirement 5: メールの認証
 **Objective:** As a 利用者, I want メールクライアントを統合アカウントのログインパスワードで使えること, so that アプリケーションパスワードを別に発行せずに済む
@@ -79,35 +76,48 @@ Kanidm を Samba AD DC + Keycloak に置き換え、全サービスのアカウ�
 4. The メール基盤 shall Kanidm のアプリケーションパスワード(`spn=%{user},app=mail` による bind)と、それを成立させるための docker-mailserver 既定設定の打ち消しに依存しない
 5. The メール基盤 shall `noreply`(VPS の docker-mailserver の通知送信用)と master user `mailmaster`(k3s の `mailbox` と VPS の両方)を、Samba AD のサービスアカウントとして Samba AD で認証する
 
-### Requirement 6: パスワードの一元的な変更
-**Objective:** As a 利用者, I want ログインパスワードを 1 か所で変更すればすべての連携先に反映されること, so that 連携先ごとにパスワードを変更せずに済む
+### Requirement 6: Samba AD DC の置き場
+**Objective:** As a 管理者, I want Samba AD DC を Gen10 の TrueNAS 上で動かすこと, so that Proxmox クラスタに新しい VM を置かずに統合アカウントの源を持てる
 
 #### Acceptance Criteria
-1. When 利用者がログインパスワードを変更する, the 統合アカウント基盤 shall 変更後のパスワードを LDAP・Kerberos・OIDC・メールのすべての認証に反映する
-2. When 利用者がログインパスワードを変更する, the 統合アカウント基盤 shall 変更前のパスワードでの認証をすべての連携先で拒否する
+1. The Samba AD DC shall Gen10 の TrueNAS 上の VM で稼働する
+2. The Samba AD DC の VM shall ブリッジ接続で LAN につながる
 
-### Requirement 7: Kanidm の撤去
-**Objective:** As a 管理者, I want 移し替えの完了後に Kanidm とその連携のための構成が残らないこと, so that 認証基盤が 1 系統に定まる
+### Requirement 7: NAS のデータ移行と旧 NAS の撤去
+**Objective:** As a 管理者, I want 現 NAS のデータを TrueNAS へ移して旧 NAS を撤去すること, so that NAS が TrueNAS の 1 台に定まる
 
 #### Acceptance Criteria
-1. When すべての連携先の移し替えと、NAS の Gen10(TrueNAS)への移行(別 spec)が完了する, the 構成 shall Kanidm(k3s 上の `kanidm`)とその公開経路・名前解決(`kanidm.fickledev.com`、`ldaps.kanidm.fickledev.com`)を撤去する
-2. When すべての連携先の移し替えと、NAS の Gen10(TrueNAS)への移行(別 spec)が完了する, the 構成 shall `terraform-kanidm/`(HCP Terraform ワークスペース `kanidm-identity` を含む)と `ansible/roles/kanidm_unixd` を撤去する
-3. When Kanidm を撤去する, the 構成 shall Kanidm にだけ使っていたシークレット(OIDC クライアント秘密・API トークン等)を Infisical から削除する
-4. The 構成 shall 撤去後に、リポジトリと稼働中の構成に Kanidm への参照を残さない。ただし Out of scope に挙げた構成(Guacamole・dev-platform 系等)と、過去の spec 文書に残る参照は除く
+1. The 移行作業 shall 現 NAS(Proxmox VM 201)の共有のデータを TrueNAS へ移す
+2. The 移行作業 shall 移行の前後で、共有のファイルの件数と合計サイズを突き合わせ、結果を記録する
+3. If 突き合わせで差異が見つかる, then the 移行作業 shall Nextcloud の参照先の切り替えと VM 201 の撤去を行わない
+4. When データの移行が完了する, the Nextcloud shall NAS の共有の参照先を TrueNAS に切り替える
+5. When Nextcloud の参照先の切り替えが完了する, the 構成 shall VM 201 を Proxmox と宣言の両方から撤去する
 
 ### Requirement 8: 宣言的な管理
 **Objective:** As a 管理者, I want 統合アカウント基盤の構成を IaC で再現できること, so that 作り直しても同じ状態に戻せる
 
 #### Acceptance Criteria
-1. The 構成 shall Samba AD DC と Keycloak の構成(LDAP federation・OIDC クライアント)を、本リポジトリまたは `gitops-apps` のコードで宣言する
+1. The 構成 shall Samba AD DC と TrueNAS の構成(DC の VM、AD 参加、共有)を、本リポジトリまたは `gitops-apps` のコードで宣言する
 2. The 構成 shall 人間の利用者を公開リポジトリで宣言しない
 3. The 構成 shall シークレットを Infisical から供給し、リポジトリに平文で置かない
 4. When 構成の適用を繰り返す, the 構成 shall 2 回目以降に変更を生じさせない
 
-### Requirement 9: Proxmox VE のシステム用アカウント
-**Objective:** As a 管理者, I want Proxmox VE に接続するシステムが API トークンで接続すること, so that パスワードで Proxmox VE に入るシステム用アカウントが残らない
+### Requirement 9: HDD の移設と各役割の維持
+**Objective:** As a 管理者, I want hp-z440 の HDD 2 台を Gen10 へ移しても各 HDD の役割が保たれること, so that データ用ディスクを TrueNAS にまとめても既存のサービスが機能を失わない
 
 #### Acceptance Criteria
-1. The Home Assistant の `proxmoxve` 連携 shall `root@pam` のパスワードではなく API トークンで Proxmox VE(hp-z440)に接続する
-2. The Proxmox VE shall `terraform@pve` のパスワードを持たず、API トークンだけで認証させる
-3. The Proxmox VE shall `ansible@pve` を持たない
+1. The 移設作業 shall hp-z440 の `sdc`(4TB、`zfs-pool`)と `sdb`(1.8T)を Gen10 へ移設する
+2. When `sdc` の移設が完了する, the 構成 shall Nextcloud の本番データ(`vm-152-disk-1`)・Garage の実体(`object_storage`)・PBS のデータストア(`subvol-202-disk-0`)のそれぞれの機能を保つ
+3. The 移設作業 shall `sdc` 上の各役割のデータを失わずに移設する
+4. The 移設作業 shall `sdb` を、spec `nextcloud-k3s-migration` による VM 105 の撤去の後に移設する
+5. When `sdb` の移設が完了する, the 構成 shall 移設の時点で `sdb` が担っていた役割の機能を保ち、そのデータを失わない
+
+### Requirement 10: Nextcloud の宅内の退避先
+**Objective:** As a ホームラボ運用者, I want `sdb` の移設の時点で Nextcloud の宅内の退避先が未用意なら TrueNAS 上に用意すること, so that spec `nextcloud-k3s-migration` が定める退避の全段が動く
+
+#### Acceptance Criteria
+1. If `sdb` の移設の時点で spec `nextcloud-k3s-migration` のタスク 11 が完了していない, then the 構成 shall Nextcloud の宅内の退避先を TrueNAS 上に用意する
+2. The 宅内の退避先 shall Nextcloud の本番データと物理的に異なるディスクに置く
+3. The 宅内の退避先 shall spec `nextcloud-k3s-migration` の要件 8 が宅内の退避先に求める条件を満たす
+4. When 宅内の退避先を用意する, the 構成 shall Nextcloud の退避の全段(宅内への取得と、宅内から宅外への複製)を有効にする
+5. When 宅内の退避先の使用率が定めた閾値を超える, the 監視 shall 既存の通知経路へ通知する
