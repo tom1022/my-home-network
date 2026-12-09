@@ -101,7 +101,7 @@ beszel_systems:
     host: 192.168.1.2
     description: "Proxmox ホスト。zfs-pool の単一 vdev と SMART の実体を持つ"
   - name: n100
-    host: 192.168.1.10
+    host: 192.168.1.3
     description: "Proxmox ホスト。SATA SSD 1 本。ZFS プールを持たない"
   - name: console-pi
     host: 127.0.0.1

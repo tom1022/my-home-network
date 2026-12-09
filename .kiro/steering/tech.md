@@ -180,7 +180,7 @@ pass in quick on tailscale0 inet from 100.64.0.0/10 to 192.168.1.0/24 flags S/SA
 
 | ホスト | IP | 接続ユーザー | 到達性 |
 |---|---|---|---|
-| n100 / hp-z440（Proxmox ノード） | 192.168.1.10 / 192.168.1.2 | `root` | 可 |
+| n100 / hp-z440（Proxmox ノード） | 192.168.1.3 / 192.168.1.2 | `root` | 可 |
 | nas / k3s-server / k3s-agent-minipc / k3s-agent-z440 | 192.168.1.201 / .150 / .151 / .152 | `tochi` | 可 |
 | vps | 100.109.6.7（tailnet） | `trvlr` | 可 |
 | gitea（LXC 200）/ pbs（LXC 202） | 192.168.1.200 / .202 | `root` | 可 |
@@ -291,6 +291,10 @@ kubectl get applications -n argocd
 上で kubeconfig と端末クライアントを使って操作すること自体は、この規約の対象外であり禁止しない。
 両者を区別しないまま読むと、ブラウザのみで統合開発環境と端末を提供する構成が規約違反として
 誤読されうる。
+
+Proxmox クラスタ `cluster0`（n100・hp-z440 の 2 ノード、corosync `two_node`）の corosync は 2 リンク構成。
+link0 は 192.168.1.0/24（`knet_link_priority` 10）、link1 は 172.16.0.0/16（同 20、優先）。
+ノードの 172.16 側アドレスは hp-z440 が 172.16.0.2、n100 が 172.16.0.3（vmbr1、MTU 9000）。
 
 ## Key Technical Decisions
 

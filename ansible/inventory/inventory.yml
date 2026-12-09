@@ -9,7 +9,7 @@ target_hosts:
     # ansible/roles/ssh_authorized_keys.
   hosts:
     n100:
-      ansible_host: 192.168.1.10
+      ansible_host: 192.168.1.3
       ansible_user: root
     hp-z440:
       ansible_host: 192.168.1.2
