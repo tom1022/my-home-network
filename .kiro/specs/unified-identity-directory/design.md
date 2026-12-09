@@ -125,7 +125,7 @@ terraform-truenas/                       # terraform-kanidm/ と同じ形の独�
 ├── versions.tf                          # Terraform >= 1.11、truenas/truenas 1.9.3 を完全一致で固定
 ├── providers.tf                         # API キー(TF_VAR_truenas_api_key)
 ├── variables.tf                         # アドレス、AD の管理者パスワード
-├── network.tf                           # br0(物理 NIC を収める。IP 192.168.1.10/24)、既定経路、DNS
+├── network.tf                           # br0(`enp2s0f0` を収める。IP 192.168.1.10/24)、既定経路、DNS、`enp2s0f1`(172.16.0.10/24、MTU 9000、既定経路なし)
 ├── storage.tf                           # zfs-pool・zfs-backup の import、dataset、zvol、scrub
 ├── shares.tf                            # NFS(nextcloud の smb、gitea、移行の間だけの一時の共有)、SMB、NFS 用のローカルのユーザー・グループ
 ├── iscsi.tf                             # portal、initiator の許可、target と extent
@@ -157,7 +157,7 @@ ansible/inventory/host_vars/samba-ad/main.yml
 - `ansible/inventory/host_vars/pbs/main.yml` — `k3s-agent-z440` の `backup_excluded_disks` から `scsi2` を外す(ディスクごと VM から外れる)。`nas` を撤去の段階で消す。コメントの `zfs-pool` を直す
 - `ansible/roles/pbs/`(または `host_vars/pbs`) — DC 用の API トークンと datastore の権限、`host/samba-ad` の世代整理の prune job(`keep-last` は `pbs_backup_keep_last`)
 - `ansible/roles/storage_disk/tasks/provision.yml` — 新しく作る iSCSI のディスクを、SCSI アドレスでなく `by_path` の glob で特定できるようにする(`agent_data_disks` の項目に `by_path` を任意で足す)
-- `ansible/roles/nfs_client/defaults/main.yml` — gitea の NFS の参照先を TrueNAS(`192.168.1.10:/mnt/zfs-pool/nas/gitea`)に変える
+- `ansible/roles/nfs_client/defaults/main.yml` — gitea の NFS の参照先を TrueNAS(`172.16.0.10:/mnt/zfs-pool/nas/gitea`)に変える
 - `ansible/roles/mailserver/{defaults/main.yml,tasks/main.yml,templates/compose.yaml.j2,templates/dovecot.cf.j2,templates/ldap.conf.j2,templates/fail2ban-jail.cf.j2}`、`ansible/inventory/host_vars/vps/main.yml` — 接続先とフィルタを Samba AD に変える。`noreply` と `mailmaster` を AD の passdb にする。`templates/user-patches.sh.j2` とその配置、`noreply.passwd` の配置、`MASTER_PASSWORD` を削る
 - `ansible/roles/vps_proxy/defaults/main.yml` — `vps_proxy_static_dns_overrides` に `dc1.ad.fickledev.com` → `192.168.1.20` を足す(`ldaps.kanidm` の固定は spec `keycloak-oidc` が消す)
 - `ansible/inventory/group_vars/console/main.yml` — Beszel の `beszel_systems` に `samba-ad` を足し、`nas` を消し、hp-z440 の説明を直す。Gatus に `samba-ad-dns` を足す
@@ -311,7 +311,7 @@ graph TD
 **Responsibilities & Constraints**
 - 導入(手作業): TrueNAS CE 25.10.8 を、余っている HDD(8,000,000,000 バイト以上)に入れる。HDD の起動は公式に非推奨だが許される。管理 UI はローカルの `truenas_admin`(公開鍵とパスワード)で使う。
 - アドレス(決定 D-5): TrueNAS は `192.168.1.10/24`、ゲートウェイと DNS は `192.168.1.1`。ユーザーの決定で、発言は「proxmoxノードではないので10か20など別の場所にして」。Proxmox ノードの連番(hp-z440 `.2`、n100 `.3`、akishima `.4`)とは別の範囲に置き、空いている `.10` を使う。DC の VM は `192.168.1.20`(決定 D-5。ユーザーの発言は「20の方がnasの物理ホストときれいに分かれていると思うのですが」。TrueNAS の VM は Proxmox のゲストでも LXC でもないので、Proxmox のゲスト用の 200 番台に入れず、TrueNAS 本体の `.10` と分ける)。`192.168.1.0/24` に DHCP の範囲と静的割り当ては無い。
-- `172.16.0.0/16` のアドレスは持たない。このセグメントは PVE ノードの別の物理 NIC(`vmbr1`)にあり、LAN ポートが 1 本の Gen10 は物理的につながらない。TrueNAS の消費者(k3s-agent-z440 の `192.168.1.152`、hp-z440 の `192.168.1.2`、n100 の `192.168.1.3`、移行中の nas の `192.168.1.201`)はすべて `192.168.1.0/24` から接続するので、iSCSI と NFS の許可も `192.168.1.0/24` のアドレスで書く。
+- 172.16 側(決定 Q-17): Gen10 の物理 NIC は 2 つある(2026-12-10 に TrueNAS の API で実測)。`enp2s0f0` は `192.168.1.10/24`(MTU 既定、リンク up)で `br0` に収める。`enp2s0f1` は `172.16.0.10/24`(MTU 9000、既定経路なし。リンクは down で、ユーザーが後で結線する)で、ブリッジは作らない。PVE ノードの `vmbr1` は `172.16.0.0/16`(MTU 9000)でマスクは食い違うが、利用者はすべて `172.16.0.x` にあり支障は無い。iSCSI(portal の listen も含む)と NFS は `172.16.0.10` で出し、利用者(k3s-agent-z440 の `172.16.0.152`、hp-z440 の `172.16.0.2`、n100 の `172.16.0.3`、移行中の nas の `172.16.0.201`)の 172.16 側のアドレスで許可する。DC の VM と AD・SMB・SSH・管理 UI は `192.168.1.0/24`(`br0`)に置く。
 - ネットワーク: 物理 NIC を収めるブリッジ `br0` に IP を置き、DC の VM の NIC を `br0` に付ける(macvlan ではホストから VM に届かない)。`truenas_network_interface` はロールバック付きで commit する。
 - プール: `zfs-pool` は UI で import し(手作業)、`truenas_pool` に `terraform import` する。dataset・zvol の `force_destroy` は false のまま。月次の scrub(`truenas_scrub_task`)。
 - DC の VM: 2 vCPU、メモリ 1536 MiB(決定 D-4)、ディスクは zvol `zfs-pool/vm/samba-ad`(32G、VirtIO)、NIC は `br0`(VirtIO)、`autostart = true`。OS(Debian 13)は netinst の ISO からの手作業の導入で、以降は Ansible が構成する。
@@ -408,7 +408,7 @@ graph TD
 | `zfs-pool/vm-201-disk-0` | `nas-data` | nas(移行の間だけ) | `/srv/nas-data` | 移行の後に消す |
 | `zfs-pool/pbs-datastore`(新設、600G) | `pbs-datastore` | hp-z440 | `/mnt/pbs-datastore`(ラベル `pbs-store`) | PbsDatastore |
 
-- iSCSI: portal は `192.168.1.10:3260`。target ごとに許可する initiator(IQN)と接続元(`192.168.1.152/32` 等)を絞る。CHAP は使わない(同じ LAN の中で、接続元と IQN で絞る)。
+- iSCSI: portal は `172.16.0.10:3260` で、listen も `172.16.0.10` に限る。target ごとに許可する initiator(IQN)と接続元(`172.16.0.152/32` 等)を絞る。CHAP は使わない(同じセグメントの中で、接続元と IQN で絞る)。
 - `iscsi_initiator` role: open-iscsi を入れ、`/etc/iscsi/initiatorname.iscsi` をホストごとの固定の IQN にし、host_vars の target に discovery と login をして `node.startup = automatic` にする。login を再試行する oneshot の service(成功の後に `iscsi_initiator_recover_units` を起動する)と、マウントを前提にする systemd の drop-in(System Flows の「起動の順序」)を置く。
 - 既存のディスクは FS のラベルで見つかる(`storage_disk` role は先にラベルで探す)。iSCSI で出すディスクの `agent_data_disks` の各エントリ(k3s-agent-z440 の `nextcloud`・`garage-data`・場合 B の `nextcloud-backup`、移行中の nas の `nas-data`、hp-z440 の `/mnt/pbs-datastore`)に `mount_opts: "_netdev,nofail"` を足す。`provision.yml` は fstab の opts を `disk_item.mount_opts | default('defaults')` で書くので、指定が無いと `defaults` になる。根拠: `_netdev` の無い iSCSI 上の xfs は、ローカルの FS として `local-fs.target` に入る([systemd.mount](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html))。
 - Terraform(`terraform/`): VM 152 の `zfs_pools` を空にする。PVE の `zfs-pool` のストレージは、export の前に `pvesm set zfs-pool --disable 1` で無効化する(System Flows の「`sdc` の移設」)。登録の削除は移設の後に手作業で行う(`terraform/` が管理していない)。
@@ -488,13 +488,13 @@ graph TD
 - dataset: `zfs-pool/nas/smb`(ACL は NFSv4)と `zfs-pool/nas/gitea`。
 - `smb` の共有:
   - SMB 共有 `smb`(AD の利用者が使う)。ACL は `FICKLEDEV\domain users` に modify、NFS の写像先のローカルのユーザー `nextcloud-nfs` に modify、いずれも継承。今の `force user` の代わりに ACL で、SMB の利用者と Nextcloud の両方が読み書きできるようにする
-  - NFS の共有(`192.168.1.152` だけ、Mapall `nextcloud-nfs`。今の `all_squash` と `anonuid=994`・`anongid=992` に揃える)
+  - NFS の共有(`172.16.0.152` だけ、Mapall `nextcloud-nfs`。今の `all_squash` と `anonuid=994`・`anongid=992` に揃える)
   - 同じ dataset を SMB と NFS で出すときの SMB の共有の purpose の扱いは未確認。実装の最初に確かめる
-- `gitea` の共有: NFS(n100 の `192.168.1.3` と hp-z440 の `192.168.1.2`、Mapall `gitea-nfs`。uid `100999`、gid `101000`)。
+- `gitea` の共有: NFS(n100 の `172.16.0.3` と hp-z440 の `172.16.0.2`、Mapall `gitea-nfs`。uid `100999`、gid `101000`)。
 - NFS の写像先のローカルのユーザー・グループ(`nextcloud-nfs` 994/992、`gitea-nfs` 100999/101000)は、ファイルの所有者の番号を合わせるためだけにあり、ログインも SMB の認証もしない(1.3)。
-- 移行用の一時の NFS の共有: 本来の共有は `192.168.1.201` を許可していない(`smb` は `192.168.1.152` だけ、`gitea` は `192.168.1.3` と `192.168.1.2` だけ)ので、移行の間だけ `zfs-pool/nas/smb` と `zfs-pool/nas/gitea` の path それぞれに、`192.168.1.201` だけを許可する共有(Maproot `root`)を `shares.tf` に宣言する。rsync は `--numeric-ids` で所有者の番号を保つ。移行の突き合わせが一致した後、VM 201 の撤去の前に、この共有を宣言から外して適用する。同じ path に 2 つ目の NFS の共有を作れるかは未確認。作れない場合の形は実装の最初に確かめて、設計に反映する(未決)
+- 移行用の一時の NFS の共有: 本来の共有は `172.16.0.201` を許可していない(`smb` は `172.16.0.152` だけ、`gitea` は `172.16.0.3` と `172.16.0.2` だけ)ので、移行の間だけ `zfs-pool/nas/smb` と `zfs-pool/nas/gitea` の path それぞれに、`172.16.0.201` だけを許可する共有(Maproot `root`)を `shares.tf` に宣言する。rsync は `--numeric-ids` で所有者の番号を保つ。移行の突き合わせが一致した後、VM 201 の撤去の前に、この共有を宣言から外して適用する。同じ path に 2 つ目の NFS の共有を作れるかは未確認。作れない場合の形は実装の最初に確かめて、設計に反映する(未決)
 - 移行(7.1〜7.3): VM 201 が iSCSI で `/srv/nas-data` を持った状態で、rsync で TrueNAS の dataset へ写す(VM 201 から TrueNAS の一時の NFS の共有へ。最終の差分は Nextcloud を保守モードにし、gitea を止めて写す)。移行の前後で、各共有のファイルの件数(`find -type f | wc -l`)と合計サイズ(`du -sb`)を突き合わせ、spec の記録に残す。差異があれば切り替えと撤去をしない。
-- 切り替え(7.4): gitops-apps の `apps/nextcloud/deployment.yaml` の NFS を `server: 192.168.1.10`、`path: /mnt/zfs-pool/nas/smb` に変える。gitea は `nfs_client` role の参照先を変え、LXC 200 を再起動する。
+- 切り替え(7.4): gitops-apps の `apps/nextcloud/deployment.yaml` の NFS を `server: 172.16.0.10`、`path: /mnt/zfs-pool/nas/smb` に変える。gitea は `nfs_client` role の参照先を変え、LXC 200 を再起動する。
 
 **Contracts**: Batch [x]
 
@@ -616,7 +616,7 @@ graph TD
 
 ## Security Considerations
 - TrueNAS の API キーは全権を持つ。Infisical と HCP の実行環境だけに置く。
-- iSCSI は CHAP を使わず、target ごとに initiator の IQN と接続元のアドレスで絞る。iSCSI と NFS は `192.168.1.0/24` の中だけで使う。
+- iSCSI は CHAP を使わず、target ごとに initiator の IQN と接続元のアドレスで絞る。iSCSI と NFS は `172.16.0.0/16` の中だけで使う。
 - DC の LDAP は simple bind に TLS を要求する(Samba の既定)。メールのクライアントは `ldaps://` と証明書の検証を使う。
 - 利用者の印が属性 1 つなので、`uidNumber` を付けるのは利用者だけにする。
 - `Administrator` のパスワードは TrueNAS の AD 参加にも使う。TrueNAS は write-only の属性として受け、state に残さない。
@@ -648,7 +648,7 @@ graph TD
 ## 手作業(Git 外の操作)
 1. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.20` へ転送する Query Forwarding(type forward)を足す。
 2. Infisical の `prod` に、Data Contracts の新しいキーを登録する(`TF_VAR_truenas_api_key` は 3 の後)。
-3. Gen10 に TrueNAS CE 25.10.8 を入れ(`192.168.1.10`)、初期のネットワークとローカルの `truenas_admin` を設定し、API キーを発行する。HCP Terraform に `truenas` ワークスペースを作る。作業機の `known_hosts` に n100 の旧ホスト鍵が `192.168.1.10` で残っていると、TrueNAS への初回の SSH でホスト鍵の不一致になる。TrueNAS は Ansible の対象ではないので `refresh_known_hosts.yml` は効かない。運用者がその 1 行を消してから接続する。
+3. Gen10 に TrueNAS CE 25.10.8 を入れ(`192.168.1.10`)、初期のネットワークとローカルの `truenas_admin` を設定し、API キーを発行する。`enp2s0f1` を結線して、iSCSI と NFS の最初の利用の前に、リンクが up であることと、各利用者から MTU 9000 で通ること(`ping -M do -s 8972 172.16.0.10`)を確かめる。HCP Terraform に `truenas` ワークスペースを作る。作業機の `known_hosts` に n100 の旧ホスト鍵が `192.168.1.10` で残っていると、TrueNAS への初回の SSH でホスト鍵の不一致になる。TrueNAS は Ansible の対象ではないので `refresh_known_hosts.yml` は効かない。運用者がその 1 行を消してから接続する。
 4. `sdc` の移設: hp-z440 の feature の確認、ゲストの停止、各マウント先の件数とサイズの記録、代わりの無いデータ 3 つの `local-lvm` の一時 LV への複製と一致の確認(Nextcloud 以外。TrueNAS の import の後、突き合わせが一致してから一時 LV とスナップショットを消す)、PVE のストレージ `zfs-pool` の無効化(`pvesm set zfs-pool --disable 1`)、VM 152 と VM 201 のディスクの取り外し(適用の前に `terraform plan` で replace が出ないことを確かめ、適用の後に `unusedN` とボリュームの残りを確かめる)、LXC 202 の停止(`mp0` と `zfs_pools` は 4b まで変えない)、`zpool export`、一定時間(pvestatd の周期より長く)おいてから `zpool list` に `zfs-pool` が出ないことの確認、hp-z440 の停止と HDD の移設、TrueNAS の UI での import、`terraform import`、PVE のストレージ `zfs-pool` の登録の削除。
 4b. PBS のデータストアの移行の `mp0` の切り替え(LXC 202 は 4 から停止したまま): 先に実機を `pct set 202 -mp0` で変え、Terraform の宣言を合わせ、適用の前に `terraform plan` で LXC 202 に replace が出ないことを確かめる(出たら適用せず止める。未検証)。戻すときは `pct set 202 -mp0` で元の設定に戻す。
 5. DC の VM に Debian 13 を netinst の ISO から入れる(TrueNAS の VM の表示から)。
@@ -670,6 +670,7 @@ graph TD
 - Q-12: `sdc` の移設で hp-z440 と一緒に VM 105 が止まることを、関門 A2 の外の停止として許す。発言は「廃止予定なのにそんなモノ配慮する必要ある？」、続けて案(VM 105 の前提を置かず、`onboot: 0` で停止したまま残す)に「その案で」
 - Q-13: `sdc` の移設の前提に、spec `nextcloud-k3s-migration` のタスク 10.1 の完了を足す。発言は「逆に何で足してないんですか？」
 - Q-14: `sdc` の移設の前に、PBS のデータストアは複製しない。失うのは退避の過去の世代だけで、取り直しが効く。発言は「a」(推奨の A を選択)
+- Q-17: iSCSI と NFS の通信は TrueNAS の 172.16 側(`172.16.0.10`)に通す。DC の VM と AD・SMB・SSH は 192.168.1.0/24 のまま。発言は「a」
 
 設計レビューの指摘を受けて直したもの(ユーザーの発言ではない):
 - R3-1: 3 回目の設計レビューの指摘を受け、`sdc` の移設の前に代わりの無いデータを `local-lvm` へ一時的に複製すること、場合 A を `sdc` と同じ手順にすること、P6 の前提に P3 と DC の退避の復元の確認を足すことを決めた
