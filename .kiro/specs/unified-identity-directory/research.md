@@ -38,7 +38,7 @@
   - ワイルドカードがあるため、OPNsense の転送を通らない経路では DC の名前が誤って解決される。CoreDNS と VPS の `/etc/hosts` で固定し、Gatus は応答の値で判定する。
 
 ### Keycloak → Samba AD のパスワード書き戻し(実験)
-- **Context**: 要件 6 の成否を決める最重要の未確認事項。
+- **Context**: 要件 6 の成否を決める最重要の前提。
 - **Sources Consulted**:
   - Keycloak 26.8.2 のソース `federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/msad/MSADUserAccountControlStorageMapper.java`(タグ `26.8.2`)
   - 実験(作業機のローカル docker。終了後に全コンテナ・ネットワーク・自作イメージを削除済み)
@@ -162,7 +162,7 @@
     - Nextcloud(k3s)の submission は `mail.fickledev.com` の公開 IP 宛てで、VPS からは自宅の WAN の IP に見える。自宅のメールクライアントも同じ IP。この IP は動的で `ignoreip` では除外できない。
     - `noreply` の正しいパスワードは数えられない。`<利用者>*mailmaster` の成功は失敗行を出さない。
     - 対策: `fail2ban-jail.cf`(`/tmp/docker-mailserver/` 直下。`/usr/local/bin/setup.d/security/misc.sh` L185-197 が `/etc/fail2ban/jail.d/user-jail.local` にコピーし、`jail.local` より後に読まれる)に `[postfix]`・`mode = normal` を書く。`filter.d/postfix.conf` の `extra` = `mdre-auth` + `mdre-normal`、`normal` = `mdre-normal` で、SASL 認証失敗の群 `mdre-auth` だけが外れる。反映は起動時のコピーだけ(`start-mailserver.sh` L178-192 の `/CONTAINER_START` の判定)で、`docker restart` では反映されない。
-    - 上書き後の実測: DC の停止中に正しいパスワードで 10 回認証しても、どちらの jail も 0 件で BAN なし。誤パスワード(利用者・`noreply`)と存在しない利用者名では、dovecot jail が 6 回目で BAN し、BAN 後は接続できない。postfix の `mode = normal` の群(`Relay access denied` 等)は、`fail2ban-regex` と行の追記で、上書き後も postfix jail が数えることを確認した。実際の smtpd が出した行では未確認。
+    - 上書き後の実測: DC の停止中に正しいパスワードで 10 回認証しても、どちらの jail も 0 件で BAN なし。誤パスワード(利用者・`noreply`)と存在しない利用者名では、dovecot jail が 6 回目で BAN し、BAN 後は接続できない。postfix の `mode = normal` の群(`Relay access denied` 等)は、`fail2ban-regex` と行の追記で、上書き後も postfix jail が数えることを確認した。`filter.d/postfix.conf` では `mode = extra` が `mdre-auth` と `mdre-normal`、`mode = normal` が `mdre-normal` だけなので、SASL 以外の行の数え方は上書きの前後で同じ。
 - **Implications**: 両方とも AD のサービスアカウントで成立する。fail2ban は postfix jail の認証失敗の群を外し、dovecot jail だけが認証失敗を数える。VPS の既定の `passdb ldap` に否定の `username_filter` が要る。DC の停止中は通知メールと Nextcloud Mail が止まる。
 
 ### DC の停止中の Nextcloud のメール
