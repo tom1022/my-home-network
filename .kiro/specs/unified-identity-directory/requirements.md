@@ -1,34 +1,30 @@
 # Requirements Document
 
 ## Project Description (Input)
-Samba AD DC を全サービスのアカウントの源とし、HPE MicroServer Gen10 に導入する TrueNAS Community Edition 上の VM で動かす。TrueNAS を Samba AD に参加させ、NAS の SMB 認証と POSIX ログイン、メール基盤(VPS の docker-mailserver と k3s の Dovecot)の認証を Samba AD に移す。hp-z440 の HDD 2 台(`sdc`、`sdb`)を Gen10 へ移設し、移設後も各 HDD の役割を保つ。現 NAS(Proxmox VM 201)のデータを TrueNAS へ移し、Nextcloud の NAS 共有の参照先を切り替えたうえで VM 201 を撤去する。`sdb` の移設の時点で Nextcloud の宅内の退避先が未用意なら、TrueNAS 上に用意する。Keycloak による OIDC と Passkey、Kanidm の撤去は spec `keycloak-oidc` が扱う。
+Samba AD DC を全サービスのアカウントの源とし、HPE MicroServer Gen10 の TrueNAS Community Edition 上の VM で動かす。TrueNAS を Samba AD に参加させ、NAS の SMB 認証と POSIX ログイン、メール基盤(VPS の docker-mailserver と k3s の Dovecot)の認証を Samba AD に移す。現 NAS(Proxmox VM 201)のデータを TrueNAS へ移し、Nextcloud の NAS 共有の参照先を切り替えたうえで VM 201 を撤去する。TrueNAS 本体の導入と宣言、hp-z440 の HDD 2 台(`sdc`、`sdb`)の Gen10 への移設、PBS のデータストアの移行、Nextcloud の宅内の退避先は spec `truenas-storage-consolidation` が扱う。Keycloak による OIDC と Passkey、Kanidm の撤去は spec `keycloak-oidc` が扱う。
 
 ## Introduction
 ホームラボのすべてのサービス・アプリケーションのアカウントを、1 つの統合アカウントに揃える。サービスごとの独自アカウントは認めない。
 
 現在の IdP である Kanidm は Kerberos・NT ハッシュ・LDAP 書き込みを持たず、LDAP は bind と search だけを提供する。そのため SMB はログインパスワードで認証できず、メールは Kanidm のアプリケーションパスワードで LDAP bind する経路になっている。これらはログインパスワードとは別の資格情報であり、統一の要件を満たさない。
 
-本 spec は統合アカウントの源を Samba AD DC とし、SMB・LDAP・Kerberos を Samba AD が担う。Proxmox クラスタには新しい VM を置く余裕が無いため、DC は HPE MicroServer Gen10 に導入する TrueNAS 上の VM に置き、NAS と DC を TrueNAS でまとめて管理する。Gen10 はメモリ 8GB、NIC 2 つ(LAN 側とストレージ側)である。NAS は TrueNAS に移り、Samba AD のアカウントで SMB と SSH を受ける。メール基盤は Samba AD に LDAPS で直接つなぐ。OIDC と Passkey(Keycloak)は spec `keycloak-oidc` が扱い、それまでは Kanidm が OIDC を担う。
+本 spec は統合アカウントの源を Samba AD DC とし、SMB・LDAP・Kerberos を Samba AD が担う。Proxmox クラスタには新しい VM を置く余裕が無いため、DC は HPE MicroServer Gen10 の TrueNAS 上の VM に置き、NAS と DC を TrueNAS でまとめて管理する。Gen10 はメモリ 8GB、NIC 2 つ(LAN 側とストレージ側)である。NAS は TrueNAS に移り、Samba AD のアカウントで SMB と SSH を受ける。メール基盤は Samba AD に LDAPS で直接つなぐ。OIDC と Passkey(Keycloak)は spec `keycloak-oidc` が扱い、それまでは Kanidm が OIDC を担う。
 
 ## Boundary Context
 - **In scope**:
-  - Gen10 への TrueNAS Community Edition 25.10.8 "Goldeye" の導入。起動用ディスクは余っている HDD を使う
   - Samba AD DC の構築(TrueNAS 上の VM、ブリッジ接続)と、統合アカウントの源を Samba AD にすること
   - TrueNAS の AD 参加と、NAS の SMB の認証・POSIX ログイン(SSH)
-  - hp-z440 の HDD 2 台の Gen10 への移設と、移設後の各役割の維持
-    - `sdc`(4TB、ST4000VN006、`zfs-pool`): Nextcloud の本番データ(`vm-152-disk-1`)、Garage の実体(`object_storage`)、PBS のデータストア(`subvol-202-disk-0`)
-    - `sdb`(1.8T): 現在は VM 105 の領域
   - 現 NAS(Proxmox VM 201)から TrueNAS へのデータ移行、Nextcloud の NAS 共有の参照先の切り替え、VM 201 の撤去
-  - `sdb` の移設の時点で spec `nextcloud-k3s-migration` のタスク 11(`/dev/sdb` の転用と退避の全段の有効化)が完了していない場合の、Nextcloud の宅内の退避先の用意と退避の全段の有効化
   - メール基盤の認証の Samba AD への切り替え: VPS の docker-mailserver の Postfix / Dovecot と k3s の `mailbox` の Dovecot が Samba AD に LDAPS で直接つなぐ。Kanidm の検索用サービスアカウント `mail-ldap-search` の置き換えを含む
   - メール基盤のシステム用アカウントの、Samba AD のサービスアカウントへの置き換え: VPS の docker-mailserver の `noreply`(通知送信専用)と、Dovecot の master user `mailmaster`(Nextcloud Mail の代理接続用。k3s の `mailbox` と VPS の両方)
 - **Out of scope**:
+  - spec `truenas-storage-consolidation` が扱うもの: Gen10 の TrueNAS 本体の導入と、その構成(ネットワーク、プール、NFS、iSCSI、scrub、SSH のサービス)の宣言、hp-z440 の HDD 2 台(`sdc`、`sdb`)の Gen10 への移設と移設後の各役割の消費者への出し直し、PBS のデータストアの移行、Nextcloud の宅内の退避先
   - spec `keycloak-oidc` が扱うもの: Keycloak(k3s)の構築と Samba AD への LDAP federation、OIDC と Passkey、Web の連携先の移し替え、Home Assistant の OIDC 化、Proxmox VE の OIDC realm とシステム用アカウント、ArgoCD のローカル `admin` の無効化、ArgoCD と Cloudflare Access のグループによる認可の撤去、Kanidm とその連携のための構成の撤去、全経路でのパスワードの一元性の確認
   - TrueNAS の管理 UI へのログイン。ローカル admin を使う(AD 利用者の Web UI ログインが Enterprise 限定のため。steering `product.md` の例外)
   - ホストの OS ログイン(k3s・VPS・console-pi・PVE ノード)
 - **Adjacent expectations**:
   - spec `keycloak-oidc` は、本 spec の Samba AD を LDAP federation で参照する。Kanidm の撤去は、本 spec の NAS の移行とメール認証の切り替えの完了後に `keycloak-oidc` が行う。本 spec の期間中、Web サービスの OIDC は Kanidm のまま
-  - Nextcloud の宅内の退避先を spec `nextcloud-k3s-migration` と本 spec のどちらが用意するかは実装順で決まる。同 spec のタスク 11 が `sdb` の移設より前に完了していれば、本 spec は `sdb` 上の退避先を移設後も保つ(要件 9)。完了していなければ本 spec が用意する(要件 10)。宅内の退避先が満たすべき条件は同 spec の要件 8 が定める
+  - 本 spec は spec `truenas-storage-consolidation` に依存する。DC の VM の zvol を `zfs-pool` に置くため、DC の構築は同 spec による `sdc` の移設の後に行う。依存は一方向で、同 spec は本 spec に依存しない
   - spec `nas-smb-kanidm-auth`(RADIUS 秘密を Samba tdbsam へ同期する計画)は、本 spec の採用により不要になる。本 spec はその spec を変更しない
   - 人間の利用者を公開リポジトリで宣言しない現行の境界(`terraform-kanidm/identities.tf` 冒頭)は、移行先でも保つ
 
@@ -58,13 +54,11 @@ Samba AD DC を全サービスのアカウントの源とし、HPE MicroServer G
 1. When 利用者が統合アカウントで NAS(TrueNAS)に SSH ログインする, the NAS shall Samba AD のアカウントでユーザー・グループを解決し、ログインを許可する
 2. The NAS shall Kanidm(`kanidm_unixd`)に依存せずにユーザー・グループを解決する
 
-### Requirement 4: TrueNAS の導入と AD 参加
-**Objective:** As a 管理者, I want Gen10 に TrueNAS を導入して Samba AD に参加させること, so that NAS と DC を TrueNAS でまとめて管理できる
+### Requirement 4: TrueNAS の AD 参加
+**Objective:** As a 管理者, I want TrueNAS を Samba AD に参加させること, so that NAS と DC を TrueNAS でまとめて管理できる
 
 #### Acceptance Criteria
-1. The Gen10 shall TrueNAS Community Edition 25.10.8 "Goldeye" で稼働する
-2. The TrueNAS shall 余っている HDD を起動用ディスクに使う
-3. The TrueNAS shall Samba AD のドメインに参加する
+1. The TrueNAS shall Samba AD のドメインに参加する
 
 ### Requirement 5: メールの認証
 **Objective:** As a 利用者, I want メールクライアントを統合アカウントのログインパスワードで使えること, so that アプリケーションパスワードを別に発行せずに済む
@@ -97,27 +91,7 @@ Samba AD DC を全サービスのアカウントの源とし、HPE MicroServer G
 **Objective:** As a 管理者, I want 統合アカウント基盤の構成を IaC で再現できること, so that 作り直しても同じ状態に戻せる
 
 #### Acceptance Criteria
-1. The 構成 shall Samba AD DC と TrueNAS の構成(DC の VM、AD 参加、共有)を、本リポジトリまたは `gitops-apps` のコードで宣言する
+1. The 構成 shall Samba AD DC と、TrueNAS のうち本 spec が扱う構成(DC の VM、AD 参加、共有)を、本リポジトリまたは `gitops-apps` のコードで宣言する
 2. The 構成 shall 人間の利用者を公開リポジトリで宣言しない
 3. The 構成 shall シークレットを Infisical から供給し、リポジトリに平文で置かない
 4. When 構成の適用を繰り返す, the 構成 shall 2 回目以降に変更を生じさせない
-
-### Requirement 9: HDD の移設と各役割の維持
-**Objective:** As a 管理者, I want hp-z440 の HDD 2 台を Gen10 へ移しても各 HDD の役割が保たれること, so that データ用ディスクを TrueNAS にまとめても既存のサービスが機能を失わない
-
-#### Acceptance Criteria
-1. The 移設作業 shall hp-z440 の `sdc`(4TB、`zfs-pool`)と `sdb`(1.8T)を Gen10 へ移設する
-2. When `sdc` の移設が完了する, the 構成 shall Nextcloud の本番データ(`vm-152-disk-1`)・Garage の実体(`object_storage`)・PBS のデータストア(`subvol-202-disk-0`)のそれぞれの機能を保つ
-3. The 移設作業 shall `sdc` 上の各役割のデータを失わずに移設する
-4. The 移設作業 shall `sdb` を、spec `nextcloud-k3s-migration` による VM 105 の撤去の後に移設する
-5. When `sdb` の移設が完了する, the 構成 shall 移設の時点で `sdb` が担っていた役割の機能を保ち、そのデータを失わない
-
-### Requirement 10: Nextcloud の宅内の退避先
-**Objective:** As a ホームラボ運用者, I want `sdb` の移設の時点で Nextcloud の宅内の退避先が未用意なら TrueNAS 上に用意すること, so that spec `nextcloud-k3s-migration` が定める退避の全段が動く
-
-#### Acceptance Criteria
-1. If `sdb` の移設の時点で spec `nextcloud-k3s-migration` のタスク 11 が完了していない, then the 構成 shall Nextcloud の宅内の退避先を TrueNAS 上に用意する
-2. The 宅内の退避先 shall Nextcloud の本番データと物理的に異なるディスクに置く
-3. The 宅内の退避先 shall spec `nextcloud-k3s-migration` の要件 8 が宅内の退避先に求める条件を満たす
-4. When 宅内の退避先を用意する, the 構成 shall Nextcloud の退避の全段(宅内への取得と、宅内から宅外への複製)を有効にする
-5. When 宅内の退避先の使用率が定めた閾値を超える, the 監視 shall 既存の通知経路へ通知する
