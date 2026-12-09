@@ -597,8 +597,8 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 ### Integration Tests(実機、適用後)
 利用者の資格情報が要る項目は、実装者が検証用の利用者 `idtest` で実行する。
 
-- 検証用の利用者: 実装者が `idtest` を Samba AD に一時的に作る(`uidNumber` あり、`givenName`・`sn`、`mail` は `idtest@fickledev.com`、パスワードは乱数で Infisical の `IDTEST_PASSWORD`)。Keycloak の MFA は、`idtest` に OTP を登録して(Playwright 等で TOTP を計算)通す。Passkey は Chromium の仮想認証器(CDP の WebAuthn)で登録とログインを試す。
-- 後片付け: 検証が終わったら、`idtest` を AD から消し、`IDTEST_PASSWORD` を Infisical から消し、各連携先に作られた `idtest` の利用者(Nextcloud・Home Assistant・ArgoCD 等の自動作成分、メールボックス)も消す。
+- 検証用の利用者: 実装者が `idtest` を Samba AD に一時的に作る(`uidNumber` あり、`givenName`・`sn`、`mail` は `idtest@fickledev.com`、パスワードは乱数で Infisical の `IDTEST_PASSWORD`)。`idtest` の作成はタスク 2.7 で行い、統合テストのタスク 9.1 の前に済ませる。Keycloak の MFA は、`idtest` に OTP を登録して(Playwright 等で TOTP を計算)通す。Passkey は Chromium の仮想認証器(CDP の WebAuthn)で登録とログインを試す。
+- 後片付け: 検証が終わったら、`idtest` を AD から消し、`IDTEST_PASSWORD` を Infisical から消し、各連携先に作られた `idtest` の利用者(Nextcloud・ArgoCD 等の自動作成分、HA に作られた `idtest` のユーザー、メールボックス)も消す。
 - `idtest` の作成と削除は本番の変更なので、実施の前に承認を取る。
 - 運用者本人のアカウント(Nextcloud の `tochi`、HA の owner。4.4)の確認は、運用者がふだんどおりログインすることに任せ、実装者は Keycloak のイベント等のログで成功を確かめる。
 
@@ -611,6 +611,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 - Web ログインで、パスワードの後に第 2 要素が求められること。Passkey だけでログインできること(4.3、4.6)
 - Nextcloud・Home Assistant の既存の利用者が、切り替え後のログインで同じ利用者になること(Nextcloud は `tochi`、HA は owner。4.4)
 - HA のローカルのパスワードでのログインが成立しないこと(1.3)
+- HA に `idtest` でログインでき、`idtest` のユーザーが作られること(`require_existing_user` が既定の false のため。1.3、4.4)
 - ArgoCD に、グループを持たない利用者が admin として入れること。console の管理画面に Cloudflare Access 経由で入れ、Beszel が照合できること(4.5)
 - `noreply@fickledev.com` が AD のパスワードで submission に認証して送信でき、誤パスワードが拒否されること。`<利用者>*mailmaster` で IMAP と submission に入れ、存在しない利用者・誤パスワードが拒否され、`mailmaster`・`noreply` 単独では IMAP に入れないこと。`noreply` の成功した送信で fail2ban の失敗行が出ないこと(5.5)
 - PVE の Web UI に realm `fickledev` で入れ、Keycloak の第 2 要素が求められ、`admins-fickledev` の権限を持つこと(4.7)。`ansible@pve` が無く、`terraform@pve` にパスワードが無く、Terraform の plan がトークンで通ること(9.2、9.3)

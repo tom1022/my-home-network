@@ -94,6 +94,13 @@
   - _Requirements: 8.1_
   - _Depends: 1.5_
 
+- [ ] 2.7 検証用の利用者 `idtest` を作る
+  - 実施の前にユーザーの承認を取る (AD と Infisical の本番の変更を含む)
+  - 実装者が DC 上で `idtest` を作る (`uidNumber` 10001 以降の未使用の値、`givenName`・`sn`、`mail` は `idtest@fickledev.com`、パスワードは乱数)。パスワードは表示せずに Infisical の `IDTEST_PASSWORD` に登録する
+  - 完了時、`idtest` が `uidNumber`・`givenName`・`sn`・`mail` を持ち、`IDTEST_PASSWORD` がキー名の照会で確かめられる
+  - _Requirements: 1.1, 8.2_
+  - _Depends: 2.2_
+
 ## Phase 2: Keycloak
 
 - [ ] 3. Keycloak の稼働
@@ -317,40 +324,33 @@
 
 - [ ] 8.5 DC の停止中の fail2ban の挙動を確かめる
   - 実施の前にユーザーの承認を取る (DC の停止の間、全経路の認証が止まる)
-  - `idtest` (9.1) の資格情報を使う
+  - `idtest` (2.7) の資格情報を使う
   - DC を止めた状態で、正しいパスワードで submission に繰り返し認証し、dovecot jail・postfix jail のどちらも数えず送信元が BAN されないことを確かめてから、DC を起動する
   - DC の稼働中に、誤パスワードを繰り返して dovecot jail が 6 回目で BAN し、BAN 後に接続できないことを確かめ、試験の送信元の BAN を解く
   - 完了時、上の 2 つの挙動が確かめられ、DC が稼働に戻り、試験による BAN が残っていない
   - _Requirements: 5.2_
-  - _Depends: 9.1_
+  - _Depends: 2.7_
 
 ## Phase 4: 検証と撤去
 
 - [ ] 9. 全経路のパスワードの一元性を確かめる
-- [ ] 9.1 検証用の利用者 `idtest` を作る
-  - 実施の前にユーザーの承認を取る (AD と Infisical の本番の変更を含む)
-  - 実装者が DC 上で `idtest` を作る (`uidNumber` 10001 以降の未使用の値、`givenName`・`sn`、`mail` は `idtest@fickledev.com`、パスワードは乱数)。パスワードは表示せずに Infisical の `IDTEST_PASSWORD` に登録する
-  - Keycloak の MFA 用に、`idtest` に OTP を登録する (Playwright 等で TOTP を計算する)
-  - 完了時、`idtest` が `uidNumber`・`givenName`・`sn`・`mail` を持ち、OTP が登録されている
-  - _Requirements: 1.1, 8.2_
-  - _Depends: 4.4, 5.6, 5.7, 7.3, 8.3, 8.4_
-
-- [ ] 9.2 統合テストを実行する
+- [ ] 9.1 統合テストを実行する
   - 実施の前にユーザーの承認を取る (`idtest` のパスワードの変更を伴う)
-  - 設計の Integration Tests のうち、利用者の資格情報が要る項目を `idtest` で行う。同じアカウント名とパスワードで、IMAP (993)・submission (465)・各 Web 連携先 (forward-auth の後ろのサービス、ArgoCD、Nextcloud、hermes ダッシュボード、Cloudflare Access の console、PVE の Web UI) に入れる。誤ったパスワードと `mail-ldap-search` のパスワードが IMAP・SMTP・Keycloak のすべてで拒否される。パスワードの後に第 2 要素が求められる。Passkey は Chromium の仮想認証器 (CDP の WebAuthn) で、同じブラウザのセッション内で登録し、Passkey だけでログインできる。ArgoCD にグループを持たない利用者が admin として入れる。PVE に realm `fickledev` で入れ、`admins-fickledev` の権限を持つ
+  - Keycloak の MFA 用に、`idtest` に OTP を登録する (Playwright 等で TOTP を計算する)
+  - 設計の Integration Tests のうち、利用者の資格情報が要る項目を `idtest` で行う。同じアカウント名とパスワードで、IMAP (993)・submission (465)・各 Web 連携先 (forward-auth の後ろのサービス、ArgoCD、Nextcloud、hermes ダッシュボード、Cloudflare Access の console、PVE の Web UI) に入れる。Home Assistant にも `idtest` で入れ、`idtest` の利用者が HA に作られる (`require_existing_user` が既定の false のため)。誤ったパスワードと `mail-ldap-search` のパスワードが IMAP・SMTP・Keycloak のすべてで拒否される。パスワードの後に第 2 要素が求められる。Passkey は Chromium の仮想認証器 (CDP の WebAuthn) で、同じブラウザのセッション内で登録し、Passkey だけでログインできる。ArgoCD にグループを持たない利用者が admin として入れる。PVE に realm `fickledev` で入れ、`admins-fickledev` の権限を持つ
   - `<idtest>*mailmaster` で IMAP と submission に入れ、存在しない利用者と誤パスワードが拒否される。`<アカウント名>@fickledev.com` 宛てのメールが、IMAP で同じ利用者のメールボックスに見える
   - Keycloak のアカウントコンソールで `idtest` のパスワードを変えた直後に、新しいパスワードが IMAP・submission・Keycloak (各 Web 連携先と PVE の Web UI) のすべてで通り、旧パスワードがすべてで拒否される
   - 運用者本人のアカウントは、運用者がふだんどおりログインし、実装者が Keycloak のイベント等のログで成功を確かめる
   - 完了時、パスワードの変更が全経路に同時に効き、旧パスワードが全経路で拒否されたことが記録されている
   - _Requirements: 1.2, 1.3, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 5.1, 5.2, 5.3, 5.5, 6.1, 6.2_
-  - _Depends: 9.1_
+  - _Depends: 2.7, 4.4, 5.6, 5.7, 6.2, 7.3, 8.3, 8.4_
 
-- [ ] 9.3 `idtest` を後片付けする
+- [ ] 9.2 `idtest` を後片付けする
   - 実施の前にユーザーの承認を取る (元に戻せない)
-  - `idtest` を AD から消し、Infisical の `IDTEST_PASSWORD` を消し、各連携先に作られた `idtest` の利用者 (Nextcloud・Home Assistant・ArgoCD・PVE 等の自動作成分、メールボックス) も消す
+  - `idtest` を AD から消し、Infisical の `IDTEST_PASSWORD` を消し、各連携先に作られた `idtest` の利用者 (Nextcloud・Home Assistant・ArgoCD・PVE 等の自動作成分、メールボックス。HA は作られた `idtest` のユーザーを削除する) も消す
   - 完了時、AD・Infisical (キー名だけの照会)・各連携先に `idtest` が無い
   - _Requirements: 8.2_
-  - _Depends: 9.2_
+  - _Depends: 9.1_
 
 - [ ] 10. Kanidm の撤去
 - [ ] 10.1 Kanidm のための構成を本リポジトリから削除する
