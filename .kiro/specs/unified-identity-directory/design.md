@@ -149,7 +149,7 @@ ansible/playbooks/samba_ad_dc.yml
 ansible/inventory/host_vars/samba-ad/main.yml
 ansible/roles/proxmox_access/
 ├── defaults/main.yml                    # realm 名、issuer、client_id、管理者グループ名
-└── tasks/main.yml                       # OIDC realm、グループと ACL、ansible@pve の削除、terraform@pve のパスワードが無いことの確かめ
+└── tasks/main.yml                       # OIDC realm、グループと ACL、ansible@pve の削除、terraform@pve のパスワードが無いことの確かめ、HA 用のトークン `root@pam!homeassistant` と ACL
 ansible/playbooks/proxmox_access.yml
 gitops-apps/apps/keycloak/
 ├── namespace.yaml
@@ -171,7 +171,7 @@ gitops-apps/apps/postgres/keycloak-database.yaml   # CNPG Database keycloak
 - `ansible/inventory/host_vars/pbs/main.yml` — `pbs_backup_targets` に `samba-ad` を追加する
 - `ansible/playbooks/site.yml` — `samba_ad_dc.yml` と `proxmox_access.yml` を import する
 - NAS(`ansible/playbooks/nas.yml`、`ansible/inventory/host_vars/nas/main.yml`、`ansible/roles/nas/{tasks/main.yml,defaults/main.yml,handlers/main.yml}`)— 撤去の段階で、`kanidm_unixd` の適用、`smb_kanidm_sync.yml` の import、`kanidm_unixd_*`・`nas_smb_sync_*` の変数、同期ジョブだけが使う handler を外す(NAS が Gen10 へ移行済みであることが前提。KanidmRemoval)
-- `ansible/roles/mailserver/{defaults/main.yml,tasks/main.yml,templates/compose.yaml.j2,templates/dovecot.cf.j2,templates/ldap.conf.j2}`、`ansible/inventory/host_vars/vps/main.yml` — 接続先とフィルタを Samba AD に変える。`noreply` と `mailmaster` を AD の passdb にする。`templates/user-patches.sh.j2` とその配置タスク、`noreply.passwd` の配置、`MASTER_PASSWORD` を削る
+- `ansible/roles/mailserver/{defaults/main.yml,tasks/main.yml,templates/compose.yaml.j2,templates/dovecot.cf.j2,templates/ldap.conf.j2,templates/fail2ban-jail.cf.j2}`、`ansible/inventory/host_vars/vps/main.yml` — 接続先とフィルタを Samba AD に変える。`noreply` と `mailmaster` を AD の passdb にする。`templates/user-patches.sh.j2` とその配置タスク、`noreply.passwd` の配置、`MASTER_PASSWORD` を削る
 - `ansible/roles/vps_proxy/defaults/main.yml` — `vps_proxy_static_dns_overrides` を `dc1.ad.fickledev.com` → `192.168.1.203` に置き換える
 - `ansible/roles/argocd/{defaults/main.yml,templates/argocd-helmchart.yaml.j2}` — issuer、groups の要求と RBAC
 - `ansible/inventory/group_vars/console/main.yml` — `beszel_hub_trusted_user_email`、Gatus の DNS 監視
@@ -257,7 +257,7 @@ sequenceDiagram
 | 8.2 | 人間の利用者を宣言しない | 全体 | 利用者の作成は手作業 | — |
 | 8.3 | シークレットは Infisical | 全体 | Infisical のキー一覧 | — |
 | 8.4 | 冪等 | SambaAdDc, KeycloakRealm, PveAccess | 状態を確かめてから変える | — |
-| 9.1 | HA の `proxmoxve` を API トークンに | PveAccess | HA 2026.12.1 の reconfigure でトークンへ切り替える。ロール: 未決(Q-17) | — |
+| 9.1 | HA の `proxmoxve` を API トークンに | PveAccess | `root@pam!homeassistant`(権限分離、PVEAuditor を `/` に propagate)を role が作り、HA 2026.12.1 の reconfigure でトークンへ切り替える | — |
 | 9.2 | `terraform@pve` はトークンだけ | PveAccess | ユーザーの作り直し(手作業 9) | — |
 | 9.3 | `ansible@pve` を持たない | PveAccess | `pveum user delete` | — |
 
@@ -448,7 +448,9 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 - `root@pam`(4.8): PVE の仕組み上削除できないので残す。人間の日常のログインは realm `fickledev` で行う。`root@pam` のトークン(`ansible`、`terraform`)と、ノードへの root の SSH(Ansible の接続ユーザー)は変えない。
 - `ansible@pve`(9.3): `pveum user delete ansible@pve` で消す(ユーザーとともにトークン `ansible` と `/` の `Administrator` の ACL も消える)。存在するときだけ実行する。2026-12-02〜12-09 の `pveproxy` のアクセスログに `ansible@pve` の記録は無い。
 - `terraform@pve`(9.2): PVE には、ユーザーを残したままパスワードだけを消す API・CLI が無い(`change_password` は 8 文字以上の値を必須とし、`update_user` に password は無い。shadow のエントリを消すのはユーザーの削除だけ)。そのため手作業 9 でユーザーを作り直す。role は `/etc/pve/priv/shadow.cfg` に `terraform:` の行が無いことを、値を出さずに数えて確かめ(`grep -c`)、あれば失敗させる。
-- Home Assistant の `proxmoxve`(9.1): 現在は UI の config entry(`host = 192.168.1.2`、`username = root`、`realm = pam`、password)で、hp-z440 の `root@pam` の API アクセスは全件が k3s-agent-z440(`192.168.1.152`。HA の Pod のノード)から来ている(2026-12-02〜12-09 のアクセスログ)。HA 2026.12.1 の reconfigure で、同じ config entry のまま API トークンに切り替えられる。unique_id の形式は 2026.3.2 と同じで entity_id は保たれる(config entry の VERSION は 2026.4 で 2 から 3 に自動で移行する)。2026.12.1 は `access/permissions` で権限を確かめてからエンティティを作る(`button.py` L243-275、`coordinator.py` L285)。判定は対象のパスか直上の親だけなので、ロールは `/` に propagate 付きで付ける。監視(sensor・binary_sensor)は PVEAuditor で足りる。実機の PVE 9.3.1 の PVEAuditor は Datastore.Audit、Mapping.Audit、Pool.Audit、SDN.Audit、Sys.Audit、VM.Audit、VM.GuestAgent.Audit(`pveum role list`)で、ボタンは VM.PowerMgmt・Sys.PowerMgmt・VM.Snapshot が無いと作られない。トークンに付けるロール: 未決(Q-17)。
+- Home Assistant の `proxmoxve`(9.1): 現在は UI の config entry(`host = 192.168.1.2`、`username = root`、`realm = pam`、password)で、hp-z440 の `root@pam` の API アクセスは全件が k3s-agent-z440(`192.168.1.152`。HA の Pod のノード)から来ている(2026-12-02〜12-09 のアクセスログ)。HA 2026.12.1 の reconfigure で、同じ config entry のまま API トークンに切り替えられる。unique_id の形式は 2026.3.2 と同じで entity_id は保たれる(config entry の VERSION は 2026.4 で 2 から 3 に自動で移行する)。2026.12.1 は `access/permissions` で権限を確かめてからエンティティを作る(`button.py` L243-275、`coordinator.py` L285)。判定は対象のパスか直上の親だけなので、ロールは `/` に propagate 付きで付ける。監視(sensor・binary_sensor)は PVEAuditor で足りる。実機の PVE 9.3.1 の PVEAuditor は Datastore.Audit、Mapping.Audit、Pool.Audit、SDN.Audit、Sys.Audit、VM.Audit、VM.GuestAgent.Audit(`pveum role list`)で、ボタンは VM.PowerMgmt・Sys.PowerMgmt・VM.Snapshot が無いと作られない。トークンは `root@pam!homeassistant`(権限分離 `privsep = 1`)で、PVE に新しいユーザーは作らない(既存の `root@pam!ansible` と同じ作り方)。ロールは PVEAuditor を `/` に propagate 付きでトークンに付ける(`pveum acl modify / --tokens 'root@pam!homeassistant' --roles PVEAuditor --propagate 1`)。PVEAuditor には VM.PowerMgmt・Sys.PowerMgmt・VM.Snapshot が無いので、2026.12.1 は電源・スナップショットのボタンを作らない。現在のボタンのエンティティは提供されなくなり、押された記録・オートメーション・スクリプト・ダッシュボードからの参照は無い(確認済み)。
+  - role `proxmox_access` は、トークン `root@pam!homeassistant` が無いときだけ `pveum user token add root@pam homeassistant --privsep 1` で作り(既にあれば作り直さない)、作成時に出力された値を Infisical の `PROXMOX_HOMEASSISTANT_API_TOKEN_SECRET` に登録する(`no_log: true`)。ACL は `pveum acl list` を見て無いときだけ足す。
+  - HA の移行手順(実装者が行う。利用者に割り当てない): (1) role でトークンと ACL を作る。(2) HA の `proxmoxve` の config entry を reconfigure し、同じ config entry のまま認証をトークン(`root@pam!homeassistant` と Infisical の値)に切り替える。(3) 提供されなくなったボタンのエンティティを、エンティティ登録から削除する。(4) `root@pam` のパスワードの記載が config entry に残らないことと、監視のエンティティ(sensor・binary_sensor)が更新されることを確かめる。
 
 **Contracts**: State [x]
 
@@ -475,6 +477,10 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
   - 既定の `passdb ldap` の `username_filter = !...` は必須。`user-patches.sh` を撤去すると既定の `passdb ldap` が `local.conf` の passdb より先に並び、`noreply` のログインのたびに `ldap: unknown user` の行が出る。fail2ban の dovecot フィルタはこれを失敗に数え(実験で、成功 1 回で 1 件、誤パスワード 1 回で 2 件)、`maxretry = 6`・`findtime = 1w` のもとで通知の送信元が BAN される。否定の filter で、誤パスワード 1 回につき 1 件、成功は 0 件になる
   - master user `mailmaster`(5.5): `passdb master-static` と `import_environment` を、k3s と同じ `passdb master-ldap`(下)に置き換える。compose の `MASTER_PASSWORD` を削る
   - 撤去: `user-patches.sh` とその配置、`noreply.passwd` の配置タスクと bind mount、`mailserver_noreply_salt`(`NEXTCLOUD_MAIL_SMTP_SALT`)、`mailserver_dovecot_gid`、`mailserver_master_password`、`--force-recreate` の条件の `mailserver_noreply_passwd_file`。`dovecot.cf` の変更はコンテナの再作成で反映される(`docker restart` では `local.conf` を作り直さない。既存の `--force-recreate` の分岐で満たす)
+  - fail2ban: docker-mailserver v16.0.0 同梱の `jail.local`(maxretry = 6、findtime = 1w、bantime = 1w、banaction = nftables-allports、`ignoreip = 127.0.0.1/8`)は、dovecot・postfix(`mode = extra`)・custom の jail を持つ。既定では、誤パスワードは dovecot jail と postfix jail の両方が 1 件ずつ数える。DC の停止中の 535 は postfix jail だけが数えるので、postfix jail を `mode = normal` にして `mdre-auth` を外す(`extra` = `mdre-auth` + `mdre-normal`、`normal` = `mdre-normal`)。認証失敗は dovecot jail だけが数える。
+    - 上書きファイル `fail2ban-jail.cf`(`mailserver_dms_config_dir` 直下。コンテナ内 `/tmp/docker-mailserver/fail2ban-jail.cf`)の内容は `[postfix]` と `mode = normal` の 2 行。起動スクリプト `/usr/local/bin/setup.d/security/misc.sh` L185-197 が `/etc/fail2ban/jail.d/user-jail.local` にコピーし、`jail.local` より後に読まれる。
+    - 配布: 既存の `dovecot.cf`・`postfix-main.cf` と同じく、`tasks/main.yml` の「Deploy mailserver configuration files」の loop に `fail2ban-jail.cf.j2`(mode `0640`)を足す。内容が変わった回は既存の `--force-recreate` の分岐でコンテナを作り直す。反映は起動時のコピーだけで(`start-mailserver.sh` L178-192 の `/CONTAINER_START` の判定)、`docker restart` では反映されない。
+    - 戻し方: 上書きファイルを消してコンテナを作り直す。
   - 送信者の照合: `SPOOF_PROTECTION` は未設定(既定 0)で、送信者とログイン名の照合は無い(v16.0.0 の `spoofing.sh`)。`noreply` は From `noreply@fickledev.com` で送れる(実験で確認)
   - `ldap.conf`(システムの CA バンドル、`TLS_REQCERT demand`)は中身を変えない(コメントだけ)
   - 名前解決: ホストは `/etc/hosts` の `dc1.ad.fickledev.com 192.168.1.203`(`vps_proxy_static_dns_overrides`)。コンテナは `100.100.100.100` → OPNsense の `ad.fickledev.com` の Query Forwarding で解決する(「名前解決」節)
@@ -563,6 +569,7 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 | `TF_VAR_oidc_nextcloud_client_secret` | `terraform-keycloak`、`apps/nextcloud` | — |
 | `TF_VAR_oidc_cloudflare_access_client_secret` | `terraform-keycloak`、`terraform/` | — |
 | `TF_VAR_oidc_proxmox_client_secret` | `terraform-keycloak`、`proxmox_access` | PVE の realm の `client-key` |
+| `PROXMOX_HOMEASSISTANT_API_TOKEN_SECRET` | `proxmox_access`(作成時に登録)、HA の `proxmoxve`(reconfigure で入力) | `root@pam!homeassistant` の API トークンの値。Ansible の `PROXMOX_API_TOKEN_SECRET`(`root@pam!ansible`)と `PROXMOX_PBS_*` の `PROXMOX_` 接頭辞に揃え、Terraform は使わないので `TF_VAR_` は付けない |
 
 - 表のキーのうち `MAIL_LDAP_SEARCH_PASSWORD` と `CLOUDFLARE_DNS01_API_TOKEN` は Infisical の `prod` に実在する(2026-12-09 にキー名で確認)。`NEXTCLOUD_MAIL_SMTP_PASSWORD` と `MAIL_MASTER_PASSWORD` も実在する既存のキーで、値を AD のサービスアカウントのパスワードとして使う。他は新設(2026-12-09 時点で未登録)。
 - Terraform と他の消費者が同じ値を使うときは、`TF_VAR_` 付きのキーを 1 つだけ持ち、Ansible と k8s もそのキー名を読む(同じ値のキーを 2 つ持たない)。
@@ -571,11 +578,11 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 
 ### Error Strategy
 - 構成の適用は、状態を確かめてから変える。確かめられないとき(DC に到達できない等)は適用を失敗させ、推測で変更しない。
-- 認証の失敗は、各製品の既定の振る舞い(拒否)に任せる。fail2ban(VPS)の Dovecot フィルタが数える失敗行は、1 回の誤パスワードで 1 行のまま(`noreply` の passdb の `result_failure = return-fail` は変えない)。
+- 認証の失敗は、各製品の既定の振る舞い(拒否)に任せる。fail2ban(VPS)は、SASL 認証の失敗を dovecot jail だけが数える(1 回の誤パスワードで 1 行。`noreply` の passdb の `result_failure = return-fail` は変えない)。postfix jail は `mode = normal` にして SASL 認証失敗の群(`filter.d/postfix.conf` の `mdre-auth`)を外す(MailAuth)。
 
 ### Error Categories and Responses
 - **パスワードの書き戻しの失敗**(AD の複雑性の方針に合わない等): Keycloak がアカウントコンソールでエラーを表示し、AD は変わらない。
-- **DC に到達できない**: Keycloak とメールの認証が失敗する。既存のセッション(Keycloak の SSO)は残る。`noreply` と `mailmaster` も AD で認証するので、DC が止まっている間は Nextcloud の通知メールが送れず、Nextcloud Mail の IMAP と送信も失敗する(現在の passwd-file と static の master は DC に依らない)。実験では、DC が接続を拒否すると k3s の Dovecot は `NO [UNAVAILABLE] Temporary authentication failure`、docker-mailserver の submission は毎回 `535 5.7.8` を返し、DC が応答しないと submission は 10 秒後に `454 4.7.0 Connection lost to authentication server`、IMAP は約 180 秒で切断された。DC が戻ると自動で再接続した。fail2ban はどの場合も数えなかった。Dovecot は `code=temp_fail` を返すが、Postfix 3.10.13 の `xsasl_dovecot_server.c` L607-612 が code を読まずに 535 にするので、Dovecot の設定では 454 にできない(`result_internalfail = return-ok` は照合せずに通すので使わない)。稼働版は Nextcloud 35.0.2、activity 8.0.0、notifications 8.0.1、mail 5.13.1、docker-mailserver v16.0.0(Dovecot 2.4.1、Postfix 3.10.13)。Nextcloud 本体の通知とアクティビティのメールは、送れなかった分が再送されずに失われる(`lib/private/Mail/Mailer.php` L174-237 は例外を投げず、activity の `MailQueueHandler::deleteSentItems` L415 が行を消す。ローカルの nextcloud:35.0.2 で 535 と 454 のどちらも再送 0 回を実測した)。Mail アプリ 5.13.1 の送信は Outbox に「Mail server error」(status 13)で残り、利用者が開いて送り直すまで送られない(Horde_Smtp は 535・454 のどちらも例外 101 で、`MailTransmission.php` L57-61 の `RETRIABLE_CODES` の外)。送信済みフォルダへの保存だけが失敗した場合(status 11)は `OutboxWorkerJob` が 5 分ごとに再試行し、二重送信にはならない。1 回の送信の失敗で、submission の認証の失敗は 6 回に見える。
+- **DC に到達できない**: Keycloak とメールの認証が失敗する。既存のセッション(Keycloak の SSO)は残る。`noreply` と `mailmaster` も AD で認証するので、DC が止まっている間は Nextcloud の通知メールが送れず、Nextcloud Mail の IMAP と送信も失敗する(現在の passwd-file と static の master は DC に依らない)。実験では、DC が接続を拒否すると k3s の Dovecot は `NO [UNAVAILABLE] Temporary authentication failure`、docker-mailserver の submission は毎回 `535 5.7.8` を返し、DC が応答しないと submission は 10 秒後に `454 4.7.0 Connection lost to authentication server`、IMAP は約 180 秒で切断された。DC が戻ると自動で再接続した。DC が接続を拒否している間の 535(`SASL PLAIN authentication failed: (reason unavailable)`)は、既定の設定では postfix jail が数え(dovecot jail は失敗行を出さないので数えない)、正しいパスワードでも 6 件で送信元が全ポート BAN される。Nextcloud(k3s)の submission と自宅のメールクライアントは、VPS からは同じ自宅の WAN の IP に見え、この IP は動的なので `ignoreip` では除外できない。そのため postfix jail の認証失敗の群を外す(MailAuth)。Dovecot は `code=temp_fail` を返すが、Postfix 3.10.13 の `xsasl_dovecot_server.c` L607-612 が code を読まずに 535 にするので、Dovecot の設定では 454 にできない(`result_internalfail = return-ok` は照合せずに通すので使わない)。稼働版は Nextcloud 35.0.2、activity 8.0.0、notifications 8.0.1、mail 5.13.1、docker-mailserver v16.0.0(Dovecot 2.4.1、Postfix 3.10.13)。Nextcloud 本体の通知とアクティビティのメールは、送れなかった分が再送されずに失われる(`lib/private/Mail/Mailer.php` L174-237 は例外を投げず、activity の `MailQueueHandler::deleteSentItems` L415 が行を消す。ローカルの nextcloud:35.0.2 で 535 と 454 のどちらも再送 0 回を実測した)。Mail アプリ 5.13.1 の送信は Outbox に「Mail server error」(status 13)で残り、利用者が開いて送り直すまで送られない(Horde_Smtp は 535・454 のどちらも例外 101 で、`MailTransmission.php` L57-61 の `RETRIABLE_CODES` の外)。送信済みフォルダへの保存だけが失敗した場合(status 11)は `OutboxWorkerJob` が 5 分ごとに再試行し、二重送信にはならない。1 回の送信の失敗で、submission の認証の失敗は 6 回に見える。
 - **属性の欠け**: `uidNumber` が無い → どこにも入れない。`givenName` / `sn` が無い → Keycloak で止まる。`mail` が無い → メールの宛先にならず、Cloudflare Access で照合できない。
 
 ### Monitoring
@@ -597,6 +604,8 @@ ID トークンの主な claim: `sub`(Keycloak の利用者 ID)、`preferred_use
 - `noreply@fickledev.com` が AD のパスワードで submission に認証して送信でき、誤パスワードが拒否されること。`<利用者>*mailmaster` で IMAP と submission に入れ、存在しない利用者・誤パスワードが拒否され、`mailmaster`・`noreply` 単独では IMAP に入れないこと。`noreply` の成功した送信で fail2ban の失敗行が出ないこと(5.5)
 - PVE の Web UI に realm `fickledev` で入れ、Keycloak の第 2 要素が求められ、`admins-fickledev` の権限を持つこと(4.7)。`ansible@pve` が無く、`terraform@pve` にパスワードが無く、Terraform の plan がトークンで通ること(9.2、9.3)
 - ArgoCD の `admin` でのログインが拒否されること(1.6)
+- DC の停止中に、正しいパスワードで submission に繰り返し認証しても、dovecot jail・postfix jail のどちらも数えず、送信元が BAN されないこと(5.2)。誤パスワードを繰り返すと dovecot jail が 6 回目で BAN し、BAN 後は接続できないこと(5.2)
+- `root@pam!homeassistant` で、HA の `proxmoxve` の監視のエンティティが更新され、`pveum acl list` の PVEAuditor が `/` の propagate で付いていること(9.1)
 - Home Assistant の更新後、Traefik 経由の実アクセスで `X-Forwarded-For` が受理されること(`trusted_proxies`)と、`http` の Repair が出ないこと
 - Home Assistant で `auth_providers: []` を適用した後、`homeassistant` 由来のリフレッシュトークンを削除したブラウザが「Unable to connect to Home Assistant. Retrying…」で停止しないこと
 - メールの宛先(`<アカウント名>@fickledev.com`)に届いたメールが、IMAP で同じ利用者のメールボックスに見えること(5.3)

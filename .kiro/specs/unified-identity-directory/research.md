@@ -154,9 +154,16 @@
   - docker-mailserver で passwd-file の `passdb noreply` を `passdb noreply-ldap`(`passdb_ldap_bind = yes`、`passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user | username}))`、`username_filter = noreply@fickledev.com`、`result_failure = return-fail`)にすると、465 と 587 で `noreply@fickledev.com` の AUTH から送信(`250 2.0.0 queued`)まで通った。`alice*mailmaster` と `alice` の AUTH も通り、誤パスワードは `535 5.7.8`。
   - `user-patches.sh` を撤去した構成では、既定の `passdb ldap` が先に並ぶ。否定の `username_filter = !noreply@fickledev.com` を付けないと、`noreply` の成功で 1 件、誤パスワードで 2 件が `fail2ban-regex` の失敗に一致した。付けると成功で 0 件、誤パスワードで 1 件。
   - `SPOOF_PROTECTION` は未設定(既定 0)で、`spoofing.sh` が送信者とログイン名の照合を外す。`noreply@fickledev.com*mailmaster` の AUTH も成功するが、照合が無いので master にとって新しい権限ではない。
-  - DC が接続を拒否すると、k3s の Dovecot は `NO [UNAVAILABLE] Temporary authentication failure`、docker-mailserver の submission は毎回 `535 5.7.8`。DC が応答しないと submission は 10 秒後に `454 4.7.0 Connection lost to authentication server`、IMAP は約 180 秒で切断。DC が戻ると自動で再接続した。`fail2ban-regex` の一致は 0 件。Dovecot は `code=temp_fail` を返すが、Postfix 3.10.13 の `xsasl_dovecot_server.c` L607-612 が code を読まずに 535 にする。Dovecot の設定で 454 にはできない(`result_internalfail = return-ok` は照合せずに通すので使わない)。
+  - DC が接続を拒否すると、k3s の Dovecot は `NO [UNAVAILABLE] Temporary authentication failure`、docker-mailserver の submission は毎回 `535 5.7.8`。DC が応答しないと submission は 10 秒後に `454 4.7.0 Connection lost to authentication server`、IMAP は約 180 秒で切断。DC が戻ると自動で再接続した。dovecot jail の `fail2ban-regex` の一致は 0 件(失敗行が出ない)。Dovecot は `code=temp_fail` を返すが、Postfix 3.10.13 の `xsasl_dovecot_server.c` L607-612 が code を読まずに 535 にする。Dovecot の設定で 454 にはできない(`result_internalfail = return-ok` は照合せずに通すので使わない)。
   - docker-mailserver は `docker restart` では `local.conf` を作り直さない。
-- **Implications**: 両方とも AD のサービスアカウントで成立する。VPS の既定の `passdb ldap` に否定の `username_filter` が要る。DC の停止中は通知メールと Nextcloud Mail が止まる。
+  - fail2ban(ローカル実測、docker-mailserver v16.0.0 同梱。`jail.local` は maxretry = 6、findtime = 1w、bantime = 1w、banaction = nftables-allports、`ignoreip = 127.0.0.1/8`。jail は dovecot、postfix〔`mode = extra`〕、custom):
+    - 誤パスワードは dovecot jail と postfix jail の両方が 1 回 1 件で数え、6 回目で BAN。
+    - DC が接続を拒否している間の 535(`SASL PLAIN authentication failed: (reason unavailable)`)は、dovecot jail は数えず(失敗行を出さない)、postfix jail が数える。正しいパスワードでも 6 件で送信元が全ポート BAN される。postfix の行では誤パスワードと DC の停止を区別できない。
+    - Nextcloud(k3s)の submission は `mail.fickledev.com` の公開 IP 宛てで、VPS からは自宅の WAN の IP に見える。自宅のメールクライアントも同じ IP。この IP は動的で `ignoreip` では除外できない。
+    - `noreply` の正しいパスワードは数えられない。`<利用者>*mailmaster` の成功は失敗行を出さない。
+    - 対策: `fail2ban-jail.cf`(`/tmp/docker-mailserver/` 直下。`/usr/local/bin/setup.d/security/misc.sh` L185-197 が `/etc/fail2ban/jail.d/user-jail.local` にコピーし、`jail.local` より後に読まれる)に `[postfix]`・`mode = normal` を書く。`filter.d/postfix.conf` の `extra` = `mdre-auth` + `mdre-normal`、`normal` = `mdre-normal` で、SASL 認証失敗の群 `mdre-auth` だけが外れる。反映は起動時のコピーだけ(`start-mailserver.sh` L178-192 の `/CONTAINER_START` の判定)で、`docker restart` では反映されない。
+    - 上書き後の実測: DC の停止中に正しいパスワードで 10 回認証しても、どちらの jail も 0 件で BAN なし。誤パスワード(利用者・`noreply`)と存在しない利用者名では、dovecot jail が 6 回目で BAN し、BAN 後は接続できない。postfix の `mode = normal` の群(`Relay access denied` 等)は、`fail2ban-regex` と行の追記で、上書き後も postfix jail が数えることを確認した。実際の smtpd が出した行では未確認。
+- **Implications**: 両方とも AD のサービスアカウントで成立する。fail2ban は postfix jail の認証失敗の群を外し、dovecot jail だけが認証失敗を数える。VPS の既定の `passdb ldap` に否定の `username_filter` が要る。DC の停止中は通知メールと Nextcloud Mail が止まる。
 
 ### DC の停止中の Nextcloud のメール
 - **Context**: 要件 5.5。`noreply` と `mailmaster` が AD の認証になるので、DC の停止中に Nextcloud が送れなかったメールの扱いを確かめた。
@@ -192,7 +199,7 @@
   - 2026.12.1 は `access/permissions` で権限を確かめてからエンティティを作る(`button.py` L243-275、`coordinator.py` L285)。判定は対象のパスか直上の親だけなので、ロールは `/` に propagate 付きで付ける。
   - 監視(sensor・binary_sensor)は PVEAuditor で足りる。実機の PVE 9.3.1 の PVEAuditor は Datastore.Audit、Mapping.Audit、Pool.Audit、SDN.Audit、Sys.Audit、VM.Audit、VM.GuestAgent.Audit(`pveum role list`)。ボタンは VM.PowerMgmt・Sys.PowerMgmt・VM.Snapshot が無いと作られない。
   - 2026.12.1 の reconfigure で、同じ config entry のままトークンに切り替えられる。unique_id の形式は 2026.3.2 と同じで、entity_id は保たれる。2026.4 で config entry の VERSION が 2 から 3 に自動で移行する。
-- **Implications**: 要件 9.1 は HA 2026.12.1 の reconfigure で満たせる。トークンに付けるロール: 未決(Q-17)。
+- **Implications**: 要件 9.1 は HA 2026.12.1 の reconfigure で満たせる。トークンは `root@pam!homeassistant`(`privsep = 1`)に PVEAuditor を `/` に propagate 付きで付ける。ボタンは作られなくなり(押された記録・オートメーション・スクリプト・ダッシュボードからの参照は無い)、そのエンティティはエンティティ登録から削除する。トークンは Ansible role `proxmox_access` が無いときだけ作り、値を Infisical に登録する。
 
 ### OPNsense の DNS の経路と `ad.fickledev.com` の転送
 - **Context**: `dc1.ad.fickledev.com` を `192.168.1.203` に解決させる手段。
@@ -280,13 +287,9 @@
 ### Infisical の `prod` のキー(2026-12-09、キー名だけを取得。全 102 キー)
 - 本 spec に関係する実在のキー: `KANIDM_ADMIN_PASSWORD`、`KANIDM_OIDC_DEV_PLATFORM_SERVICES_CLIENT_SECRET`、`KANIDM_OIDC_DEV_PLATFORM_WORKSPACE_CLIENT_SECRET`、`KANIDM_OIDC_FORWARD_AUTH_CLIENT_SECRET`、`MAIL_LDAP_SEARCH_PASSWORD`、`NAS_SMB_SYNC_KANIDM_TOKEN`、`NEXTCLOUD_OIDC_CLIENT_SECRET`、`NEXTCLOUD_SMB_PASSWORD`、`NEXTCLOUD_SMB_USER`、`TF_VAR_kanidm_oidc_guacamole_client_secret`、`TF_VAR_kanidm_token`、`CLOUDFLARE_DNS01_API_TOKEN`、`NEXTCLOUD_MAIL_SMTP_SALT`、`NEXTCLOUD_MAIL_SMTP_PASSWORD`、`MAIL_MASTER_PASSWORD`、`TF_VAR_proxmox_api_token_id`、`PROXMOX_API_TOKEN_ID`。
 - design の Data Contracts の新設のキー(`SAMBA_AD_ADMIN_PASSWORD`、`TF_VAR_keycloak_ldap_bind_password`、`TF_VAR_keycloak_client_secret`、`KEYCLOAK_DB_PASSWORD`、`TF_VAR_oidc_*_client_secret`)は未登録。
-- dev-platform 系と Guacamole のキーは Out of scope なので撤去しない。`KANIDM_ADMIN_PASSWORD` は Kanidm の `admin` のパスワードで、Kanidm にだけ使うので撤去する。
-
-## 未確認事項
-- トークンに付けるロール(Q-17。要件 9.1)。
-- Kanidm の `tochi` の `uidnumber`・`mail`・所属。
 - 確認済み(2026-12-09、Infisical の値を候補と照合し値は出力していない): Terraform の `TF_VAR_proxmox_api_token_id` は `terraform@pve!terraform`(`TF_VAR_proxmox_auth_method = token`)、Ansible の `PROXMOX_API_USER` / `PROXMOX_API_TOKEN_ID` は `root@pam` / `root@pam!ansible`。`root@pam!terraform` はどこからも使われていない。`terraform@pve` を作り直すとトークンが消えるため、作り直し後に `TF_VAR_proxmox_api_token_secret` を新しいトークンの値に更新する。
-- fail2ban の実際の BAN の動作(`noreply` の構成は `fail2ban-regex` で数え方を確かめただけ)。
+- HA の `proxmoxve` 用のトークンの値は `PROXMOX_HOMEASSISTANT_API_TOKEN_SECRET`(新設。Ansible の `PROXMOX_API_TOKEN_SECRET`、`PROXMOX_PBS_*` に `PROXMOX_` 接頭辞を揃え、Terraform は使わないので `TF_VAR_` は付けない)。
+- dev-platform 系と Guacamole のキーは Out of scope なので撤去しない。`KANIDM_ADMIN_PASSWORD` は Kanidm の `admin` のパスワードで、Kanidm にだけ使うので撤去する。
 
 ## References
 - [Proxmox VE User Management](https://pve.proxmox.com/pve-docs/chapter-pveum.html) — OpenID Connect realm、Groups mapping
