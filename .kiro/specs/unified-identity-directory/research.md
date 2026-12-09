@@ -195,7 +195,7 @@
 - **Implications**:
   - hp-z440 で `zpool upgrade` をしない。export 前に feature の状態を再確認する。
   - zvol と dataset はそのまま TrueNAS の下に現れる。中身の複製は要らない。
-  - export の前に PVE のストレージ `zfs-pool` を無効化する。PVE の `ZFSPoolPlugin::activate_storage` は、プールが import されていないと `zpool import` を実行し、pvestatd の `storage_info` から定期的に呼ばれるので、登録が有効なまま export すると import し直される。手順は、件数とサイズの記録 → `pvesm set zfs-pool --disable 1` → ゲストからディスクを外す → `zpool export` → pvestatd の周期より長くおいて `zpool list` に出ないことを確認 → hp-z440 を停止。
+  - export の前に PVE のストレージ `zfs-pool` を無効化する。PVE の `ZFSPoolPlugin::activate_storage` は、プールが import されていないと `zpool import` を実行し、pvestatd の `storage_info` から定期的に呼ばれるので、登録が有効なまま export すると import し直される。手順は、件数とサイズの記録 → `pvesm set zfs-pool --disable 1` → VM 152・VM 201 のディスクを外す(plan で replace が出ないことを確かめる)→ LXC 202 を停止する(`mp0` は変えない。`mount_point` は ForceNew で、`zfs_pools` を外すと LXC 202 が replace され rootfs が消える)→ `zpool export` → pvestatd の周期より長くおいて `zpool list` に出ないことを確認 → hp-z440 を停止。
 
 ### TrueNAS から各役割の消費者へ出し直す手段
 - **Context**: 要件 9.2・9.5。移設後も、VM 152 の Nextcloud と Garage、LXC 202 の PBS、移行中の VM 201 がそれぞれのデータを使う。Gen10 の LAN は 1 本(1GbE)。
@@ -317,6 +317,7 @@
 - **Alternatives Considered**: 1. TrueNAS の zvol の定期スナップショット 2. `samba-tool domain backup offline` の tar を `proxmox-backup-client` で PBS へ
 - **Selected Approach**: 2。日次の systemd timer、失敗は `notify-failure@`。
 - **Rationale**: Samba の公式の退避で整合が取れる。PBS の世代・検証と、spec `backup-durability-and-alerting` のオフサイトに乗る。1 は DC と同じディスクに残り、宅外に出る経路が無い。
+- **世代の整理**: vzdump の `prune-backups` は vm / ct の自ノードのグループにしか効かず、host 型の `host/samba-ad` には効かない。DC 用のトークンは `DatastoreBackup` だけで自分では prune できないので、PBS 側の prune job(`store`・`ns`・`max-depth`・`schedule`・`keep-*`。[Maintenance Tasks](https://pbs.proxmox.com/docs/maintenance.html))を `pbs` role で宣言し、`keep-last` を `pbs_backup_keep_last` に揃える。
 - **Trade-offs**: PBS に DC 用の API トークンが要る。PBS のデータストアも `sdc` にあるので、オフサイトができるまでは DC と同じディスクに残る。ユーザーが 2026-12-10 に推奨案で承認した(D-3)。
 
 ### Decision: `sdb` は TrueNAS でも `zfs-backup` プールの zvol を VM 152 に出す
