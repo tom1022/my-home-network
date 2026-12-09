@@ -322,3 +322,66 @@ CLI で判定できない項目: BruteForceThrottler と ForwardedForHeaders は
 - 2.4.2 以降のイメージは `ssl_server` と `namespace inbox` の既定を `/etc/dovecot/conf.d/` に移しており、ConfigMap のディレクトリマウントで隠れる。ConfigMap に `ssl_server` と `inbox = yes`・`separator = /` を明示して 2.4.5 に上げた (gitops-apps `99bfae3`)。`doveconf -n` でエラーが無いこと、フォルダ一覧が揃うことを確かめた。
 - 2.4.5 の後の送信は、受信箱への配送と送信済みフォルダへの保存の両方が成功し、送信トレイに行が残らなかった。
 - 未実測: メールクライアントがアプリケーションパスワードで接続できること。Kanidm のアプリケーションパスワードの発行はコマンドラインからだけで画面の手段が無く、運用者は発行していない。過去 7 日の Kanidm のログに、利用者のアプリケーションパスワードでの LDAP bind は 0 件。
+
+## 切り替え (タスク 8.3、2026-12-09)
+
+関門 A1 (manual-operations.md) で移行元を保守モードにした 2026-12-09 01:28 JST から、リハーサルと同じ手順で移行先を作り直した。移行元に対する操作は、保守モードと `trusted_domains` の追加を除いて読み取りだけ。
+
+### 作り直し
+
+- 順序: `replicas: 0` とタグの 30.0.17 への戻しを 1 commit (gitops-apps `2485e6a`)、`html/` の削除、最終ダンプと最終差分の rsync、一時 MariaDB の再作成と読み込み、Stage 用の `config.php` の配置、`replicas: 1` (`668a0a3`)。
+- 移行先の DB の破棄: `occ db:convert-type --clear-schema` は、32 以降で増えたテーブルへの外部キー (`oc_mail_actions`、`oc_mail_delegations` から `oc_mail_accounts`) が 31 のコードに無く、`cannot drop table` で失敗した。そのため `nextcloud-db` の primary で、スーパーユーザーから DB `nextcloud` に `DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION nextcloud;` を実行し、`\dt` が空であることを確かめてから変換した。実行前に移行先の `dbtype` が `mysql` であることを確かめた。CNPG の Cluster・PVC・Secret には触れていない。design.md の「PostgreSQL の DB を捨て」の範囲。
+- 最終ダンプ: `mysqldump --single-transaction` で 207,538,168 バイト、末尾 `-- Dump completed`、標準エラー出力は空。`config.php` を取り直し、Stage 用に書き換えた (リハーサルの `rewrite.py` と同じ。移行元が `maintenance: true` なので、Stage の `config.php` では `maintenance` を false にした。`apps_paths` はリハーサルの `html/config/config.php` の記述と同じ)。
+- 最終差分の rsync: `rsync -aHAX --numeric-ids --delete --itemize-changes --stats --exclude='/*/files_trashbin/'`、終了コード 0、5348 秒 (約 66 MB/s)。総数 727,472 件 (通常ファイル 450,754 件、リハーサルと同じ)、新規 277,740 件、削除 235,506 件、転送 249,516 件 (351,302,749,049 バイト)。新規と削除が多いのは、付け替えでファイルが新 uid のディレクトリへ移っていたため、旧 uid のツリーが全量再転送され、新 uid のツリーが削除されたことによる。転送・削除したファイルの一覧は z440 の `migration-staging/final-rsync.log` (root 0600。パスを含むためリポジトリには置かない)。タスク 8.4 の SHA-256 の再計算の対象になる。
+- `data/` の残骸の削除: `--exclude` が `--delete` から保護するため、リハーサルの新 uid のディレクトリが `files_trashbin` だけの形で残り (ファイル 4 件)、Reassign の `user:add` が「ファイルが既に存在する」で失敗した。移行先での変更を捨てる範囲として、そのディレクトリを名前指定で削除した。
+
+### Stage から 35 まで
+
+| 段 | upgrade の所要時間 (`Initializing` から `Update successful`) | 無効化 → 同じ実行で更新されたアプリ |
+|-----|-----|-----|
+| 30.0.17 (`occ upgrade`) | 15 秒 | なし (継続しないアプリを upgrade の前に `app:disable` した) |
+| 31.0.14 | 約 51 秒 | deck |
+| 32.0.15 | 約 52 秒 | deck |
+| 33.0.10 | 約 40 秒 | deck |
+| 34.0.5 | 約 42 秒 | deck |
+| 35.0.2 | 約 40 秒 | deck |
+
+- イメージの digest はリハーサルと同じ (gitops-apps `4b66329`、`314459a`、`cda962e`、`36aa080`、`fde88de`)。各段の後に `cron.php` を 3 回実行し、終了コードはすべて 0。
+- 一時 MariaDB は 192 テーブル、`oc_appconfig` 279 行。
+- 導入された版: 30.0.17 では calendar 5.5.24、contacts 7.3.19、deck 1.14.12、mail 5.5.18、tasks 0.16.1。35.0.2 では calendar 6.7.1、contacts 8.10.0、deck 1.19.3、mail 5.13.5、tasks 0.18.1、user_oidc 8.13.0、files_external 2.0.0。すべて版の表の 35 列以上。継続しないアプリは有効にも無効にも現れず、`custom_apps/` は 6 つだけ。
+
+### 変換と行数の突き合わせ
+
+- 変換: 保守モードを on にして `occ db:convert-type --no-interaction --all-apps` (`--clear-schema` なし) を実行し、終了コード 0、728 秒。変換後の `dbtype` は `pgsql`、`dbhost` は `nextcloud-db-rw:5432`。
+- 行数 (6.2 と同じ 22 表): 変換直前の計測と変換後の PostgreSQL は `oc_appconfig` だけ異なり (287 と 291)、変換後に MariaDB を再計測すると 291 で、22 表すべて一致した。リハーサルと同じ増え方。
+
+### ゴミ箱と対象外のアカウントの削除
+
+- `occ trashbin:cleanup --all-users` で `oc_files_trash` が 7,875 行から 0 行になった。
+- 対象外のアカウントを、リハーサルと同じ基準 (ファイルは初期の 28 件だけ、共有・カレンダーの中身・メール設定なし、最終ログインが 1 年以上前) で判定し、同じアカウントであることを確かめて `occ user:delete` で削除した。削除後、`oc_users`、`oc_share`、`oc_calendars`、`oc_addressbooks`、`oc_storages`、`oc_mounts`、`oc_preferences`、`oc_accounts`、`oc_mail_accounts` に該当の行が 0 行。
+
+### Configure と Reassign
+
+- Configure を Reassign の前に 2 回続けて実行した (リハーサルの 6.5 と同じ。27 秒)。`config:list system`、user_oidc の設定、provider、`files_external` の一覧が 2 回で同一だった。
+- Reassign の 1 回目は `user:add` が上記の `data/` の残骸で失敗した。2 回目は `dav:move-calendar` が、`user:add` の時点で作られた新 uid の既定カレンダー `personal` (例のイベント入り。35.0.2・Calendar 6.7.1 で実測。リハーサルは Calendar 6.6.5) と衝突して失敗した。design.md の Reassign 手順 2 と `reassign-account.sh` に「同じ uri が新 uid にあれば `occ dav:delete-calendar --force <新uid> <uri>` で消してから移す」を足した (my-home-network `faae483`、gitops-apps `4ee5530`)。
+- 保守モードの前倒し: 移行先は、ユーザーの承認のもと、8.4 で入れる保守モードを前倒しして `occ maintenance:mode --on` にされていた。保守モードでは `dav` と Deck のコマンドが読み込まれず Reassign が実行できないため、Reassign と Configure の間だけ `occ maintenance:mode --off` にし、終了後に `--on` へ戻した (公開経路の `status.php` は `maintenance: true`、版 35.0.2)。
+- 新 uid の削除: この間に運用者が移行先へ Kanidm でログインしたため、新 uid にログインで作られた型付きのユーザー設定が入り、Reassign の手順 1 (`occ user:setting` による複製) が `conflict between new type (mixed) and old type (string)` で失敗した。新 uid の持ち物を照会し (ファイル 0 件、カレンダーは自動生成のもの、Deck・共有・`oc_user_oidc`・メール設定なし)、想定どおりであることを確かめてから `occ user:delete` で新 uid を消し、`/media/hdd0` の新 uid のディレクトリが消えたことを確かめた。スクリプトと設計はこの件では変えていない。
+- Reassign (再実行後): 所要時間 62 秒。2 回目は旧 uid が無いため全体が飛ばされた。
+
+### 照合
+
+| 項目 | 移す前の旧 uid | 移した後の新 uid |
+|-----|-----|-----|
+| `oc_filecache` の `files/` の行 (`home::<uid>` のストレージ) | 185,567 | 185,567 |
+| `files/` の通常ファイル (Pod 内の `find`) | 167,217 | 167,217 |
+| 共有 (共有先のファイルが存在するもの) | 6 | 6 |
+| カレンダーごとのオブジェクト数 (6 カレンダー) | 10、16、1、4、1、46 | 同じ組み合わせ |
+| Deck のボード | 1 | 1 |
+
+- 旧 uid は `oc_users` に無く、`/media/hdd0` の旧 uid のディレクトリも無い。admin グループのメンバーは新 uid だけ。
+- Reassign の後の Configure は 21 秒で、終了コード 0。管理者のアプリパスワードを `<新uid>:<トークン>` の形で Infisical の `NEXTCLOUD_MAIL_PROVISIONING_AUTH` に、リハーサルと同じ `--file` の形で登録した。Infisical と k8s の Secret `nextcloud-mail-provisioning` の値がハッシュで一致した。`mail-provisioning` の切り替え用の Job は、8.4 の作業のため投入していない。
+
+### 完了時の状態
+
+- 移行元 (VM 105): 保守モード、稼働中。
+- 移行先: `occ status` は 35.0.2、`needsDbUpgrade` false。Reassign と Configure は済み。`oc_user_oidc` は 0 行、`oc_files_trash` は 0 行。移行先の保守モードは on (前倒しされたもの。8.4 の手順 4 に当たる状態)。
