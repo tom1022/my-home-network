@@ -296,12 +296,13 @@
   - 完了時、静止した状態での突き合わせの結果が一致として記録されている
   - _Requirements: 2.5, 2.6, 2.7, 6.3_
 
-- [ ] 8.5 宅外の最初の世代を停止時間の中で取る
+- [ ] 8.5 宅外の最初の世代を Live の後に取る
   - 宅外のリポジトリが無ければ作り、`pg_dump` の後に移行先から直接 `restic backup` する単発の Job `nextcloud-backup-initial-<連番>` を宣言する。保守モードには触れない
   - 対象と除外は退避の CronJob と同じにし、`RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true` を与え、`ttlSecondsAfterFinished` を付けない
-  - 停止時間の中で commit して起動し、失敗したら連番を進めて再実行する
+  - Live (8.6) の後に commit して起動し、失敗したら連番を進めて再実行する
   - 完了時、GDrive の restic リポジトリに 1 世代が存在し、`restic snapshots` で確かめられる
   - _Requirements: 8.3, 8.4, 8.9, 8.15_
+  - _Depends: 8.6_
 
 - [ ] 8.6 移行先の保守モードを解除して Live にし、認証を再実測する
   - 移行先の保守モードを解除する

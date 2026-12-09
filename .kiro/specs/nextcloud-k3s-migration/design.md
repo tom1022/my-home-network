@@ -6,7 +6,7 @@
 
 公開経路は `cloud.fickledev.com` 1 本にする。VPS の HAProxy が TLS を復号せずに SNI で振り分け、tailnet 経由で k3s の Traefik の専用エントリポイントへ PROXY protocol v2 付きで渡す。Cloudflare Tunnel は本文と応答時間の上限があるため使わない。ログインは Kanidm の OIDC に集約し、ローカルパスワードによる Web ログインは入口で拒否する。Web メールは Nextcloud Mail のプロビジョニングと Dovecot の master user により、利用者がパスワードを入力せずに接続する。
 
-退避は 3 つの複製で構成する。本体 (専用 zvol)、宅内 (VM 105 撤去後の `/dev/sdb`)、宅外 (GDrive) で、道具は restic に統一する。毎晩の短い保守の時間に宅内へ整合した 1 世代を取り、利用を戻した後で宅外へ差分だけを写す。宅外の最初の世代だけは、切り替えの停止時間の中で移行先から直接取る。移行先が本番になった後、宅外からの復元を確かめてから VM 105 を撤去し、その `/dev/sdb` を hp-z440 上の単一ディスクの ZFS プールにして VM 152 へ仮想ディスクとして渡し、宅内の退避先に転用する。
+退避は 3 つの複製で構成する。本体 (専用 zvol)、宅内 (VM 105 撤去後の `/dev/sdb`)、宅外 (GDrive) で、道具は restic に統一する。毎晩の短い保守の時間に宅内へ整合した 1 世代を取り、利用を戻した後で宅外へ差分だけを写す。宅外の最初の世代だけは、Live の後に移行先から直接取る。移行先が本番になった後、宅外からの復元を確かめてから VM 105 を撤去し、その `/dev/sdb` を hp-z440 上の単一ディスクの ZFS プールにして VM 152 へ仮想ディスクとして渡し、宅内の退避先に転用する。
 
 ### Goals
 
@@ -378,7 +378,7 @@ stateDiagram-v2
 | 8.12 | 使用率の閾値超過を通知 | CapacityMonitor | Beszel `EXTRA_FILESYSTEMS`、GDrive の使用量 | — |
 | 8.13 | 4 TB の内数 | BackupJob, CapacityMonitor | `gdrive:backup` の使用量 | — |
 | 8.14 | 複数世代、差分のみ、750GB/日 | BackupJob | `restic copy`、`RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true` | — |
-| 8.15 | 最初の世代は移行先から直接 | InitialOffsiteBackup, CutoverRunbook | 切り替えの停止時間の中で宅外へ直接 `restic backup` | 切り替えから撤去まで |
+| 8.15 | 最初の世代は移行先から直接 | InitialOffsiteBackup, CutoverRunbook | Live の後に宅外へ直接 `restic backup` | 切り替えから撤去まで |
 | 8.16 | 初期化までは宅外と移行元で保護 | DecommissionRunbook | 期間の明示 | 切り替えから撤去まで |
 | 9.1 | 書き込みを止めて最終差分を移す | CutoverRunbook | 関門 A1、最終ダンプと差分 | 切り替えから撤去まで |
 | 9.2 | 切り戻しの手順 | CutoverRunbook | 移行元の保守モードの解除 | 切り替えから撤去まで |
@@ -864,17 +864,18 @@ stateDiagram-v2
 
 | Field | Detail |
 |-------|--------|
-| Intent | 宅外のリポジトリを作り、切り替えの停止時間の中で移行先から最初の世代を直接取る |
+| Intent | 宅外のリポジトリを作り、Live の後に移行先から最初の世代を直接取る |
 | Requirements | 8.2〜8.4, 8.9, 8.15 |
 
 **Responsibilities & Constraints**
 
-- 単発の Job `nextcloud-backup-initial-<連番>`。gitops-apps に置き、CutoverRunbook が切り替えの停止時間の中で commit して起動する。nodeSelector z440、`backoffLimit: 0`。
+- 単発の Job `nextcloud-backup-initial-<連番>`。gitops-apps に置き、CutoverRunbook が Live の後に commit して起動する。nodeSelector z440、`backoffLimit: 0`。
 - 保守モードには触れない。移行先の保守モードは CutoverRunbook が持つ (BackupJob の段 1 は保守モードが有効だと失敗で終えるため、BackupJob は使えない)。
 - 段の順序 (init container と本体のコンテナ。イメージは BackupJob と同じ):
   1. `pg_dump` → `dump/`。
   2. 宅外のリポジトリ `rclone:gdrive:backup/nextcloud` が無ければ `restic init` (パスワードは `NEXTCLOUD_BACKUP_RESTIC_PASSWORD`)。`restic cat config` が成功すれば作らない。
   3. 宅外のリポジトリへ `restic backup`。対象と除外は BackupJob と同じ。`RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true` を与える。
+- 最初の世代は Live の後に取るため、数百 GB の宅外への転送で切り替えの停止時間が延びない。代わりに DB のダンプとファイルの時点が一致せず、利用者が 1 人で数時間の変更が少ないため差は小さい。復元時は `occ files:scan` で DB をファイルに揃える。以後の世代は BackupJob が保守の時間に整合した 1 世代を取る。
 - 宅内のリポジトリはここでは作らない。関門 A4 で `init --from-repo <GDrive> --copy-chunker-params` により作る (DecommissionRunbook)。
 
 **Contracts**: Batch [x]
@@ -1050,10 +1051,10 @@ stateDiagram-v2
   3. `mail-provisioning` Job を連番を進めて投入する (REST を呼ぶため保守モード解除が要る)。
   4. 移行先で `occ maintenance:mode --on`。
   5. 突き合わせ (2.5、2.6。静止した状態で行う)。
-  6. 宅外の最初の世代 (InitialOffsiteBackup。保守モード中で cron も止まり、単一の時点で整合する)。
-  7. 移行先の保守モードを解除する (Live)。
-  8. 認証の実測 (5.8 の OIDC の結びつきとローカルパスワードログインの拒否。MigrationVerification)。失敗したら保守モードに戻して Configure を直し、再実行する。
-- 3 から 7 の間、移行先は保守モード解除の時間があるが、利用者は運用者だけで Live は 7 とする。切り替えの開始時刻に夜間などの制約は置かない。
+  6. 移行先の保守モードを解除する (Live)。
+  7. 認証の実測 (5.8 の OIDC の結びつきとローカルパスワードログインの拒否。MigrationVerification)。失敗したら保守モードに戻して Configure を直し、再実行する。
+  8. 宅外の最初の世代 (InitialOffsiteBackup。Live の後に取る)。
+- 3 から 6 の間、移行先は保守モード解除の時間があるが、利用者は運用者だけで Live は 6 とする。切り替えの開始時刻に夜間などの制約は置かない。
 - **VM 105 は止めない** (1.5)。保守モードは Nextcloud だけに効き、Pi-hole と samba は動き続ける。
 - **切り戻し** (9.2): 移行元の保守モードを解除するだけで行う (`trusted_domains` への追加は残してよい)。利用者は宅内の LAN から移行元へ直接接続する。外部公開は戻さない。
 - **切り戻しの猶予期間は置かない**: 移行の検証 (Requirement 2) と宅外からの復元の確認 (8.2) が済んだら VM 105 の撤去に進む。それまで移行元は保守モードのまま保持する。
@@ -1224,7 +1225,7 @@ flowchart LR
 
 - **Phase 1**: Kanidm のクライアント、DNS、HAProxy、Traefik のエントリポイント、`apps/nextcloud` の宣言 (Deployment は `replicas: 0`、タグは 30.0.17。一時 MariaDB と `configure.sh` の ConfigMap を含む。BackupJob の CronJob は `suspend: true`。Stage で `config.php` を置いた後の commit で `replicas: 1`)、メール基盤の master 用・通知用 passdb、NAS の samba。`mail-provisioning` Job はここでは宣言しない。35 への到達、Mail 5.12.6 の導入、Configure による管理者のアプリパスワードの発行とその Infisical への登録が済んだ後の commit で、連番付きの名前の Job として足す (Job は不変のため、設定を変えるときと、リハーサルと切り替えのそれぞれで、Job の名前の連番を進めて足し直す)。`configure.sh` の ConfigMap はここで宣言する。
 - **Phase 2**: 関門 A0、リハーサル、5.8 の実測、継続するアプリの 35 対応版の確認。
-- **Phase 3**: `backup-durability-and-alerting` の 4.15 の完了とリハーサルの検証を確かめたうえで関門 A1、切り替え (宅外の最初の世代を停止時間の中で取る)。Live の後に外形監視 (ExternalProbe の 2 件とテンプレートの `method`) と Beszel の追加ファイルシステム `/var/lib/nextcloud` を有効にする (それ以前は `replicas: 0` とリハーサルで通知が出るため)。一時 MariaDB の撤去 (12.10)。
+- **Phase 3**: `backup-durability-and-alerting` の 4.15 の完了とリハーサルの検証を確かめたうえで関門 A1、切り替え。Live の後に宅外の最初の世代を取り、外形監視 (ExternalProbe の 2 件とテンプレートの `method`) と Beszel の追加ファイルシステム `/var/lib/nextcloud` を有効にする (それ以前は `replicas: 0` とリハーサルで通知が出るため)。一時 MariaDB の撤去 (12.10)。
 - **Phase 4**: 宅外からの全量復元の確認 (8.2)。
 - **Phase 5**: Pi-hole の参照の確認、samba の代替が NAS で動いていることの確認 (構築は Phase 1)、関門 A2 / A3。
 - **Phase 6**: SMART の診断の記録、関門 A4 (ZFS プールの作成)、Terraform の適用 (同じ commit で `host_vars/pbs` の `backup_excluded_disks` に新しい仮想ディスクを足す)、宅内のリポジトリの作成、BackupJob の全段の有効化、Beszel の追加ファイルシステム `/var/lib/nextcloud-backup`。
