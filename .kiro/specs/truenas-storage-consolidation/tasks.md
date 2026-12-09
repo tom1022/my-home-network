@@ -43,13 +43,13 @@
   - _Requirements: 2.1, 2.2, 2.3_
 
 - [ ] 3. 消費者側の iSCSI 接続とマウントの仕組み
-- [ ] 3.1 (P) データディスクを by-path の指定でも特定できるようにする
+- [x] 3.1 (P) データディスクを by-path の指定でも特定できるようにする
   - ディスクの項目に by-path の glob を任意で指定でき、指定時は SCSI アドレスの代わりに使う
   - 既存のホストの項目は変えずに、既存の挙動が変わらない
   - ansible-lint が通り、既存のホストへの check モードの実行で差分が出ない
   - _Requirements: 3.2_
   - _Boundary: storage_disk_
-- [ ] 3.2 (P) NAS のデータディスクのマウントの opts を変えられるようにする
+- [x] 3.2 (P) NAS のデータディスクのマウントの opts を変えられるようにする
   - NAS の role がデータディスクの項目に mount の opts を渡し、既定は今と同じ `defaults` にする
   - nas の host_vars では `_netdev,nofail` を指定する(反映は 4.2)
   - ansible-lint が通り、既定のままなら fstab が変わらない
