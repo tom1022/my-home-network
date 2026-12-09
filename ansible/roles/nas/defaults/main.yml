@@ -7,6 +7,7 @@ nas_data_disk_scsi_address: "0:0:0:1"
 nas_data_partition_number: 1
 nas_data_filesystem_type: ext4
 nas_data_mount_path: /srv/nas-data
+nas_data_mount_opts: defaults
 
 # Gitea share defaults
 nas_gitea_share_enabled: true

@@ -3,7 +3,8 @@
 #
 # storage_disk_items: list of disk_item, e.g.
 #   - name: str                  # required; used as filesystem label and identifier
-#     scsi_address: str          # required; used to resolve the by-path link
+#     scsi_address: str          # required unless by_path is set; used to resolve the by-path link
+#     by_path: str               # optional by-path glob; replaces the scsi_address-derived glob
 #     partition_number: int      # default 1
 #     filesystem_type: str       # default xfs
 #     mount_path: str            # required; absolute mount destination

@@ -44,7 +44,7 @@
         recurse: false
         file_type: link
         patterns:
-          - "*-scsi-{{ disk_item.scsi_address }}"
+          - "{{ disk_item.by_path | default('*-scsi-' ~ disk_item.scsi_address) }}"
       register: storage_disk_disk_by_path_links
 
     - name: Validate exactly one data disk by-path link is found ({{ disk_item.name }})
@@ -52,7 +52,8 @@
         that:
           - storage_disk_disk_by_path_links.matched == 1
         fail_msg: >-
-          Expected exactly one /dev/disk/by-path link for scsi address {{ disk_item.scsi_address }},
+          Expected exactly one /dev/disk/by-path link matching
+          {{ disk_item.by_path | default('*-scsi-' ~ disk_item.scsi_address) }},
           but found {{ storage_disk_disk_by_path_links.matched }}.
 
     - name: Inspect selected data disk by-path link ({{ disk_item.name }})

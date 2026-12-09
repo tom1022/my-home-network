@@ -9,6 +9,7 @@
         partition_number: "{{ nas_data_partition_number }}"
         filesystem_type: "{{ nas_data_filesystem_type }}"
         mount_path: "{{ nas_data_mount_path }}"
+        mount_opts: "{{ nas_data_mount_opts }}"
   when: nas_data_disk_enabled
 
 - name: Configure Gitea share on NAS

@@ -21,3 +21,6 @@ kanidm_unixd_allowed_login_groups:
 kanidm_unixd_map_groups:
   - local: sudo
     remote: nas_access
+
+# iSCSI 上のディスクは network が上がる前にマウントすると boot が止まるため。
+nas_data_mount_opts: "_netdev,nofail"
