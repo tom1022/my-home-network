@@ -316,7 +316,7 @@
   - 完了時、`nextcloud` namespace に MariaDB の資源が無く、宣言にも残っていない
   - _Requirements: 12.10_
 
-- [ ] 8.8 外形監視・ログイン拒否の監視・データディスクの使用率監視を足す
+- [x] 8.8 外形監視・ログイン拒否の監視・データディスクの使用率監視を足す
   - Gatus のテンプレートに、`endpoint.method` が定義されているときだけ出力する分岐を足す。既存のエンドポイントの出力は変えない
   - `gatus_endpoints` に `status.php` の監視 `nextcloud` と、`POST /login` が 403 であることの監視 `nextcloud-login-deny` を足し、既存の注記を合わせる
   - `beszel_agent` に、ホストごとの追加ファイルシステムを `EXTRA_FILESYSTEMS` で渡す変数を足し (既定は空で既存のホストの挙動を変えない)、k3s-agent-z440 に `/var/lib/nextcloud` を与える

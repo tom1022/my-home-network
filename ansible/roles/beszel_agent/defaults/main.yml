@@ -27,3 +27,7 @@ beszel_agent_hub_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICnezrb5GEHFhPgUJXyMt
 # beszel_systems に port が無いエントリは hub 側で 45876 (Beszel の既定値) が
 # 補われる。agent の LISTEN もこれに合わせる。
 beszel_agent_default_port: 45876
+
+# ホストごとの追加ファイルシステム (agent の EXTRA_FILESYSTEMS)。マウントパスを列挙する。
+# 既存の Disk アラートは root・追加ディスク・ZFS プールの最大値で判定するため、足すだけで対象に入る。
+beszel_agent_extra_filesystems: []

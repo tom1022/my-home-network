@@ -27,6 +27,9 @@ endpoints:
 {% for endpoint in gatus_endpoints %}
   - name: "{{ endpoint.name }}"
     url: "{{ endpoint.url }}"
+{% if endpoint.method is defined %}
+    method: "{{ endpoint.method }}"
+{% endif %}
     interval: {{ gatus_interval }}
 {% if endpoint.dns is defined %}
     dns:

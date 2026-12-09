@@ -440,3 +440,14 @@ CLI で判定できない項目: BruteForceThrottler と ForwardedForHeaders は
 - `nextcloud-backup-initial-1` (gitops-apps `3f6465e`) を 14:43Z に起動した。宅外のリポジトリ `rclone:gdrive:backup/nextcloud` が無く、init container が `restic init` で作った (リポジトリ ID `336bb633fd`)。`restic backup` は 14:47Z に開始した (親の世代なし)。
 - 15:01Z 時点で完了していない。宅外への書き込みは 130〜140 KB/s 前後で、15 秒ごとに 5 MB 前後の間欠的な形。restic が 15 分で読んだのは約 1.15 GB。対象は約 345 GB のため、この速度が続けば見込みは数日から数週間で、見込み時刻は確定できない (先頭が小さいファイルの多い領域のため、速度は変わりうる)。
 - rclone のログに Drive API の `rateLimitExceeded` (Requests per minute、consumer は rclone 既定の共有プロジェクト) が出ている。`rclone.conf` に `client_id` が無く、rclone の既定の共有クライアントを使っているため。restic は再試行で続行しており、Job は失敗していない。
+
+## 外形監視・ログイン拒否・データディスクの監視 (タスク 8.8、2026-12-10)
+
+- 適用: `playbooks/console.yml --limit console-pi` (全 role) と `playbooks/host_health.yml --limit k3s-agent-z440` を実適用した (role に tags は無く、playbook 単位で適用する)。
+  - console-pi の changed は Gatus のバイナリ取り出しのローカルキャッシュ (check モードでは抽出されないため)、Gatus の `config.yaml` と再起動、`beszel_alerts` の 3 件。
+  - k3s-agent-z440 の changed は `/etc/beszel-agent.env` への `EXTRA_FILESYSTEMS=/var/lib/nextcloud` と agent の再起動、および `host_health` の fail2ban チェックスクリプト。後者は origin/main の宣言どおりの状態に z440 が追いついたもので、このタスクの差分ではない。
+- `beszel_alerts` の 3 件 (Status、Disk、SystemdFailed): Beszel hub に n100 のアラートが無く (n100 は `beszel_systems` に宣言済みだったが、アラートが未適用)、role が宣言された 10 システムの全てへ `overwrite: true` で再適用した。n100 の 3 件は新規作成、他の 9 システムは同じ値 (Status 0/5、Disk 85/10、SystemdFailed 1/0) での更新。宣言は `109dde3` (2026-09-08) で足されたもの。アラートの値・対象は宣言どおりで、このタスクでは変えていない。
+- Gatus (console-pi、ローカル API): 適用前は 4 件 (`_beszel-hub`、`_console-caddy`、`_kanidm-ldaps-dns`、`_opnsense`) で全て成功。適用後は 6 件で、既存 4 件の最新結果は適用前と同じ (成功、ステータスも同じ)。`_nextcloud` は 200 で成功、`_nextcloud-login-deny` は 403 で成功。適用前が 4 件だったのは、config がその 4 件だけを宣言していたため (API の件数制限ではない)。
+- Beszel agent (k3s-agent-z440): env ファイルに `EXTRA_FILESYSTEMS=/var/lib/nextcloud` があり、稼働中のプロセスの環境変数にも入っている。`/var/lib/nextcloud` は `/dev/sdc1` (xfs、約 1000 GB 中 339 GB 使用)。
+- Beszel hub (0.19.0): 当該システムの `system_stats` の `efs` に `sdc1` が入り、容量 999.51 GB、使用 338.5 GB が 1 分ごとに記録されている。追加ファイルシステムはデバイス名のキーで保持される。
+- `Disk` アラートの対象: 稼働中の v0.19.0 の `internal/alerts/alerts_system.go` が、ルートの使用率と `ExtraFs` の各使用率と ZFS プールの使用率の最大値を `Disk` の判定値にする (即時判定は 72〜89 行、期間平均は 239〜255 行)。`EXTRA_FILESYSTEMS` で渡した `sdc1` は `ExtraFs` に入るため、既存の `Disk` アラート (85%、10 分) の判定対象に入る。アラートの作成・変更は 8.8 では行っていない。

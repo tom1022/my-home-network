@@ -42,3 +42,7 @@ storage_disk_base_packages:
   - parted
   - rsync
   - nfs-common
+
+# データディスクの使用率を Beszel の Disk アラートの判定対象に入れる。
+beszel_agent_extra_filesystems:
+  - /var/lib/nextcloud

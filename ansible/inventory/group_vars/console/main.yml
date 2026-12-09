@@ -151,7 +151,7 @@ beszel_alerts:
 
 # gatus role (console-pi 上、外形の死活監視) が消費する、監視対象事象の宣言。
 # group_vars/console/main.yml が唯一の正 (beszel_systems と同じ理由)。design.md が
-# 定める 4 種のみを持つ。agent を導入した beszel_systems の各ホストの到達不能は
+# 定める 4 種と、nextcloud の外形 2 種 (nextcloud-k3s-migration) のみを持つ。agent を導入した beszel_systems の各ホストの到達不能は
 # ここでは見ない (Beszel の Status アラートが唯一の担い手。同じ事象を二重に通知
 # しないため)。
 gatus_endpoints:
@@ -183,6 +183,18 @@ gatus_endpoints:
     conditions:
       - "[STATUS] == 200"
     description: "資源監視の受け自身の外形。Caddyを経由せずloopbackに対して見る(要件3.17: 受けから独立した検知)"
+  - name: nextcloud
+    url: "https://cloud.fickledev.com/status.php"
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].installed == true"
+    description: "Nextcloud の公開経路の全段 (DNS、VPS、tailnet、Traefik、TLS、本体) の応答。保守モード中も 200 を返すため保守モードは検知しない"
+  - name: nextcloud-login-deny
+    method: POST
+    url: "https://cloud.fickledev.com/login"
+    conditions:
+      - "[STATUS] == 403"
+    description: "パスワードログインの拒否ルート。設定の誤りで外れて素通しになると 403 以外になる"
 
 # host_health role (console-pi 上、閾値監視) が消費する、TLS 証明書の残存
 # 期間を検査する対象の宣言。group_vars/console/main.yml が唯一の正
