@@ -163,7 +163,7 @@ ansible/inventory/host_vars/samba-ad/main.yml
 - `ansible/inventory/group_vars/console/main.yml` — Beszel の `beszel_systems` に `samba-ad` を足し、`nas` を消し、hp-z440 の説明を直す。Gatus に `samba-ad-dns` を足す
 - `ansible/inventory/group_vars/all/vault.yml.example` — 新しい変数名を足し、`nas` だけが使う変数名を消す
 - `ansible/playbooks/site.yml` — `samba_ad_dc.yml` と `iscsi_initiator.yml` を import し、`nas.yml` を消す
-- `terraform/locals.tf` — VM 152 の `zfs_pools` を空にする(Nextcloud と Garage のディスクを VM から外す)。`nas` を消す
+- `terraform/locals.tf` — `sdc` の移設の段階で、VM 152 と VM 201 の `zfs_pools` を空にする(Nextcloud と Garage、旧 NAS のディスクを VM から外す。VM 201 は `zfs_pools.data` を先に外す)。`nas` を消すのは VM 201 の撤去の段階
 - `.github/workflows/ci.yml` — Terraform の matrix に `terraform-truenas` を足す。ruff の対象から `ansible/roles/nas/files/nas-smb-sync.py` を外す
 - `scripts/check_host_address_drift.py` とそのテスト — `samba-ad` と TrueNAS が Terraform の `locals` に無いホストとして扱われることを確かめ、必要なら `STATIC_UNMANAGED_HOSTS` に足す
 - `docs/mail-client-setup.md` — アプリケーションパスワードの手順を、ログインパスワードでの設定に書き換える
@@ -184,6 +184,7 @@ sequenceDiagram
     Op->>G: stop nextcloud and garage workloads
     Op->>N: stop nas
     Op->>Z: record file count and size of each mount
+    Op->>Z: copy irreplaceable data to temporary LV on local-lvm and verify
     Op->>Z: disable pve storage zfs-pool
     Op->>Z: stop pbs lxc 202 and keep its mp0 as is
     Op->>Z: plan then remove zfs-pool disks from vm 152 and vm 201
@@ -200,18 +201,23 @@ sequenceDiagram
   - 同 spec のタスク 8.5(宅外への最初の世代)が完了していること。実行中の Job `nextcloud-backup-initial-2` は k3s-agent-z440 の `/var/lib/nextcloud` を読むので、完了までは k3s-agent-z440 を止めず、`sdc` の zvol を外さない。
   - 同 spec のタスク 9(宅外からの全量復元の確認)も完了していること。根拠: `sdc` は Nextcloud の本番データの唯一の宅内の実体で、宅内の退避先(`sdb`)はまだ無い。本設計は「突き合わせが一致するまで元のデータを消さない」を移行の原則にしており(Error Strategy)、物理の移設と import は本番の実体そのものを危険にさらす操作なので、それに先立って、残るもう 1 つの複製(宅外)から戻せることが確かめられている必要がある。
   - 同 spec のタスク 10.1(Pi-hole の参照が残っていないことの確認)が完了していること。根拠: VM 105 は Pi-hole を載せており、hp-z440 の停止で止まる。Pi-hole を参照する機器や設定が残っていれば、その DNS は停止中も、`onboot: 0` のため起動後も切れたままになる。また 10.1 は Pi-hole のクエリログを読むので、VM 105 が止まった後では行えない。
+  - 移設の前に、次の 3 つを hp-z440 の `local-lvm`(SSD。約 472G 空き)に作った一時的な LV へ複製し、ファイル数と合計サイズが元と一致することを確かめてあること。
+    - `vm-201-disk-0` の `smb/`(212G)と `shares/gitea`(8.8M)
+    - `vm-152-disk-0`(Garage の `data_dir`、1.5G)
+    - 根拠: この 3 つは `sdc` の外に複製が無く、vzdump の保存先の PBS のデータストアも同じ `sdc` にある。spec `backup-durability-and-alerting` は要件が未承認で、宅外の複製はまだ無い。移設中に HDD が壊れると要件 9.3 を満たせない。PBS のデータストアの扱いは未決(Q-14)。
   - 上記のほかに VM 105 についての前提は置かない。hp-z440 の停止で、保守モードで稼働中の VM 105 も止まる。VM 105 は `onboot: 0`(2026-12-10 に実機で確認)なので、hp-z440 の起動後も停止したまま撤去を待つ。spec `nextcloud-k3s-migration` は VM 105 への操作を関門 A0〜A4 に限っているが、この停止はその例外で、ユーザーの決定による(決定 Q-12)。`sdb` はこの移設で外さないので、VM 105 のデータディスクは残る。
   - 移設の日時はユーザーの判断事項として未定。
 - 移設の前に hp-z440 で `zpool get all zfs-pool` を見て、2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない。
 - hp-z440 での手順は次の順序にする。PVE の `ZFSPoolPlugin::activate_storage` は、プールが import されていないと `zpool import` を実行し、pvestatd の `storage_info` から定期的に呼ばれる。PVE のストレージ `zfs-pool` が有効なまま export すると、すぐに import し直されるため(research.md の「`zfs-pool` の TrueNAS への移設」)。
   1. 各マウント先のファイル数と使用量を記録する(移設前の記録。Validation の突き合わせの基準)
-  2. PVE のストレージ `zfs-pool` を無効化する(`pvesm set zfs-pool --disable 1`)
-  3. VM 152 と VM 201 の zvol をゲストから外す(Terraform の `zfs_pools` を空にする)。適用の前に `terraform plan` を実行し、関門にする。VM は更新(in-place)だけで、replace と destroy が出ず、差分が `scsiN` の取り外しだけであることを確かめる。bpg/proxmox 0.111.1 の VM のディスクの取り外しは `delete=scsiN` で `unusedN` に外すだけで、ボリュームは削除されない([vm.go L6489-L6523](https://github.com/bpg/terraform-provider-proxmox/blob/v0.111.1/proxmoxtf/resource/vm/vm.go#L6489-L6523))。適用の後に `qm config` に `unusedN` が現れ、`zfs list` に zvol が残ることを確かめる。plan に replace が出たら適用せずに止める
-  4. LXC 202 を停止する(`pct shutdown 202`)。`zpool export` に要るのは、LXC 202 が `zfs-pool/subvol-202-disk-0` を使っていない状態だけで、`mp0` と Terraform の `containers.pbs.zfs_pools` は変えない。bpg/proxmox 0.111.1 では `mount_point` の変更が ForceNew で、`zfs_pools` を外すと LXC 202 が replace され、`pct destroy` で rootfs が消えるため。`mp0` に触れるのは PbsDatastore の「`mp0` の切り替え」(手作業の 4b)まで
-  5. `zpool export zfs-pool`
-  6. pvestatd の周期より長くおいてから、`zpool list` に `zfs-pool` が出てこないことを確かめる
-  7. hp-z440 を停止する
-  PVE のストレージ `zfs-pool` の登録の削除は、移設の後に行う。
+  2. 前提の 3 つ(`vm-201-disk-0` の `smb/` と `shares/gitea`、`vm-152-disk-0`)を `local-lvm` の一時的な LV へ複製する。対象の zvol のスナップショットを取り、そのスナップショットを hp-z440 の上で読み取り専用でマウントして、一時 LV に `rsync -aHAX` で写す。xfs のスナップショットのマウントには `nouuid` が要る。写し終えたらスナップショットのマウントを外し、ファイル数と合計サイズが元と一致することを確かめる
+  3. PVE のストレージ `zfs-pool` を無効化する(`pvesm set zfs-pool --disable 1`)
+  4. VM 152 と VM 201 の zvol をゲストから外す(Terraform の `zfs_pools` を空にする)。適用の前に `terraform plan` を実行し、関門にする。VM は更新(in-place)だけで、replace と destroy が出ず、差分が `scsiN` の取り外しだけであることを確かめる。bpg/proxmox 0.111.1 の VM のディスクの取り外しは `delete=scsiN` で `unusedN` に外すだけで、ボリュームは削除されない([vm.go L6489-L6523](https://github.com/bpg/terraform-provider-proxmox/blob/v0.111.1/proxmoxtf/resource/vm/vm.go#L6489-L6523))。適用の後に `qm config` に `unusedN` が現れ、`zfs list` に zvol が残ることを確かめる。plan に replace が出たら適用せずに止める
+  5. LXC 202 を停止する(`pct shutdown 202`)。`zpool export` に要るのは、LXC 202 が `zfs-pool/subvol-202-disk-0` を使っていない状態だけで、`mp0` と Terraform の `containers.pbs.zfs_pools` は変えない。bpg/proxmox 0.111.1 では `mount_point` の変更が ForceNew で、`zfs_pools` を外すと LXC 202 が replace され、`pct destroy` で rootfs が消えるため。`mp0` に触れるのは PbsDatastore の「`mp0` の切り替え」(手作業の 4b)まで
+  6. `zpool export zfs-pool`
+  7. pvestatd の周期より長くおいてから、`zpool list` に `zfs-pool` が出てこないことを確かめる
+  8. hp-z440 を停止する
+  PVE のストレージ `zfs-pool` の登録の削除は、移設の後に行う。一時 LV とスナップショットは、TrueNAS への import の後、Validation の突き合わせが一致してから消す。この一時的な複製は、`sdc` の移設の間の 2 つ目の複製になる。
 - import の後、VM 152 と VM 201 はラベルでディスクを見つけ、元のマウント先にマウントする。中身は変わらない。
 - PBS のデータストアは別の段階で移す(下)。`sdc` の移設から PBS の移行までの間、LXC 202 は停止したままで、vzdump は止まる。
 
@@ -361,7 +367,7 @@ graph TD
   - `mail-ldap-search`: 既定の Authenticated Users の読み取り権限だけ
   - `noreply` と `mailmaster`: 自分の DN で bind できればよく、特別な権限は無い
 - 人間の利用者は宣言しない。
-- 退避(決定 D-3): 日次の systemd timer で `samba-tool domain backup offline --targetdir=<一時ディレクトリ>` を作り、`proxmox-backup-client backup samba-ad.pxar:<一時ディレクトリ>` で PBS(`192.168.1.202`、datastore `zfs-pool`)へ送って一時ディレクトリを消す。PBS の認証は DC 専用の API トークン(datastore の `DatastoreBackup` だけ)で、値は Infisical の `PBS_SAMBA_AD_TOKEN_SECRET`。失敗は `OnFailure=notify-failure@%n.service`(既存の `systemd_failure_notify`)。
+- 退避(決定 D-3): 日次の systemd timer で `samba-tool domain backup offline --targetdir=<一時ディレクトリ>` を作り、`proxmox-backup-client backup samba-ad.pxar:<一時ディレクトリ> --backup-type host --backup-id samba-ad` で PBS(`192.168.1.202`、datastore `zfs-pool`)へ送って一時ディレクトリを消す。PBS の認証は DC 専用の API トークン(datastore の `DatastoreBackup` だけ)で、値は Infisical の `PBS_SAMBA_AD_TOKEN_SECRET`。失敗は `OnFailure=notify-failure@%n.service`(既存の `systemd_failure_notify`)。
 
 **Dependencies**
 - Outbound: Cloudflare API — DNS-01(P0)、PBS — 退避(P1)
@@ -451,7 +457,15 @@ graph TD
 
 **Responsibilities & Constraints**
 - 前提(9.4): `sdb` は今、保守モードで稼働中の移行元 VM 105 のデータディスク(`/media/hdd0`)として使われている。spec `nextcloud-k3s-migration` のタスク 10(VM 105 の撤去)が完了し、`pvesh get /cluster/resources` に VMID 105 が無いことを確かめてから hp-z440 を止める。場合 A と場合 B のどちらになるかは、同 spec のタスク 11(未着手、着手日は未定)の進み具合で移設の時点に決まる。移設の日時はユーザーの判断事項として未定。
-- 場合 A(同 spec のタスク 11 が完了済み): hp-z440 で `zfs-backup` を export し、Gen10 で import する。zvol を iSCSI の target `nextcloud-backup` で k3s-agent-z440 に出し、既存のラベルで `/var/lib/nextcloud-backup` にマウントする。VM 152 の Terraform の宣言(`datastore_disks.restic_local`)とプールの PVE のストレージの登録を外し、`host_health_zfs_pools` から `zfs-backup` を外す。
+- 場合 A(同 spec のタスク 11 が完了済み): `sdc` の移設と同じ安全手順で `zfs-backup` を移す。根拠は `sdc` の手順と同じ(PVE の `activate_storage` が有効なストレージのプールを pvestatd から import し直す)。順序は次のとおり。
+  1. 移設前の記録(各マウント先のファイル数と使用量)
+  2. PVE のストレージ `zfs-backup` を無効化する(`pvesm set zfs-backup --disable 1`)
+  3. VM 152 から `zfs-backup` の zvol を外す(Terraform の `datastore_disks.restic_local` を消す)。適用の前に `terraform plan` を関門にする: VM は in-place の更新だけで replace と destroy が出ず、差分が対象の `scsiN` の取り外しだけであること。出たら適用せずに止める。適用の後 `qm config 152` に `unusedN` が現れ、`zfs list` に zvol が残ることを確かめる
+  4. `zpool export zfs-backup`
+  5. pvestatd の周期より長くおいてから、`zpool list` に `zfs-backup` が出ないことを確かめる
+  6. hp-z440 を停止し、`sdb` を Gen10 へ移して TrueNAS で import する。zvol を iSCSI の target `nextcloud-backup` で k3s-agent-z440 に出し、既存のラベルで `/var/lib/nextcloud-backup` にマウントする
+  7. PVE のストレージ `zfs-backup` の登録の削除と、Terraform の `proxmox_storage_zfspool`(spec `nextcloud-k3s-migration` の design で `zfs-backup` を登録しているもの)の宣言の削除は、移設の後に行う。`host_health_zfs_pools` から `zfs-backup` を外す
+  - `zpool upgrade` をしない(`sdc` と同じ)。
 - 場合 B(タスク 11 が未完了、10.1): 同 spec のタスク 11 と同じ形を TrueNAS の上に作る。
   - `sdb` を移した後、TrueNAS の SMART の long テストの結果を記録してから(同 spec 8.8)、`sdb` をプール `zfs-backup` にする。対象と影響範囲を記録してから初期化する(同 spec 8.7)。暗号化しない(同 spec 8.6)
   - zvol `zfs-backup/nextcloud-backup`(プールの空きの 90% を 100G 単位で切り捨てた値)を iSCSI で k3s-agent-z440 に出し、`agent_data_disks` に `nextcloud-backup`(`by_path` で特定、xfs、`/var/lib/nextcloud-backup`)を足す
@@ -562,7 +576,7 @@ graph TD
 
 ### Error Strategy
 - 構成の適用は、状態を確かめてから変える。確かめられないとき(DC・TrueNAS に到達できない等)は適用を失敗させる。
-- 移行と移設は、件数と合計サイズの突き合わせが一致するまで、元のデータ(旧 zvol、旧 dataset、VM 201)を消さない。
+- 移行と移設は、件数と合計サイズの突き合わせが一致するまで、元のデータ(旧 zvol、旧 dataset、VM 201)を消さない。`sdc` の移設の間は、代わりの無いデータの `local-lvm` への一時的な複製が 2 つ目の複製になる(System Flows の「`sdc` の移設」)。
 
 ### Error Categories and Responses
 - **DC に到達できない**: SMB・SSH(AD の利用者)とメールの認証が失敗する。`noreply` と `mailmaster` も AD で認証するので、Nextcloud の通知メールは失われ、Nextcloud Mail の送信は Outbox に残る(research.md「DC の停止中の Nextcloud のメール」)。fail2ban は postfix jail の SASL 認証失敗の群を外してあるので、正しいパスワードでの再試行で送信元が BAN されない。ローカルの `truenas_admin` の SSH と管理 UI は使える。
@@ -615,6 +629,7 @@ graph TD
     P2 --> P3[3 PBS datastore move]
     P2 --> P4[4 DC VM and OPNsense forward]
     P4 --> P5[5 Human account in AD]
+    P3 --> P6
     P5 --> P6[6 TrueNAS AD join SMB SSH]
     P5 --> P7[7 Switch mail]
     P6 --> P8[8 NAS data move and switch]
@@ -626,6 +641,7 @@ graph TD
 - 2 の前提は、spec `nextcloud-k3s-migration` のタスク 8.5・9・10.1 の完了(System Flows の「`sdc` の移設」)。10 の前提は同 spec のタスク 10(VM 105 の撤去)の完了。
 - 2 は hp-z440 の停止を伴う。Nextcloud、Garage、PBS、NAS、gitea、hp-z440 の他のゲストが止まる。
 - DC の VM の zvol は `zfs-pool` に置くので、4 は 2 の後になる。
+- 6 の前提は、3(PBS の移行)の完了と、DC の退避が PBS に現れ `samba-tool domain backup restore` で展開できたこと(Testing Strategy の同じ項目)。根拠: 6 以降は SMB と SSH の認証が DC に依存し、9 の後は AD 以外の経路が残らない。退避の無い間に DC を失うとドメインの作り直しになる。
 - 6・7 は互いに依存しない。10 は 2 以降で、VM 105 の撤去の後ならいつでもよい。
 - 切り戻し: 7 は変更の revert で Kanidm に戻る。8 は VM 201 の撤去の前なら参照先を戻せる。2 の後に hp-z440 へ `sdc` を戻すことは想定しない(TrueNAS の上で `zpool export` すれば戻せるが、iSCSI の構成を外す必要がある)。
 
@@ -633,11 +649,11 @@ graph TD
 1. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.20` へ転送する Query Forwarding(type forward)を足す。
 2. Infisical の `prod` に、Data Contracts の新しいキーを登録する(`TF_VAR_truenas_api_key` は 3 の後)。
 3. Gen10 に TrueNAS CE 25.10.8 を入れ(`192.168.1.10`)、初期のネットワークとローカルの `truenas_admin` を設定し、API キーを発行する。HCP Terraform に `truenas` ワークスペースを作る。作業機の `known_hosts` に n100 の旧ホスト鍵が `192.168.1.10` で残っていると、TrueNAS への初回の SSH でホスト鍵の不一致になる。TrueNAS は Ansible の対象ではないので `refresh_known_hosts.yml` は効かない。運用者がその 1 行を消してから接続する。
-4. `sdc` の移設: hp-z440 の feature の確認、ゲストの停止、各マウント先の件数とサイズの記録、PVE のストレージ `zfs-pool` の無効化(`pvesm set zfs-pool --disable 1`)、VM 152 と VM 201 のディスクの取り外し(適用の前に `terraform plan` で replace が出ないことを確かめ、適用の後に `unusedN` とボリュームの残りを確かめる)、LXC 202 の停止(`mp0` と `zfs_pools` は 4b まで変えない)、`zpool export`、一定時間(pvestatd の周期より長く)おいてから `zpool list` に `zfs-pool` が出ないことの確認、hp-z440 の停止と HDD の移設、TrueNAS の UI での import、`terraform import`、PVE のストレージ `zfs-pool` の登録の削除。
+4. `sdc` の移設: hp-z440 の feature の確認、ゲストの停止、各マウント先の件数とサイズの記録、代わりの無いデータ 3 つの `local-lvm` の一時 LV への複製と一致の確認(Nextcloud 以外。TrueNAS の import の後、突き合わせが一致してから一時 LV とスナップショットを消す)、PVE のストレージ `zfs-pool` の無効化(`pvesm set zfs-pool --disable 1`)、VM 152 と VM 201 のディスクの取り外し(適用の前に `terraform plan` で replace が出ないことを確かめ、適用の後に `unusedN` とボリュームの残りを確かめる)、LXC 202 の停止(`mp0` と `zfs_pools` は 4b まで変えない)、`zpool export`、一定時間(pvestatd の周期より長く)おいてから `zpool list` に `zfs-pool` が出ないことの確認、hp-z440 の停止と HDD の移設、TrueNAS の UI での import、`terraform import`、PVE のストレージ `zfs-pool` の登録の削除。
 4b. PBS のデータストアの移行の `mp0` の切り替え(LXC 202 は 4 から停止したまま): 先に実機を `pct set 202 -mp0` で変え、Terraform の宣言を合わせ、適用の前に `terraform plan` で LXC 202 に replace が出ないことを確かめる(出たら適用せず止める。未検証)。戻すときは `pct set 202 -mp0` で元の設定に戻す。
 5. DC の VM に Debian 13 を netinst の ISO から入れる(TrueNAS の VM の表示から)。
 6. 利用者の作成: DC 上で `samba-tool user create <name> --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000` を実行し、利用者自身がパスワードを設定する。
-7. `sdb` の移設: VM 105 の撤去の確認、hp-z440 の停止と HDD の移設、(場合 A)`zfs-backup` の import と `terraform import`。
+7. `sdb` の移設: VM 105 の撤去の確認、(場合 A)移設前の記録、PVE のストレージ `zfs-backup` の無効化、VM 152 からの zvol の取り外し(適用の前に `terraform plan` で replace と destroy が出ないことを確かめ、適用の後に `unusedN` と zvol の残りを確かめる)、`zpool export zfs-backup`、一定時間おいてから `zpool list` に出ないことの確認、hp-z440 の停止と HDD の移設、(場合 A)`zfs-backup` の import と `terraform import`、PVE のストレージ `zfs-backup` の登録と Terraform の `proxmox_storage_zfspool` の宣言の削除。
 8. 統合テストの `idtest` の作成と削除(本番の変更なので、実施の前に承認を取る)。
 
 ## 決定
@@ -653,3 +669,6 @@ graph TD
 - D-5: DC の VM は `192.168.1.20`。発言は「20の方がnasの物理ホストときれいに分かれていると思うのですが」(その前に「proxmoxのゲストでもないしLXCでもないのでは？」)。空きは 2026-12-10 に、作業機と hp-z440 からの ping(応答なし)、hp-z440 の ARP(INCOMPLETE)、OPNsense の ARP 表(記載なし)、リポジトリ(記載なし)で確かめた
 - Q-12: `sdc` の移設で hp-z440 と一緒に VM 105 が止まることを、関門 A2 の外の停止として許す。発言は「廃止予定なのにそんなモノ配慮する必要ある？」、続けて案(VM 105 の前提を置かず、`onboot: 0` で停止したまま残す)に「その案で」
 - Q-13: `sdc` の移設の前提に、spec `nextcloud-k3s-migration` のタスク 10.1 の完了を足す。発言は「逆に何で足してないんですか？」
+
+設計レビューの指摘を受けて直したもの(ユーザーの発言ではない):
+- R3-1: 3 回目の設計レビューの指摘を受け、`sdc` の移設の前に代わりの無いデータを `local-lvm` へ一時的に複製すること、場合 A を `sdc` と同じ手順にすること、P6 の前提に P3 と DC の退避の復元の確認を足すことを決めた
