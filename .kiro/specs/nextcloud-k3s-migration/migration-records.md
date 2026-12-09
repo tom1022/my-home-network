@@ -429,3 +429,8 @@ CLI で判定できない項目: BruteForceThrottler と ForwardedForHeaders は
 - ローカルパスワードログインの拒否: `POST /login`、`POST /login?direct=1`、`POST /index.php/login` はいずれも 403。利用者のパスワード (Basic) での WebDAV の `PROPFIND` は 401。`GET /login` は 302 (OIDC へ)。
 - OIDC: 運用者が Kanidm でログインし、移行したファイルが見えることを運用者が確認した (`last_seen` は 2026-12-09T14:41:08Z)。
 - アカウント: `oc_users` は付け替え後のアカウントだけで、新しいアカウントは作られていない。`oc_user_oidc` は 0 行で、7.2 のリハーサルの記録と同じ (既存のアカウントに結びつくログインは user_oidc の行を作らない)。
+
+## 一時 MariaDB の撤去 (タスク 8.7、2026-12-09)
+
+- 変換と行数の突き合わせは 8.3 の記録に済んでいる。`migration-mariadb.yaml` を `kustomization.yaml` の `resources` からも消した (gitops-apps `1345c1f`)。ArgoCD の Application `nextcloud` は `prune: true`、`selfHeal: true`。kubectl での直接の削除はしていない。
+- 反映後、`nextcloud` namespace に MariaDB の Deployment、Service、PVC、Secret、ConfigMap、StatefulSet は無い (一時 MariaDB の Pod は `emptyDir` のみで PVC を持たなかった)。gitops-apps に `maria` を含む記述は残っていない。

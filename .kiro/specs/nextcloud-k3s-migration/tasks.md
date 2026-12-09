@@ -311,7 +311,7 @@
   - 完了時、利用者が `cloud.fickledev.com` を使える状態で、再実測の結果が記録に残っている
   - _Requirements: 5.7, 5.8_
 
-- [ ] 8.7 一時 MariaDB を撤去する
+- [x] 8.7 一時 MariaDB を撤去する
   - 変換と行数の記録が済んだ後に、一時 MariaDB の宣言を `kustomization.yaml` からも消す commit を積む
   - 完了時、`nextcloud` namespace に MariaDB の資源が無く、宣言にも残っていない
   - _Requirements: 12.10_
