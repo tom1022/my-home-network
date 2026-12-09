@@ -4,7 +4,7 @@
 - **Feature**: `unified-identity-directory`
 - **Discovery Scope**: Complex Integration(Samba AD DC と TrueNAS の構築、NAS とメール基盤の認証の移し替え、HDD の移設と NAS のデータ移行)
 - **Key Findings**:
-  - TrueNAS 本体は AD DC の機能を持たない。DC は TrueNAS 25.10 の VM(libvirt)に置ける。LAN ポートが 1 本の Gen10 では、ホストの IP をブリッジへ移し、VM をブリッジ接続にする。TrueNAS を自身の上の DC に参加させる構成は循環依存で、起動時に AD が一時的に FAULTED になる
+  - TrueNAS 本体は AD DC の機能を持たない。DC は TrueNAS 25.10 の VM(libvirt)に置ける。Gen10 の NIC は 2 つ(2026-12-10 に実測)で、DC の VM をつなぐ LAN 側の `enp2s0f0` では、ホストの IP をブリッジへ移し、VM をブリッジ接続にする。TrueNAS を自身の上の DC に参加させる構成は循環依存で、起動時に AD が一時的に FAULTED になる
   - docker-mailserver v16.0.0 は Samba AD を相手にしても、既定の `auth-ldap.conf.ext` を空にする `user-patches.sh` が要らない。公式の上書き経路 `dovecot.cf`(→ `local.conf`)で、既定の `passdb ldap` に `bind = yes` を足し、`fields` の `user` と `password` の 2 値を上書きすれば、認証が成立し、エラーも出ない
   - 「利用者」と「サービスアカウント」の区別は、グループではなく RFC2307 の `uidNumber` 属性の有無で付けられる。Keycloak の `customUserSearchFilter`、Dovecot / Postfix のフィルタ、NAS の winbind(`idmap_ad`)のすべてで同じ規則が効くことを実験で確かめた
   - TrueNAS CE 25.10.8 は、AD 参加中の SSH を `pam_winbind` で受ける。AD の利用者のパスワードでの SSH は、AD のグループを SSH の `password_login_groups` に入れると許される(middleware のソースで確認、実機では未検証)。Enterprise に限る分岐は SSH には無く、Enterprise に限られるのは Web UI と API へのログイン(`ds_auth`)だけ
@@ -44,7 +44,7 @@
   - TrueNAS の middleware のディレクトリサービスとアラートのソース
 - **Findings**:
   - TrueNAS 本体に AD DC の機能は無い。FreeNAS 11.3 で削除され、現行版の Samba は DC のロールなしでビルドされている。
-  - VM(libvirt)は 25.10 で正式な機能。NIC はブリッジか macvlan で、macvlan ではホストから VM に届かない。NIC が 1 本の場合は、ホストの IP を外してブリッジを作り、IP をブリッジへ移す。
+  - VM(libvirt)は 25.10 で正式な機能。NIC はブリッジか macvlan で、macvlan ではホストから VM に届かない。VM をつなぐ NIC では、ホストの IP を外してブリッジを作り、IP をブリッジへ移す(Gen10 は NIC が 2 つで、ブリッジにするのは LAN 側の `enp2s0f0` だけ)。
   - 25.10 の Containers(Incus)は実験的な機能で、本番での利用は推奨されていない。
   - Apps(Docker)で DC を動かすには特権コンテナが要る。ZFS への `security.*` xattr の書き込みは確認できていない。
   - 公式の Terraform プロバイダ `truenas/truenas`(v1.0、25.10 以降に対応)に `truenas_vm`、`truenas_vm_device`、`truenas_app` がある。
@@ -65,12 +65,13 @@
   - Postfix の `virtual_mailbox_maps`(`LDAP_QUERY_FILTER_USER=(&(objectClass=user)(mail=%s)(uidNumber=*))`)は、利用者のアドレスで 1 件、サービスアカウントで 0 件を返した。
 - **Implications**: `user-patches.sh` は撤去する。`dovecot.cf` で既定ブロックの 2 値を上書きする形は、ファイルの打ち消しではなく上流の公式の上書き経路の範囲なので、要件 5.4 を満たす。
 
-### k3s の Dovecot 2.4.0 の LDAP 認証とアドレス解決(実験)
+### k3s の Dovecot の LDAP 認証とアドレス解決(実験。2.4.0 と 2.4.5)
 - **Context**: `mailbox` は docker-mailserver ではなく素の Dovecot。要件 5.3 のアドレス解決を Samba AD で行えるか。
-- **Sources Consulted**: 実験: `docker.io/dovecot/dovecot@sha256:d37fe58e...`(`gitops-apps/apps/mailbox/deployment.yaml` の固定値と同じダイジェスト、2.4.0)
+- **Sources Consulted**: 実験: `docker.io/dovecot/dovecot@sha256:d37fe58e...`(2.4.0。`gitops-apps/apps/mailbox/deployment.yaml` の当時の固定値)。再実験: 同じファイルの現在のイメージ(gitops-apps の origin/main `8c885f6`、`apps/mailbox/deployment.yaml` L53)`dovecot@sha256:6b9904b2…`(`dovecot --version` は `2.4.5 (0cbb641)`)
 - **Findings**:
   - `passdb ldap { ldap_auth_dn; ldap_auth_dn_password; bind = yes; passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*)) }` で、検索してから bind する方式が成立した(誤パスワードは拒否、サービスアカウントは拒否)。
   - `userdb ldap` を `userdb_ldap_filter = (&(objectClass=user)(uidNumber=*)(|(sAMAccountName=%{user | username})(mail=%{user})))`、`fields { user = %{ldap:sAMAccountName | lower}; home = /srv/vmail/%{ldap:sAMAccountName | lower} }` にすると、`bob`・`bob@exp.test`・`BOB` のいずれも利用者 `bob` と同じ home に解決し、存在しないアドレスとサービスアカウントは `doesn't exist` になった。
+  - 2.4.5 での再実験: 上の実験を Samba 4.22.11 の DC と再現し、結果は 2.4.0 と同じだった。`doveadm user` で `bob`・`bob@exp.test`・`BOB` は `user=bob`、存在しないアドレスと `uidNumber` の無いサービスアカウントは not found。`doveadm auth test` は正しいパスワードで成功、誤りは `Password mismatch (for LDAP bind)`、サービスアカウントは失敗。差分: 平文の LDAP で、DC 側に `ldap server require strong auth = no` を足して行った。
   - docker-mailserver の実験では `ldap_auth_dn_password` をグローバル(トップレベル)に置いて `passdb ldap` の検索に使われたので、グローバルの値はブロックへ継承される。
 - **Implications**: k3s 側は、LMTP の宛先アドレスと IMAP のログイン名の両方を、Samba AD の `sAMAccountName` に正規化してから home を決める。「ローカル部 = アカウント名」の約束は不要になる。検索用の資格情報は、Secret から描画した設定ファイルとして `conf.d` に置く。
 
@@ -153,6 +154,9 @@
   - ARP の実測(OPNsense と hp-z440): `.11` は VM 105 の MAC(`bc:24:11:3b:60:ef`)、`.12` は VM 110(tv)の MAC(`bc:24:11:9d:66:90`)。`ansible/inventory/host_vars/pbs/main.yml` の `pbs_backup_excluded_targets` にある VM 110 の `ip: 192.168.1.11` とは食い違っている。
   - TrueNAS のインターフェース(2026-12-10、API の `GET /api/v2.0/interface`): `enp2s0f0` は `192.168.1.10/24`、MTU 既定、リンク up、ブリッジ未作成。`enp2s0f1` は `172.16.0.10/24`、MTU 9000、リンク down(未結線)。172.16 側の利用者は k3s-agent-z440 `172.16.0.152`、nas(VM 201)`172.16.0.201`、PBS(LXC 202)`172.16.0.202`、hp-z440 `172.16.0.2`、n100 `172.16.0.3`。
   - `192.168.1.5`・`192.168.1.10`・`172.16.0.5` は、hp-z440 からの ping に応答せず ARP は FAILED、OPNsense の ARP 表に無い。`192.168.1.10` は OPNsense の `config.xml`、hp-z440 と n100 の `/etc/hosts`・`corosync.conf`・`storage.cfg`・`/etc/network/interfaces`、両リポジトリの稼働中の構成のどこにも無い(過去の spec の記録にだけ残る)。`192.168.1.20` はリポジトリに無く、作業機と hp-z440 からの ping に応答せず、hp-z440 の ARP は INCOMPLETE、OPNsense の ARP 表にも無い。
+  - Gen10 の TrueNAS の実測(2026-12-10、API): uid 994 と gid 992 は未使用で、`nextcloud-nfs` を作れる。CPU は AMD Opteron X3216(2 コア)、メモリは 7.4GiB、`vm/supports_virtualization` は true。
+  - VM 201 の `/srv/nas-data`(2026-12-10、`lsblk`): `sdb1`(ext4)で、FS のラベルが無い。`ansible/roles/nas/tasks/main.yml` L2-12 は `storage_disk_items` を固定で渡し、`mount_opts` の経路が無く、ラベルが無いときの代わりの探し方は SCSI アドレス(iSCSI のディスクには当たらない)。
+  - SMB と SSH の利用者の所在: `192.168.1.0/24` と `192.168.20.0/24`。OPNsense の既存の規則(2026-12-10 に `pfctl -sr` で実測)は、`vlan0.1.30`(192.168.20.0/24)から `vlan0.1.10` のネットワーク(192.168.1.0/24)へプロトコルを限らず pass。名前解決は OPNsense 自身(53 番)で、Query Forwarding が効く。OPNsense の変更は要らない。
 - **Implications**:
   - `sdc` には要件 9.2 の 3 役割のほかに、現 NAS のデータ(`vm-201-disk-0`)がある。`sdc` を移すと VM 201 は hp-z440 で自分のデータを失うので、NAS のデータの移行(要件 7)は `sdc` の移設と同じ作業の流れに入る。
   - NAS の共有の消費者は Nextcloud だけでなく gitea(LXC 200)もある。VM 201 を撤去する前に、gitea の NFS の参照先も TrueNAS へ移す必要がある。

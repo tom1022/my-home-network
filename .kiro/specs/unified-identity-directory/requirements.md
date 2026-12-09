@@ -8,7 +8,7 @@ Samba AD DC を全サービスのアカウントの源とし、HPE MicroServer G
 
 現在の IdP である Kanidm は Kerberos・NT ハッシュ・LDAP 書き込みを持たず、LDAP は bind と search だけを提供する。そのため SMB はログインパスワードで認証できず、メールは Kanidm のアプリケーションパスワードで LDAP bind する経路になっている。これらはログインパスワードとは別の資格情報であり、統一の要件を満たさない。
 
-本 spec は統合アカウントの源を Samba AD DC とし、SMB・LDAP・Kerberos を Samba AD が担う。Proxmox クラスタには新しい VM を置く余裕が無いため、DC は HPE MicroServer Gen10 に導入する TrueNAS 上の VM に置き、NAS と DC を TrueNAS でまとめて管理する。Gen10 はメモリ 8GB、LAN ポート 1 本である。NAS は TrueNAS に移り、Samba AD のアカウントで SMB と SSH を受ける。メール基盤は Samba AD に LDAPS で直接つなぐ。OIDC と Passkey(Keycloak)は spec `keycloak-oidc` が扱い、それまでは Kanidm が OIDC を担う。
+本 spec は統合アカウントの源を Samba AD DC とし、SMB・LDAP・Kerberos を Samba AD が担う。Proxmox クラスタには新しい VM を置く余裕が無いため、DC は HPE MicroServer Gen10 に導入する TrueNAS 上の VM に置き、NAS と DC を TrueNAS でまとめて管理する。Gen10 はメモリ 8GB、NIC 2 つ(LAN 側とストレージ側)である。NAS は TrueNAS に移り、Samba AD のアカウントで SMB と SSH を受ける。メール基盤は Samba AD に LDAPS で直接つなぐ。OIDC と Passkey(Keycloak)は spec `keycloak-oidc` が扱い、それまでは Kanidm が OIDC を担う。
 
 ## Boundary Context
 - **In scope**:
