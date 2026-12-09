@@ -114,7 +114,7 @@ ansible/roles/iscsi_initiator/
 ├── templates/iscsi-mount-guard.conf.j2  # マウント前提の systemd drop-in(k3s-agent.service、pve-container@202.service)
 ├── templates/ct-start.service.j2        # `pct start` を包んだ oneshot(pbs-ct-start.service、hp-z440 だけ)
 └── handlers/main.yml
-ansible/playbooks/iscsi_initiator.yml
+ansible/playbooks/iscsi_initiator.yml     # role iscsi_initiator の後に、hp-z440 だけ role storage_disk(storage_disk_items: iscsi_initiator_storage_disks)で pbs-store を作ってマウントする
 ```
 
 ### Modified Files
@@ -122,12 +122,13 @@ ansible/playbooks/iscsi_initiator.yml
 - `ansible/inventory/host_vars/k3s-agent-z440/main.yml` — 接続する target(`nextcloud`、`garage-data`、`sdb` の段階で `nextcloud-backup`)。iSCSI のディスクの `agent_data_disks` に `mount_opts: "_netdev,nofail"`。`iscsi_initiator_recover_units: [k3s-agent.service]`。場合 B で `nc-backup` を足す
 - `ansible/inventory/host_vars/nas/main.yml` — 接続する target(`nas-data`)、`nas_data_mount_opts: "_netdev,nofail"`
 - `ansible/roles/nas/{tasks/main.yml,defaults/main.yml}` — `storage_disk_items` に `mount_opts: "{{ nas_data_mount_opts }}"` を足し、defaults を `defaults` にする
-- `ansible/inventory/host_vars/hp-z440/main.yml` — `host_health_zfs_pools` から `zfs-pool` を外し、`host_health_zfs_scrub_enabled` を false にする。target `pbs-datastore` と `/mnt/pbs-datastore` のマウント(`storage_disk_items`、ラベル `pbs-store`、`_netdev,nofail`)。`iscsi_initiator_recover_units: [pbs-ct-start.service]`、`iscsi_initiator_ct_start: 202`
+- `ansible/inventory/host_vars/hp-z440/main.yml` — `host_health_zfs_pools` から `zfs-pool` を外し、`host_health_zfs_scrub_enabled` を false にする。target `pbs-datastore` と `/mnt/pbs-datastore` のマウント(`storage_disk_items`、ラベル `pbs-store`、`_netdev,nofail`)。`iscsi_initiator_recover_units: [pbs-ct-start.service]`、`iscsi_initiator_ct_start: 202`。`pbs-store` の項目は `iscsi_initiator_storage_disks` に置く(hp-z440 には `storage_disk` を実行する play が無いので、`iscsi_initiator.yml` が login の後に実行する)
 - `ansible/inventory/host_vars/pbs/main.yml` — `k3s-agent-z440` の `backup_excluded_disks` から `scsi2` を外す(ディスクごと VM から外れる)。`zfs-pool` に触れるコメントを直す
 - `ansible/roles/storage_disk/tasks/provision.yml` — 新しく作る iSCSI のディスク(`pbs-store`、場合 B の `nc-backup`)を SCSI アドレスでなく `by_path` の glob で特定できるようにする(項目に `by_path` を任意で足す。指定時は `scsi_address` の glob の代わりに使う)
-- `ansible/playbooks/site.yml` — `iscsi_initiator.yml` を import する
+- `ansible/playbooks/site.yml` — `iscsi_initiator.yml` を `nas.yml` より前に import する(VM 201 の再構築で、iSCSI の login の前に `nas` role がディスクを探して失敗しないように)
 - `terraform/modules/container/{main.tf,variables.tf}` — `start_on_boot`(既定 true)を足して `proxmox_virtual_environment_container` に渡す
-- `terraform/locals.tf` — `pbs` に `start_on_boot = false`。`sdc` の段階で VM 152 と VM 201 の `zfs_pools` を空にする。PBS の移行の段階で `containers.pbs.zfs_pools` を外し `container_bind_mounts` に `/mnt/pbs-datastore` → `/mnt/zfs-pool-0` を足す。`sdb` の場合 A で `datastore_disks.restic_local` を消す
+- `terraform/locals.tf` — `pbs` に `start_on_boot = false`。`sdc` の段階で VM 152 と VM 201 の `zfs_pools` を空にする。PBS の移行の段階で `containers.pbs.zfs_pools` を外す。`sdb` の場合 A で `datastore_disks.restic_local` を消す
+- `terraform/terraform.tfvars` — PBS の移行の段階で、`container_bind_mounts` に `pbs` を足す(`/mnt/pbs-datastore` → `/mnt/zfs-pool-0`。既存の `gitea` の要素と同じ 5 属性 `volume`・`path`・`backup = false`・`shared = false`・`read_only = false`。変数は `map(any)` なので属性の組を揃える)
 - `terraform/` の `proxmox_storage_zfspool` の `zfs-backup`(場合 A、spec `nextcloud-k3s-migration` が足したもの) — `sdb` の移設の後に消す
 - `.github/workflows/ci.yml` — Terraform の matrix に `terraform-truenas` を足す
 - `scripts/check_host_address_drift.py` とそのテスト — TrueNAS(`192.168.1.10`)が Terraform の `locals` に無いホストとして扱われることを確かめ、必要なら `STATIC_UNMANAGED_HOSTS` に足す
@@ -148,10 +149,12 @@ sequenceDiagram
     Op->>G: stop nextcloud and garage workloads
     Op->>N: stop nas services
     Op->>Z: record file count and size of each mount
-    Op->>Z: copy irreplaceable data to temporary LV and verify
-    Op->>Z: disable pve storage zfs-pool
+    Op->>G: set fstab nofail and umount sdc filesystems
+    Op->>N: set fstab nofail and umount nas-data
+    Op->>Z: copy irreplaceable data to temporary LV via zfs clone and verify
     Op->>Z: plan then remove zfs-pool disks from vm 152 and vm 201
     Op->>Z: stop lxc 202 and keep mp0 as is
+    Op->>Z: disable pve storage zfs-pool
     Op->>Z: zpool export zfs-pool
     Op->>Z: wait and confirm zfs-pool is not listed
     Op->>Z: shutdown and move sdc to Gen10
@@ -171,13 +174,16 @@ sequenceDiagram
 - hp-z440 の手順(順序が要る。PVE の `activate_storage` は有効なストレージのプールを pvestatd から import し直すため):
   1. `zpool get all zfs-pool` で 2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない
   2. 各マウント先のファイル数と使用量を記録する(Validation の基準)。同じ段階で VM 201 の `/srv/nas-data`(`sdb1`、ext4、ラベル無し)に `e2label /dev/sdb1 nas-data` でラベルを付ける(ext4 はマウント中でも付けられる。iSCSI のディスクを SCSI アドレスでは見つけられないため)
-  3. 代わりの無い 3 つを一時 LV へ複製する: 対象の zvol のスナップショットを hp-z440 の上で読み取り専用でマウントし(xfs は `nouuid`)、`rsync -aHAX` で写し、ファイル数と合計サイズの一致を確かめる
-  4. `pvesm set zfs-pool --disable 1`
-  5. VM 152 と VM 201 の `zfs_pools` を空にする。適用の前に `terraform plan` を関門にする: VM は in-place の更新だけで replace と destroy が出ず、差分が `scsiN` の取り外しだけであること。bpg/proxmox 0.111.1 の取り外しは `delete=scsiN` で `unusedN` にするだけで、ボリュームは消えない([vm.go L6489-L6523](https://github.com/bpg/terraform-provider-proxmox/blob/v0.111.1/proxmoxtf/resource/vm/vm.go#L6489-L6523))。適用の後に `qm config` に `unusedN`、`zfs list` に zvol が残ることを確かめる。replace が出たら適用せずに止める
-  6. `pct shutdown 202`。`mp0` と `containers.pbs.zfs_pools` は変えない(`mount_point` の変更は ForceNew で、LXC 202 が replace され rootfs が消える)。`mp0` に触れるのは PbsDatastore の「`mp0` の切り替え」まで
-  7. `zpool export zfs-pool`
-  8. pvestatd の周期より長くおいてから、`zpool list` に `zfs-pool` が出ないことを確かめる
-  9. hp-z440 を停止し、`sdc` を Gen10 へ移す
+  3. fstab を移設後の形にする: `setup_agent_storage.yml`(k3s-agent-z440)と `nas.yml`(VM 201)を適用し、`sdc` の各ディスクの fstab の opts を `_netdev,nofail` にする。根拠: 今の fstab は `defaults`(`storage_disk/tasks/provision.yml` の `mount_opts | default('defaults')`)で、ディスクを外した後の VM の起動で `local-fs.target` が失敗して emergency mode に落ち、SSH も Ansible も届かなくなる。iSCSI の接続はまだ無いので、この段階では `iscsi_initiator` は適用しない
+  4. ゲストの中で `sdc` の FS を外す: k3s-agent-z440 で `k3s-agent.service` を止めて `/var/lib/nextcloud` と `/var/lib/garage-data` を `umount` し、VM 201 で `nas` のサービス(smbd、nfs-server)を止めて `/srv/nas-data` を `umount` する。根拠: マウント中の FS のスナップショットはログ・ジャーナルの回復を要する状態で、読み取り専用のデバイスでは xfs は回復を拒否し(linux v6.12 `fs/xfs/xfs_log_recover.c` L3438-3442)、ext4 はマウントに失敗する(`fs/ext4/super.c` L6000-6008)。次の手順のディスクの取り外しを、マウント中のディスクに対して行わないためでもある
+  5. 代わりの無い 3 つを一時 LV へ複製する: 対象の zvol のスナップショットを取り、`zfs clone` で書き込みのできる zvol にして hp-z440 の上でマウントし(スナップショットのデバイスは `snapdev` の既定 `hidden` で `/dev/zvol` に現れないため。xfs は `nouuid`)、`rsync -aHAX` で写し、ファイル数と合計サイズの一致を確かめる。写し終えたら clone を外して消す
+  6. VM 152 と VM 201 の `zfs_pools` を空にする。適用の前に `terraform plan` を関門にする: VM は in-place の更新だけで replace と destroy が出ないこと。plan の表示は、`modules/vm/main.tf` がディスクを zfs の動的ブロック → lvm の動的ブロックの順に並べ、state がその順を保つため、「`disk[1]` の interface・size・datastore が変わり、後ろの要素が消える」形になる。実際の適用は interface をキーにした `delete=scsiN` で、`unusedN` にするだけでボリュームは消えない([vm.go L6489-L6523](https://github.com/bpg/terraform-provider-proxmox/blob/v0.111.1/proxmoxtf/resource/vm/vm.go#L6489-L6523))。そのため関門は「replace と destroy が無く、適用後の interface の集合が `zfs-pool` の分を除いたものになる」とし、適用の後に `qm config` に `unusedN`、`zfs list` に zvol が残ることを確かめる。replace が出たら適用せずに止める
+  7. `pct shutdown 202`。`mp0` と `containers.pbs.zfs_pools` は変えない(`mount_point` の変更は ForceNew で、LXC 202 が replace され rootfs が消える)。`mp0` に触れるのは PbsDatastore の「`mp0` の切り替え」まで
+  8. `pvesm set zfs-pool --disable 1`(ディスクの取り外しと LXC 202 の停止の後、export の直前に行う)
+  9. `zpool export zfs-pool`
+  10. pvestatd の周期より長くおいてから、`zpool list` に `zfs-pool` が出ないことを確かめる
+  11. hp-z440 を停止し、`sdc` を Gen10 へ移す
+- 移設から PBS の移行の完了まで、`terraform/` を適用しない。根拠: `modules/container/main.tf` は `started = var.start` で、`main.tf` は `start = true` を渡すので、LXC 202 を止めている間の適用は LXC 202 を起動する。適用が要るときは、plan に LXC 202 の `started` の差分が無いことを関門にする
 - TrueNAS の手順: UI で `zfs-pool` を import し、`truenas_pool` と既存の zvol を `terraform import` してから、iSCSI の target と extent を適用する(TrueNasHost の「初回の構築の順序」)。
 - 移設の後: 消費者が iSCSI に login し、ラベルで元のマウント先にマウントする。Validation の突き合わせが一致してから、一時 LV とスナップショットを消し、PVE のストレージ `zfs-pool` の登録を消す(`terraform/` が管理していない手作業)。
 - `sdc` の移設から PBS の移行までの間、LXC 202 は停止したままで、vzdump は止まる。
@@ -322,7 +328,7 @@ graph TD
 | `zfs-pool/vm-152-disk-0` | `garage-data` | k3s-agent-z440(`172.16.0.152`) | `/var/lib/garage-data`(`garage-data`) | vzdump から外れ、TrueNAS の日次スナップショット(7 世代)で置き換える |
 | `zfs-pool/vm-201-disk-0` | `nas-data` | nas(`172.16.0.201`) | `/srv/nas-data`(`nas-data`) | vzdump から外れる。spec `unified-identity-directory` の NAS の移行までの間 |
 | `zfs-pool/pbs-datastore`(新設、600G) | `pbs-datastore` | hp-z440(`172.16.0.2`) | `/mnt/pbs-datastore`(`pbs-store`) | PbsDatastore |
-| `zfs-backup/nextcloud-backup` | `nextcloud-backup` | k3s-agent-z440(`172.16.0.152`) | `/var/lib/nextcloud-backup` | NextcloudBackupTarget |
+| 場合 A は PVE が作った `zfs-backup/vm-152-disk-N`、場合 B は `zfs-backup/nextcloud-backup` | `nextcloud-backup` | k3s-agent-z440(`172.16.0.152`) | `/var/lib/nextcloud-backup` | NextcloudBackupTarget |
 
 - iSCSI: portal は `172.16.0.10:3260` で、listen も `172.16.0.10` に限る。target ごとに許可する initiator(IQN)と接続元(`/32`)を絞る。CHAP は使わない(172.16 の閉じたセグメントの中で、接続元と IQN で絞る)。extent の type は DISK、path は `zvol/<pool>/<zvol>`。
 - 消費者のマウント: iSCSI のディスクの各エントリに `mount_opts: "_netdev,nofail"` を足す。既存のディスクは FS のラベルで見つかる(`storage_disk` role は先にラベルで探す)。新しく作るディスク(`pbs-store`、場合 B の `nc-backup`)は `by_path` で特定して FS を作る。
@@ -352,8 +358,9 @@ graph TD
 - 一時の NFS の共有: `truenas_nfs_share` で `/mnt/zfs-pool/subvol-202-disk-0`、読み取り専用、Maproot root、許可するホストは `172.16.0.2` だけ。移行の完了で宣言から消す。
 - `mp0` の切り替え(ユーザーの決定。発言は「q11 推奨で」):
   1. 先に実機を変える。LXC 202 を止めたまま(`sdc` の移設で停止済み)、`root@pam` で `pct set 202 -mp0 /mnt/pbs-datastore,mp=/mnt/zfs-pool-0` を実行する。稼働中に実行すると pending に残る(`LXC/Config.pm` L1972-2027)。bind mount は vzdump に含まれないので `backup` と `shared` は付けない。旧ボリュームは `unusedN: zfs-pool:subvol-202-disk-0` として残る。bpg/proxmox v0.111.1 の LXC のリソースは `unusedN` を解釈しないので([containers_types.go L1126-1160](https://github.com/bpg/terraform-provider-proxmox/blob/v0.111.1/proxmox/nodes/containers/containers_types.go#L1126-L1160))、差分にならない
-  2. Terraform の宣言を実機に合わせる: `containers.pbs.zfs_pools = [500]` を外し、`container_bind_mounts`(`backup = false`、`shared = false`)で `/mnt/pbs-datastore` → `/mnt/zfs-pool-0` を宣言する
-  3. 適用の前に `terraform plan` を実行し、LXC 202 に replace が出ないことを関門にする。出たら適用せずに止める。実機での plan の結果は未実測で、この関門で確かめる
+  2. `pbs-ct-start.service`(`pct start 202`)で LXC 202 を起動し、PBS の `verify` を通す
+  3. Terraform の宣言を実機に合わせる: `locals.tf` の `containers.pbs.zfs_pools = [500]` を外し、`terraform.tfvars` の `container_bind_mounts` に `pbs`(gitea と同じ 5 属性)を足し、`start_on_boot = false` を足す
+  4. LXC 202 の起動の後に `terraform plan` を実行し、LXC 202 に replace が出ず、`started` の差分も無いことを関門にする。出たら適用せずに止める。実機での plan の結果は未実測で、この関門で確かめる
   - 戻し方: `pct set 202 -mp0` で元の設定に戻す。`ignore_changes` は使わない(このモジュールを gitea の LXC と共用している)。
 - 移設の後の取り直し: vzdump と `mail_backup` の次の実行が成功することを確かめる(決定 Q-14)。
 
@@ -375,9 +382,9 @@ graph TD
 - 前提(3.4): System Flows の「`sdb` の移設」。
 - 場合 A(spec `nextcloud-k3s-migration` のタスク 11 が完了済み、3.5): `sdc` と同じ安全手順で `zfs-backup` を移す。
   1. 移設前の記録(各マウント先のファイル数と使用量)
-  2. `pvesm set zfs-backup --disable 1`
-  3. VM 152 から `zfs-backup` の zvol を外す(`datastore_disks.restic_local` を消す)。適用の前に `terraform plan` を関門にする(VM は in-place の更新だけ、差分は対象の `scsiN` の取り外しだけ)。適用の後に `unusedN` と zvol の残りを確かめる
-  4. `zpool export zfs-backup`
+  2. `agent_data_disks` の退避先の項目に `_netdev,nofail` を足して `setup_agent_storage.yml` を適用し、退避の CronJob を止めて `/var/lib/nextcloud-backup` を `umount` する(`sdc` の手順 3・4 と同じ理由)
+  3. VM 152 から `zfs-backup` の zvol を外す(`datastore_disks.restic_local` を消す)。関門は `sdc` の手順 6 と同じ。適用の後に `unusedN` と zvol の残りを確かめる
+  4. `pvesm set zfs-backup --disable 1` の後、`zpool export zfs-backup`
   5. pvestatd の周期より長くおいてから、`zpool list` に出ないことを確かめる
   6. hp-z440 を停止し、`sdb` を Gen10 へ移して UI で import し、`terraform import` する。zvol を target `nextcloud-backup` で k3s-agent-z440 に出し、同 spec のタスク 11.4 で決めたラベルで `/var/lib/nextcloud-backup` にマウントする
   7. 移設の後に、PVE のストレージ `zfs-backup` の登録と Terraform の `proxmox_storage_zfspool` の宣言を消し、`host_health_zfs_pools` から `zfs-backup` を外す
@@ -459,7 +466,7 @@ graph TD
     P2 --> P4[4 sdb move]
     P2 --> UID[unified-identity-directory DC and NAS]
 ```
-- 1 は `sdc` の移設の前に行う(API キー、`enp2s0f1` の結線、ネットワーク・SSH・NFS・iSCSI のサービス・アラートの宣言、`iscsi_initiator` の配布)。
+- 1 は `sdc` の移設の前に行う(API キー、`enp2s0f1` の結線、ネットワーク・SSH・NFS・iSCSI のサービス・アラートの宣言)。`iscsi_initiator` の配布と fstab の `_netdev,nofail` の反映は `sdc` の移設の手順の中で行う(手順 3 と移設の後)。
 - 2 は hp-z440 の停止を伴う。Nextcloud、Garage、PBS、NAS、gitea、hp-z440 の他のゲストが止まる。
 - 3 は 2 の直後(LXC 202 が止まっている間に)行う。
 - 4 は 2 以降で、VM 105 の撤去の後ならいつでもよい。
