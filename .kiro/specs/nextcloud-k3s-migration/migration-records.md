@@ -435,11 +435,13 @@ CLI で判定できない項目: BruteForceThrottler と ForwardedForHeaders は
 - 変換と行数の突き合わせは 8.3 の記録に済んでいる。`migration-mariadb.yaml` を `kustomization.yaml` の `resources` からも消した (gitops-apps `1345c1f`)。ArgoCD の Application `nextcloud` は `prune: true`、`selfHeal: true`。kubectl での直接の削除はしていない。
 - 反映後、`nextcloud` namespace に MariaDB の Deployment、Service、PVC、Secret、ConfigMap、StatefulSet は無い (一時 MariaDB の Pod は `emptyDir` のみで PVC を持たなかった)。gitops-apps に `maria` を含む記述は残っていない。
 
-## 宅外の最初の世代 (タスク 8.5、2026-12-09、進行中)
+## 宅外の最初の世代 (タスク 8.5、2026-12-09)
 
 - `nextcloud-backup-initial-1` (gitops-apps `3f6465e`) を 14:43Z に起動した。宅外のリポジトリ `rclone:gdrive:backup/nextcloud` が無く、init container が `restic init` で作った (リポジトリ ID `336bb633fd`)。`restic backup` は 14:47Z に開始した (親の世代なし)。
-- 15:01Z 時点で完了していない。宅外への書き込みは 130〜140 KB/s 前後で、15 秒ごとに 5 MB 前後の間欠的な形。restic が 15 分で読んだのは約 1.15 GB。対象は約 345 GB のため、この速度が続けば見込みは数日から数週間で、見込み時刻は確定できない (先頭が小さいファイルの多い領域のため、速度は変わりうる)。
-- rclone のログに Drive API の `rateLimitExceeded` (Requests per minute、consumer は rclone 既定の共有プロジェクト) が出ている。`rclone.conf` に `client_id` が無く、rclone の既定の共有クライアントを使っているため。restic は再試行で続行しており、Job は失敗していない。
+- `nextcloud-backup-initial-1` は宅外への書き込みが 130〜140 KB/s 前後に留まり、最後は `unable to save snapshot: 500 Internal Server Error` で失敗した。原因は、`rclone.conf` に `client_id` が無く rclone 既定の共有 OAuth クライアントを使っていたため、Drive API の `rateLimitExceeded` (Requests per minute、consumer は rclone 既定の共有プロジェクト) に当たったこと。
+- 対処: 専用の OAuth クライアント (`client_id`、`client_secret`、`scope = drive`、`token`) を使う `rclone.conf` を Infisical のキー `NEXTCLOUD_BACKUP_RCLONE_CONFIG` に入れ直した。InfisicalSecret が k8s Secret `nextcloud-backup-secrets` の `rclone.conf` に反映したことを、`client_id` の行数 (1) で確かめた。Job の名前を `nextcloud-backup-initial-2` に進めて gitops-apps `8c885f6` で main に push し、ArgoCD が initial-1 を prune して initial-2 を作った。init container は `restic cat config` が通れば `init` を呼ばないため、既存のリポジトリのまま続行した。
+- 速度: 起動直後から pod の送信は 10 分間隔の 2 回の実測で約 13.6 MB/s と約 16 MB/s で、initial-1 の 100 倍前後。ログに `rateLimitExceeded` は出なかった (`503 backendError` が数回出たが restic の再試行で成功した)。
+- 完了: 2026-12-09T20:40:34Z (開始は 16:21:04Z)。`restic backup` は 4:19:07 で、325,582 ファイル・323.141 GiB を処理し、リポジトリへの追加は 268.291 GiB (保存後 252.740 GiB)、平均は約 21 MiB/s。世代 ID は `f59d7842`。`restic snapshots` で、宅外のリポジトリに世代が 1 つあり (`f59d7842`、host `nextcloud`、対象は `/dump`・`/media/hdd0`・`/var/www/html/config`・`/var/www/html/custom_apps`・`/var/www/html/themes`、323.141 GiB)、それ以外の世代が無いことを確かめた。
 
 ## 外形監視・ログイン拒否・データディスクの監視 (タスク 8.8、2026-12-10)
 

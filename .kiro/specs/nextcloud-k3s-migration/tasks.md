@@ -296,7 +296,7 @@
   - 完了時、静止した状態での突き合わせの結果が一致として記録されている
   - _Requirements: 2.5, 2.6, 2.7, 6.3_
 
-- [ ] 8.5 宅外の最初の世代を Live の後に取る
+- [x] 8.5 宅外の最初の世代を Live の後に取る
   - 宅外のリポジトリが無ければ作り、`pg_dump` の後に移行先から直接 `restic backup` する単発の Job `nextcloud-backup-initial-<連番>` を宣言する。保守モードには触れない
   - 対象と除外は退避の CronJob と同じにし、`RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true` を与え、`ttlSecondsAfterFinished` を付けない
   - Live (8.6) の後に commit して起動し、失敗したら連番を進めて再実行する
