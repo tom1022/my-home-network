@@ -1,0 +1,22 @@
+{
+  "feature_name": "gitops-monorepo",
+  "created_at": "2026-12-10T15:28:45+09:00",
+  "updated_at": "2026-12-10T15:29:40+09:00",
+  "language": "ja",
+  "phase": "requirements-generated",
+  "approvals": {
+    "requirements": {
+      "generated": true,
+      "approved": false
+    },
+    "design": {
+      "generated": false,
+      "approved": false
+    },
+    "tasks": {
+      "generated": false,
+      "approved": false
+    }
+  },
+  "ready_for_implementation": false
+}
