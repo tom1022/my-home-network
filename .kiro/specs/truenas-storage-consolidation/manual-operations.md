@@ -1,0 +1,10 @@
+# 手作業の記録
+
+## 1.1 TrueNAS の導入の状態 (2026-12-10 実測)
+
+- 版: 25.10.8 (`system.info`)。要件どおり
+- 起動ディスク: `sda` (`boot.get_disks`)。HDD、型番 ST1000LM035-1RK172、1,000,204,886,016 バイト。要件どおり (HDD、8,000,000,000 バイト以上)
+- `enp2s0f0`: 192.168.1.10/24、MTU 1500、リンク UP
+- `enp2s0f1`: 172.16.0.10/24、MTU 9000、リンク DOWN (未結線)
+- ネットワーク設定: hostname `truenas`、ipv4gateway 192.168.1.1、nameserver1 192.168.1.1、nameserver2 8.8.8.8、nameserver3 8.8.4.4
+- 172.16.0.10 への ping: k3s-agent-z440・hp-z440・nas・n100 の 4 台から、MTU 9000 でも通常でも不達 (ARP 未解決)。`enp2s0f1` が未結線のため
