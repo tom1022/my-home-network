@@ -74,6 +74,13 @@ k3s:
     k3s_master: {}
     k3s_agent: {}
 
+# TrueNAS の iSCSI target に接続するホスト。
+iscsi_initiators:
+  hosts:
+    k3s-agent-z440: {}
+    hp-z440: {}
+    nas: {}
+
 # Console セグメントの足。admin-plane-rebuild が新設する。
 console:
   hosts:

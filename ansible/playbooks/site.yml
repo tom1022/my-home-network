@@ -6,6 +6,9 @@
 - name: Ensure the managed connecting key is authorized on every host
   import_playbook: ssh_authorized_keys.yml
 
+- name: Configure iSCSI initiators
+  import_playbook: iscsi_initiator.yml
+
 - name: Configure NAS host
   import_playbook: nas.yml
 

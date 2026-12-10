@@ -1,0 +1,18 @@
+---
+- name: Configure iSCSI initiators
+  hosts: iscsi_initiators
+  become: true
+  roles:
+    - iscsi_initiator
+
+# hp-z440 の pbs-store は login の後でないと作れない。
+- name: Create and mount the disks that live on iSCSI
+  hosts: iscsi_initiators
+  become: true
+  tasks:
+    - name: Provision the iSCSI-backed disks
+      ansible.builtin.include_role:
+        name: storage_disk
+      vars:
+        storage_disk_items: "{{ iscsi_initiator_storage_disks }}"
+      when: iscsi_initiator_storage_disks is defined

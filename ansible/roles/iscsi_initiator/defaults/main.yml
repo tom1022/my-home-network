@@ -1,0 +1,15 @@
+---
+iscsi_initiator_portal: "172.16.0.10:3260"
+iscsi_initiator_iqn: "iqn.2026-12.com.fickledev:{{ inventory_hostname }}"
+# TrueNAS の既定の basename。target の完全な IQN は <basename>:<target 名>。
+iscsi_initiator_target_basename: "iqn.2005-10.org.freenas.ctl"
+# target の短い名前のリスト。空ならパッケージと initiator 名だけを入れる。
+iscsi_initiator_targets: []
+# login の成功の後に起動し直す unit。
+iscsi_initiator_recover_units: []
+# - unit: k3s-agent.service
+#   paths: [/var/lib/nextcloud]
+iscsi_initiator_mount_guards: []
+# 定義すると、その VMID の LXC を起動する pbs-ct-start.service を置く。
+# iscsi_initiator_ct_start: 202
+iscsi_initiator_ct_start_mounts: []

@@ -1,0 +1,20 @@
+[Unit]
+Description=Log in to the iSCSI targets, retrying until the portal answers
+After=network-online.target iscsid.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+{% for t in iscsi_initiator_targets %}
+ExecStart=/bin/sh -c '/usr/sbin/iscsiadm -m session | grep -qF {{ iscsi_initiator_target_basename }}:{{ t }} || /usr/sbin/iscsiadm -m node -T {{ iscsi_initiator_target_basename }}:{{ t }} -p {{ iscsi_initiator_portal }} --login'
+{% endfor %}
+{% if iscsi_initiator_recover_units | length > 0 %}
+ExecStartPost=-/usr/bin/systemctl --no-block start {{ iscsi_initiator_recover_units | join(' ') }}
+{% endif %}
+Restart=on-failure
+RestartSec=15s
+
+[Install]
+WantedBy=multi-user.target

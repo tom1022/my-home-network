@@ -1,0 +1,14 @@
+[Unit]
+Description=Start LXC {{ iscsi_initiator_ct_start }} once its iSCSI-backed mounts are present
+{% if iscsi_initiator_ct_start_mounts | length > 0 %}
+RequiresMountsFor={{ iscsi_initiator_ct_start_mounts | join(' ') }}
+{% endif %}
+After=pve-guests.service
+
+[Service]
+Type=oneshot
+ExecCondition=/bin/sh -c '! /usr/sbin/pct status {{ iscsi_initiator_ct_start }} | grep -q running'
+ExecStart=/usr/sbin/pct start {{ iscsi_initiator_ct_start }}
+
+[Install]
+WantedBy=multi-user.target
