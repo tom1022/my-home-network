@@ -1,7 +1,7 @@
 # Implementation Plan
 
 - [ ] 1. 前提の確認と準備
-- [ ] 1.1 TrueNAS の導入の状態を確かめて記録する
+- [x] 1.1 TrueNAS の導入の状態を確かめて記録する
   - TrueNAS の版が Community Edition 25.10.8 であることと、起動ディスクが余っている HDD であることを API で確かめる
   - 2 つの NIC の現在のアドレス・MTU・リンクの状態を記録する
   - 版・起動ディスク・NIC の実測値が記録に残っている
@@ -55,7 +55,7 @@
   - ansible-lint が通り、既定のままなら fstab が変わらない
   - _Requirements: 3.2_
   - _Boundary: nas role_
-- [ ] 3.3 iSCSI の initiator の role を作る
+- [x] 3.3 iSCSI の initiator の role を作る
   - open-iscsi を入れ、ホストごとに固定の IQN を設定し、host_vars の target へ discovery と login をして自動 login にする。接続済みの target には何もしない
   - login を再試行し、成功の後に指定した unit を起動し直す oneshot の service を置く
   - マウントを前提にする systemd の drop-in と、hp-z440 だけの LXC 202 の起動用の oneshot の service を置く
