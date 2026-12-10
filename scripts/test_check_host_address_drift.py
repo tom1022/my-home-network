@@ -193,6 +193,17 @@ def test_static_unmanaged_host_mismatch_suppressed_even_when_addresses_appear():
     assert "some-other-host" in hosts_flagged
 
 
+def test_truenas_is_unmanaged_and_never_flagged():
+    # TrueNAS (192.168.1.10) is a physical host outside terraform/locals.tf;
+    # an address that differs between sources must not be judged as drift.
+    assert "truenas" in mod.unmanaged_hosts()
+    entries = [
+        AddressEntry("truenas", "192.168.1.10", "fixture-a", 1, "external_ip"),
+        AddressEntry("truenas", "192.168.1.11", "fixture-b", 1, "external_ip"),
+    ]
+    assert mod.find_mismatches(entries, excluded=mod.unmanaged_hosts()) == []
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
