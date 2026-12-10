@@ -453,3 +453,21 @@ CLI で判定できない項目: BruteForceThrottler と ForwardedForHeaders は
 - Beszel agent (k3s-agent-z440): env ファイルに `EXTRA_FILESYSTEMS=/var/lib/nextcloud` があり、稼働中のプロセスの環境変数にも入っている。`/var/lib/nextcloud` は `/dev/sdc1` (xfs、約 1000 GB 中 339 GB 使用)。
 - Beszel hub (0.19.0): 当該システムの `system_stats` の `efs` に `sdc1` が入り、容量 999.51 GB、使用 338.5 GB が 1 分ごとに記録されている。追加ファイルシステムはデバイス名のキーで保持される。
 - `Disk` アラートの対象: 稼働中の v0.19.0 の `internal/alerts/alerts_system.go` が、ルートの使用率と `ExtraFs` の各使用率と ZFS プールの使用率の最大値を `Disk` の判定値にする (即時判定は 72〜89 行、期間平均は 239〜255 行)。`EXTRA_FILESYSTEMS` で渡した `sdc1` は `ExtraFs` に入るため、既存の `Disk` アラート (85%、10 分) の判定対象に入る。アラートの作成・変更は 8.8 では行っていない。
+
+## Pi-hole の参照元の確認 (タスク 10.1、2026-12-11、未完了)
+
+- 各ホストのリゾルバ: hp-z440、n100、k3s-agent-z440、nas、gitea、pbs の `/etc/resolv.conf` (と resolved の設定) は `nameserver 192.168.1.1` だけで、192.168.1.11 を含むものは無い。
+- リポジトリの宣言 (Ansible、Terraform、GitOps) に 192.168.1.11 を DNS として配る設定は無い。
+- Pi-hole (VM 105、v5.18.3、上流は 8.8.8.8 / 8.8.4.4) の問い合わせ記録 (`pihole-FTL.db`、`-readonly`、2025-12-30 〜 2026-12-11) の問い合わせ元は 2 つだけ。
+  - 127.0.0.1: Pi-hole 自身。
+  - 192.168.1.12: MAC `bc:24:11:9d:66:90`。hp-z440 の `qm config 110` の net0 と一致し、VM 110 (tv、Ubuntu) である。直近の問い合わせは 2026-12-11 01:10 (`cdn.fwupd.org`)、直近 24 時間で 22 件、2026-12-10 は 20 件 (ubuntu の更新・NTP の名前)。VM 110 は Pi-hole を DNS として使っている。
+- VM 110 の設定は読めていない。ゲストエージェントが動いておらず、ssh は公開鍵では入れない。静的設定か DHCP で配られた値かは未確定。
+- OPNsense の DHCP が配る DNS と Unbound の転送先は未確認。console-pi (100.116.132.42) の sshd が kex の段階で接続を切る (`Connection reset by peer`、複数回、数十秒おき) ため、踏み台の経路で `config.xml` を読めなかった。
+- 結論: Pi-hole の参照元が VM 110 に残っており、10.1 の完了条件を満たしていない。
+
+## samba の代替と外部ストレージの接続先 (タスク 10.2、2026-12-11)
+
+- Nextcloud の外部ストレージ: `occ files_external:list` は 1 件、mount_id 3、マウントポイント `/SMB`、種別 `\OC\Files\Storage\Local`、`datadir` は `/mnt/smb`。`occ files_external:verify 3` は `status: ok`、`code: 0`。
+- `/mnt/smb` の実体: Deployment `nextcloud` の volume `smb` は NFS で、サーバー 192.168.1.201 (NAS)、パス `/srv/nas-data/smb`。app コンテナ内の `mount` は `192.168.1.201:/srv/nas-data/smb on /mnt/smb type nfs4`、`df` は 984G 中 212G 使用。
+- NAS の samba: `smbd` は active・enabled で 445 と 139 が LISTEN。`testparm -s` の共有は `[smb]` (`/srv/nas-data/smb`)。
+- VM 105 の samba: `smbd` は inactive (nmbd のみ active)。`smbstatus -b` の接続は 0 件、445 の確立済み接続は 0 件。`/var/log/samba` の接続元別ログは全て 0 バイト。VM 105 の samba に依存する利用は無い。
