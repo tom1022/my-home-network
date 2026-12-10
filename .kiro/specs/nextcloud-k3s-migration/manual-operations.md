@@ -71,6 +71,39 @@ Phase 1 の宣言が済んでいること。
 
 「切り戻し (タスク 8.2)」の節のコマンドで保守モードを解除する。`trusted_domains` の追加は残してよい。消す場合は `occ config:system:delete trusted_domains 2`。VM 105 を元の停止状態に戻す場合は、保守モードの解除とは別に、ユーザーの判断で `qm shutdown 105` を行う (関門 A2 の対象)。
 
+## タスク 9: 宅外からの全量復元の確認
+
+### 実施内容
+
+- 復元元: 宅外のリポジトリの snapshot `f59d7842` (2026-12-09 16:21:22Z、host nextcloud)。368,222 files/dirs、323.141 GiB。
+- 事前確認: 復元量 346,970,250,981 bytes に対し空き 709,755,109,376 bytes。
+- 復元: gitops-apps の Job `nextcloud-restore-check-1` (コミット 981cad9) が `/disk/restore-tmp` へ全量を復元した。所要 2:11:30。
+- `--verify`: `finished verifying 325582 files in /restore (took 47m6s)`、`restore-verify: exit 0`。
+- DB の復元: 一時 DB `nc_restore_check` を作り `pg_restore --no-owner` で復元した (exit 0)。public の 191 テーブルの `count(*)` を本番と比べた。
+
+| テーブル | 本番 | 復元 |
+| --- | --- | --- |
+| oc_filecache | 233,285 | 233,285 |
+| oc_files_versions | 193,705 | 193,705 |
+| oc_filecache_extended | 98,044 | 98,044 |
+| oc_previews | 50,570 | 50,570 |
+| oc_files_metadata_index | 41,893 | 41,893 |
+| oc_files_metadata | 39,007 | 39,007 |
+| oc_systemtag_object_mapping | 37,465 | 37,465 |
+| oc_file_locks | 26,342 | 26,342 |
+| oc_mail_recipients | 1,109 | 1,109 |
+| oc_calendarobjects | 78 | 78 |
+| oc_share | 6 | 6 |
+| oc_activity | 4 | 4 |
+| oc_users / oc_accounts / oc_cards | 1 | 1 |
+| oc_job_runs | 8,926 | 5,336 |
+
+- 差が出たのは `oc_job_runs` だけ。バックグラウンドジョブの実行履歴で、snapshot の取得後に本番で増える。
+- 一時 DB の削除: `DROP` 済み。`pg_database` が postgres / nextcloud / template0 / template1 だけであることを実測した。
+- 一時ディレクトリの削除: cleanup Job `nextcloud-restore-check-cleanup-1` (コミット b918f2b、`rm -rf /disk/restore-tmp`) は Complete。ディレクトリの消滅は未実測。
+- Job 宣言の削除: gitops-apps のコミット 1136332 で `restore-check-job.yaml`、`restore-check-cleanup-job.yaml` と kustomization.yaml の該当行を消した。push 済み。クラスタ上の両 Job の消滅と ArgoCD の同期は未実測 (ArgoCD の repo-server が k3s-agent-z440 上にあり、同ノードの障害で新しいリビジョンを取り込めていない)。
+- 控えの鍵による復元: 未確認。
+
 ## 切り戻し (タスク 8.2)
 
 - 失われる範囲: 切り戻すと、切り替えの後に移行先で行われたすべての変更 (ファイル、共有、予定、連絡先、メール設定) が失われる。移行先から移行元へデータを戻す経路は持たない (要件 9.4)。運用者の確認は待たない。
