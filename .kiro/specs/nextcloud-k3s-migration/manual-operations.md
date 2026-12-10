@@ -102,7 +102,7 @@ Phase 1 の宣言が済んでいること。
 - 一時 DB の削除: `DROP` 済み。`pg_database` が postgres / nextcloud / template0 / template1 だけであることを実測した。
 - 一時ディレクトリの削除: cleanup Job `nextcloud-restore-check-cleanup-1` (コミット b918f2b、`rm -rf /disk/restore-tmp`) は Complete。`/media/hdd0` に `restore-tmp` が無く、使用量が 339G に戻ったことを確かめた。
 - Job 宣言の削除: gitops-apps のコミット 1136332 で `restore-check-job.yaml` と `restore-check-cleanup-job.yaml` を、b9e9645 で kustomization.yaml の該当行を消した。ArgoCD の `nextcloud` は b9e9645 で Synced / Healthy になり、両 Job がクラスタから消えたことを確かめた。
-- 控えの鍵による復元: 未確認。
+- 控えの鍵による復元: 復元用 Job は鍵を Secret `nextcloud-backup-secrets` の `RESTIC_PASSWORD` から読んでおり (gitops-apps 981cad9)、上の全量復元がそのまま控えの鍵による復元の確認になる。
 
 ## 切り戻し (タスク 8.2)
 

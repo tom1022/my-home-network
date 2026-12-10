@@ -368,7 +368,7 @@ stateDiagram-v2
 | 8.2 | 撤去前に宅外から復元確認 | BackupJob, DecommissionRunbook | 復元の手順 | 切り替えから撤去まで |
 | 8.3 | 既存の GDrive | BackupJob | rclone の remote | — |
 | 8.4 | 提供元が読めない形 | BackupJob | restic の暗号化 | — |
-| 8.5 | 鍵を Infisical と別の場所に | DecommissionRunbook | 復元確認で控えの鍵を使う (控えの保管はリポジトリ外で、本設計は扱わない) | — |
+| 8.5 | 鍵を Infisical と別の場所に | DecommissionRunbook | 控えは Infisical operator が写すクラスタ内の Secret `nextcloud-backup-secrets`。復元確認はこの Secret の鍵で行う | — |
 | 8.6 | `/dev/sdb` を宅内の退避先に、本体はマウントしない、鍵を失わない | BackupJob, NextcloudStorage, BackupDiskPool | `--insecure-no-password`、退避先の PV は CronJob だけ、ZFS プール上の仮想ディスク | — |
 | 8.7 | 初期化は検証と復元確認の完了後に、記録してから実行 | DecommissionRunbook, BackupDiskPool | 関門 A4 でプールを作る | 切り替えから撤去まで |
 | 8.8 | 退避先とする前に診断し、結果を記録 | DecommissionRunbook, BackupDiskPool | SMART の診断 | 切り替えから撤去まで |
@@ -747,7 +747,7 @@ stateDiagram-v2
   | `NEXTCLOUD_BACKUP_RCLONE_CONFIG` | GDrive の rclone 設定。既存のキー `GARAGE_BACKUP_RCLONE_CONFIG` (gitops-apps の `apps/garage` が `gdrive:backup/garage` へ送るのに使う) の値を、実装する側が表示せずに写して登録する。ブラウザでの OAuth は行わない | BackupJob |
 
 - `secret` と `passwordsalt` は移行した config.php にも残る。Infisical の値と同一にし、環境変数が優先されることで正を Infisical に置く。値は移行元の config.php にしか無いため、リハーサルの取り出しで実装する側が値を表示せずに Infisical に登録する。それまで Deployment は `replicas: 0` で、両キーを読む Pod は起動しない。
-- 宅外のリポジトリの鍵の控え (8.5) の保管はリポジトリ外の運用で、本設計では扱わない。
+- 宅外のリポジトリの鍵の控え (8.5) は、Infisical operator が `nextcloud` namespace に写す Secret `nextcloud-backup-secrets` (キー `RESTIC_PASSWORD`) とする。Infisical と宅内の両方を同時に失った場合は復号できない。
 
 **Contracts**: State [x]
 
@@ -1074,7 +1074,7 @@ stateDiagram-v2
 
 **Responsibilities & Constraints**
 
-- **宅外からの復元確認** (8.2): GDrive のリポジトリの最新の世代を、移行先の専用ディスクの一時ディレクトリへ `restic restore --verify` で全量復元する。DB のダンプは `nextcloud-db` 内の一時の DB に読み込み、主要テーブルの行数を本番と比べる。確認の後に一時ディレクトリと一時の DB を消す。専用ディスクの空きが復元の量を下回る場合は実行しない。鍵の控え (8.5) から鍵を読んで復元できることも同時に確かめる。
+- **宅外からの復元確認** (8.2): GDrive のリポジトリの最新の世代を、移行先の専用ディスクの一時ディレクトリへ `restic restore --verify` で全量復元する。DB のダンプは `nextcloud-db` 内の一時の DB に読み込み、主要テーブルの行数を本番と比べる。確認の後に一時ディレクトリと一時の DB を消す。専用ディスクの空きが復元の量を下回る場合は実行しない。鍵は控え (8.5) の Secret `nextcloud-backup-secrets` から読み、控えで復元できることを同時に確かめる。
 - **Pi-hole** (10.1〜10.3): OPNsense の DHCP が配る DNS サーバー、OPNsense の Unbound の転送先、各ホストのリゾルバ設定に 192.168.1.11 が無いことを確かめ、Pi-hole の問い合わせ記録から直近の問い合わせ元を読み取る。参照元があれば既存の DNS (OPNsense) へ切り替えてから撤去する。代替は置かない。
 - **関門 A2 (停止)**: 前提 (移行の検証と 8.2 の完了、Pi-hole の参照が無い、または 10.2 で既存の DNS へ切り替え済み) をコマンドの結果で確かめ、満たせば VM 105 を止める。
 - **関門 A3 (削除)**: 前提 (A2 の完了) を確かめ、VM 105 の設定から `/dev/sdb` を外したうえで VM 105 を削除する。起動用ディスク (移行元の設定とコード) はここで失われる。
