@@ -7,7 +7,21 @@
   vars:
     backup_pool_name: zfs-backup
     backup_pool_device: /dev/sdb
+    backup_pool_device_model: ST2000VN004-2E4164
   tasks:
+    # sdX はカーネルの列挙順で決まり再起動で入れ替わりうる。下の -f が別のディスクを
+    # 消さないよう、型番が想定と違えば止める (公開リポジトリなのでシリアル入りの by-id は使わない)。
+    - name: Read the model of the target disk
+      ansible.builtin.command: lsblk -dno MODEL {{ backup_pool_device }}
+      register: backup_pool_device_model_actual
+      changed_when: false
+      check_mode: false
+
+    - name: Stop unless the target is the expected disk
+      ansible.builtin.assert:
+        that: backup_pool_device_model_actual.stdout | trim == backup_pool_device_model
+        fail_msg: "{{ backup_pool_device }} is '{{ backup_pool_device_model_actual.stdout | trim }}', expected {{ backup_pool_device_model }}"
+
     # -L で symlink (by-id 等) を実デバイスへ解決し -P で絶対パスにするため、
     # プールが /dev/sdb1 でも by-id 経由でも同じ正規表現で拾える。
     # 読み取りのみなので check モードでも実行する (判定を check で確かめるため)。
