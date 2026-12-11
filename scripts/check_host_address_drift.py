@@ -41,13 +41,10 @@ K3S_VARS_PATH = REPO_ROOT / "ansible" / "inventory" / "group_vars" / "k3s" / "ma
 # `source: external` marker (that key only exists on pbs_backup_targets
 # entries) — without this explicit entry its exclusion depended entirely on
 # its address happening not to appear in any of the 6 parsed files.
-# nextcloud (VM 105) was decided out of this spec's scope entirely
-# (operator decision, 2026-09-02); it has no backup-target entry of any
-# kind, so the same accidental-non-appearance risk applied.
 # truenas (192.168.1.10) is a physical host declared in terraform-truenas/,
 # not in terraform/locals.tf.
 STATIC_UNMANAGED_HOSTS: frozenset[str] = frozenset(
-    {"mirakurun-epgstation", "nextcloud", "truenas"}
+    {"mirakurun-epgstation", "truenas"}
 )
 
 _TF_GROUP_START = re.compile(r"^\s*(vms|containers)\s*=\s*\{")

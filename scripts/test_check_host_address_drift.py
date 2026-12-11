@@ -164,33 +164,23 @@ def test_reference_stays_reference_when_unmatched():
     assert resolved.host == "ref:some_var"
 
 
-def test_static_unmanaged_hosts_registers_vm105_and_vm110():
+def test_static_unmanaged_hosts_registers_vm110_but_not_nextcloud():
     # mirakurun-epgstation (VM 110) sits in pbs_backup_excluded_targets, which
     # unmanaged_hosts() never reads (that dict only has a `reason` field, not
-    # `source`), and nextcloud (VM 105) has no backup-target entry at all -
-    # both previously relied on their address never appearing in any of the
-    # 6 parsed files rather than on an explicit exclusion. Task 28.3's
-    # correction registers them statically; this locks that registration in.
-    assert {"mirakurun-epgstation", "nextcloud"} <= mod.STATIC_UNMANAGED_HOSTS
-    assert {"mirakurun-epgstation", "nextcloud"} <= mod.unmanaged_hosts()
+    # `source`), so it needs an explicit exclusion. nextcloud is declared in
+    # Terraform/Ansible and must be judged like any managed host.
+    assert "mirakurun-epgstation" in mod.STATIC_UNMANAGED_HOSTS
+    assert "mirakurun-epgstation" in mod.unmanaged_hosts()
+    assert "nextcloud" not in mod.STATIC_UNMANAGED_HOSTS
 
 
-def test_static_unmanaged_host_mismatch_suppressed_even_when_addresses_appear():
-    # Proves the registration is a real guard, not incidental: even if
-    # nextcloud's address were added to two source files with conflicting
-    # values, find_mismatches() must not flag it once it's in
-    # STATIC_UNMANAGED_HOSTS (unlike an unregistered host with the same
-    # conflict, which must still be caught).
+def test_nextcloud_mismatch_is_flagged():
     entries = [
         AddressEntry("nextcloud", "10.99.99.1", "fixture-a", 1, "external_ip"),
         AddressEntry("nextcloud", "10.99.99.2", "fixture-b", 1, "external_ip"),
-        AddressEntry("some-other-host", "10.99.99.3", "fixture-a", 2, "external_ip"),
-        AddressEntry("some-other-host", "10.99.99.4", "fixture-b", 2, "external_ip"),
     ]
     mismatches = mod.find_mismatches(entries, excluded=mod.unmanaged_hosts())
-    hosts_flagged = {m.host for m in mismatches}
-    assert "nextcloud" not in hosts_flagged
-    assert "some-other-host" in hosts_flagged
+    assert "nextcloud" in {m.host for m in mismatches}
 
 
 def test_truenas_is_unmanaged_and_never_flagged():

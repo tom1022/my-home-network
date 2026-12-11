@@ -430,7 +430,7 @@
   - _Requirements: 11.2_
   - _Boundary: RecordsAlignment_
 
-- [ ] 12.3 乖離検出に移行後の Nextcloud を反映する
+- [x] 12.3 乖離検出に移行後の Nextcloud を反映する
   - `check_host_address_drift.py` の `STATIC_UNMANAGED_HOSTS` から `nextcloud` を外し、テストを合わせる
   - 完了時、`pytest scripts/` が通る
   - _Requirements: 11.3_
