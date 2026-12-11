@@ -11,8 +11,8 @@
 
 ## Phase 1: 宣言と公開経路
 
-- [ ] 1. 認証とシークレットの土台
-- [ ] 1.1 Kanidm の OAuth2 クライアントを宣言する
+- [x] 1. 認証とシークレットの土台
+- [x] 1.1 Kanidm の OAuth2 クライアントを宣言する
   - OAuth2 クライアント `nextcloud` を、origin・2 つの redirect URI・短い名前の優先・組み込みグループ idm_all_persons への scope map (`openid`、`profile`、`email`) で宣言する
   - クライアントシークレットを sensitive な出力として足す
   - `terraform validate` と plan で追加だけの差分であることを確かめてから適用する
@@ -27,7 +27,7 @@
   - 完了時、Infisical の該当の環境に、ここで登録すべきキーが名前で揃っていることをキー名だけの照会で確かめられる
   - _Requirements: 3.4, 8.5_
 
-- [ ] 2. メール基盤の認証の追加と NAS の共有
+- [x] 2. メール基盤の認証の追加と NAS の共有
 - [x] 2.1 (P) k3s の Dovecot に master user を足す
   - `mailbox` の Dovecot の設定に `auth_master_user_separator`、master 用 passdb `master_static`、`import_environment` を足す
   - master パスワードを Secret から環境変数 `MASTER_PASSWORD` として Dovecot へ渡す
@@ -54,7 +54,7 @@
   - _Boundary: NasSmbShare_
   - _Depends: 1.2_
 
-- [ ] 3. 公開経路
+- [x] 3. 公開経路
 - [x] 3.1 Traefik に Nextcloud 専用のエントリポイントを足す
   - `gitops-apps` に `traefik-config` を新設し、`kube-system` の HelmChartConfig `traefik` で `nextcloud` エントリポイント (8444、TLS、PROXY protocol は VPS の tailnet アドレスだけを信頼、外から届いた転送ヘッダは信頼しない、応答の待ち時間の明示) を足す
   - エントリポイントを `externalTrafficPolicy: Local` の NodePort (30443) の追加 Service だけに出す。追加 Service の名前はこのタスクで決める
@@ -77,7 +77,7 @@
   - 完了時、HAProxy の設定検査が通り、`http://cloud.fickledev.com/` が `https://` への 301 を返し、既存の SNI の振り分けの応答が変わらない
   - _Requirements: 4.1, 4.4, 4.6, 4.7, 7.2, 7.3_
 
-- [ ] 4. Nextcloud の宣言
+- [x] 4. Nextcloud の宣言
 - [x] 4.1 namespace と専用ディスクの静的 PV を宣言する
   - `gitops-apps` に `apps/nextcloud` を新設し、namespace と `/var/lib/nextcloud` の hostPath 静的 PV / PVC (Retain、`claimRef` 固定、PV と PVC の双方に `Prune=false,Delete=false`) を置く
   - ディスク内を `html/`・`data/`・`dump/` の 3 つに分ける配置を前提にする
