@@ -117,3 +117,28 @@ Phase 1 の宣言が済んでいること。
 ## Kanidm が使えないときの管理 (タスク 8.2)
 
 `kubectl --context default -n nextcloud exec deploy/nextcloud -c app -- runuser -u www-data -- php occ ...` で管理する (要件 5.5)。パスワードでログインできる Web の非常口は作らない。
+
+## 関門 A2: VM 105 の停止 (タスク 10.3、2026-12-11)
+
+### 前提の確認結果
+
+- 移行の検証 (要件 2): migration-records.md のタスク 7.1 (件数・サイズ・SHA-256)、7.2 (認証)、7.3 (公開経路と管理画面) と、切り替え後の保守モードでの突き合わせ 8.4 (利用者のファイルの転送・削除の全件が一致、説明できない差異 0 件) が記録されている。tasks.md の 7.1〜7.3、8.4 は完了。
+- 宅外からの全量復元 (8.2): タスク 9 が完了し、全量復元の記録がある。
+- Pi-hole の参照: タスク 10.1 が完了。VM 110 の DNS を 192.168.1.1 に切り替え、切り替え後の問い合わせ元が 0 件であることを確かめた。
+- samba の依存: タスク 10.2 で、VM 105 の samba に依存する利用が無いことを確かめた。
+- 移行先 (k3s) は Deployment `nextcloud` が 1/1 で、`https://cloud.fickledev.com/status.php` は `maintenance: false`、版 35.0.2。
+
+### 対象と影響範囲
+
+- 対象: hp-z440 の VM 105 (name `nextcloud`、192.168.1.11)。`onboot: 0`。
+- 影響: 移行元の Nextcloud (旧版 30.0.2) と、192.168.1.11 の Pi-hole・samba が止まる。移行先への影響は無い。192.168.1.11 の cifs を `/mnt/nas` にマウントする VM 110 の `mnt-nas.mount` は、停止前から失敗している (migration-records.md の 10.1)。
+- 停止では VM 105 の設定とディスク (起動用 `scsi0` と `virtio2` の `/dev/sdb`) は変わらない。
+
+### 元に戻す手順
+
+hp-z440 で `qm start 105`。移行元の保守モードは on のままで、切り戻しは「切り戻し (タスク 8.2)」の節の手順による。
+
+### 実施
+
+hp-z440 で `qm shutdown 105 --timeout 300`。
+- 結果 (15:26:43〜15:27:00 JST): `qm shutdown` は終了コード 0 で、`qm status 105` は stopped (止まるまで約 17 秒、`qm stop` は使っていない)。停止後も `https://cloud.fickledev.com/status.php` は応答し、`installed: true`、`maintenance: false`、版 35.0.2。
