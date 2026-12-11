@@ -142,3 +142,25 @@ hp-z440 で `qm start 105`。移行元の保守モードは on のままで、�
 
 hp-z440 で `qm shutdown 105 --timeout 300`。
 - 結果 (15:26:43〜15:27:00 JST): `qm shutdown` は終了コード 0 で、`qm status 105` は stopped (止まるまで約 17 秒、`qm stop` は使っていない)。停止後も `https://cloud.fickledev.com/status.php` は応答し、`installed: true`、`maintenance: false`、版 35.0.2。
+
+## 関門 A3: VM 105 の削除 (タスク 10.4、2026-12-11)
+
+### 前提の確認結果
+
+- A2 は完了済み (VM 105 は stopped)。
+- `qm set 105 --delete virtio2` で `/dev/sdb` (`/dev/disk/by-id/ata-ST2000VN004-2E4164_Z52C4M6N`) の参照を設定から外した。外した後の `qm config 105` に `sdb` を指す行 (`unused` を含む) は無い。残る `scsi0` は `local-lvm:vm-105-disk-0` (32G)。`protection` は無い。
+- hp-z440 の `/dev/disk/by-id/ata-ST2000VN004-2E4164_Z52C4M6N` (→ `../../sdb`) と `/dev/disk/by-partlabel/Nextcloud` (→ `../../sdb1`) が存在する。
+
+### 失われるもの
+
+- 起動用ディスク `local-lvm:vm-105-disk-0` (32G) と VM 105 の設定が失われる。内容は移行元の OS、旧版 (30.0.2) の Nextcloud のコードと設定、Pi-hole、samba。データ本体は `/dev/sdb` にあり、削除の対象ではない。移行元のコードと設定は移行先に引き継ぎ済みで、以降の切り戻しは VM 105 の起動を要するため行えなくなる。
+- `qm destroy 105` は `--purge` も `--destroy-unreferenced-disks` も付けずに実行する。`unused` の `/dev/sdb` を消さないため。
+
+### 元に戻す手順
+
+削除は元に戻せない。起動用ディスクの内容は復元できない。
+
+### 実施と結果
+
+- `qm destroy 105` (終了コード 0、`vm-105-disk-0` が削除された)。`qm status 105` は設定ファイルが無いと返し、`qm list` に 105 は無い。hp-z440 の `/dev/disk/by-id/ata-ST2000VN004-2E4164_Z52C4M6N` と `/dev/disk/by-partlabel/Nextcloud` は残っている。`/dev/sdb` には書き込んでいない。
+- 関門 A0 の一時鍵の削除: k3s-agent-z440 (VMID 152) のゲストエージェント経由で `ls -la /root/` を確かめ、`/root/.a0_key` と `/root/.a0_known_hosts` があること (`.a0_key.pub` は元から無い) を確認してから、3 つのファイルを名前で指定して `rm -f` した。再度の `ls` で `.a0_` の付くファイルは無い。
