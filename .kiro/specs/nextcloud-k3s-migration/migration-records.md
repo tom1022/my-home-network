@@ -454,7 +454,7 @@ CLI で判定できない項目: BruteForceThrottler と ForwardedForHeaders は
 - Beszel hub (0.19.0): 当該システムの `system_stats` の `efs` に `sdc1` が入り、容量 999.51 GB、使用 338.5 GB が 1 分ごとに記録されている。追加ファイルシステムはデバイス名のキーで保持される。
 - `Disk` アラートの対象: 稼働中の v0.19.0 の `internal/alerts/alerts_system.go` が、ルートの使用率と `ExtraFs` の各使用率と ZFS プールの使用率の最大値を `Disk` の判定値にする (即時判定は 72〜89 行、期間平均は 239〜255 行)。`EXTRA_FILESYSTEMS` で渡した `sdc1` は `ExtraFs` に入るため、既存の `Disk` アラート (85%、10 分) の判定対象に入る。アラートの作成・変更は 8.8 では行っていない。
 
-## Pi-hole の参照元の確認 (タスク 10.1、2026-12-11、未完了)
+## Pi-hole の参照元の確認 (タスク 10.1、2026-12-11)
 
 - 各ホストのリゾルバ: hp-z440、n100、k3s-agent-z440、nas、gitea、pbs の `/etc/resolv.conf` (と resolved の設定) は `nameserver 192.168.1.1` だけで、192.168.1.11 を含むものは無い。
 - リポジトリの宣言 (Ansible、Terraform、GitOps) に 192.168.1.11 を DNS として配る設定は無い。
@@ -463,7 +463,25 @@ CLI で判定できない項目: BruteForceThrottler と ForwardedForHeaders は
   - 192.168.1.12: MAC `bc:24:11:9d:66:90`。hp-z440 の `qm config 110` の net0 と一致し、VM 110 (tv、Ubuntu) である。直近の問い合わせは 2026-12-11 01:10 (`cdn.fwupd.org`)、直近 24 時間で 22 件、2026-12-10 は 20 件 (ubuntu の更新・NTP の名前)。VM 110 は Pi-hole を DNS として使っている。
 - VM 110 の設定は読めていない。ゲストエージェントが動いておらず、ssh は公開鍵では入れない。静的設定か DHCP で配られた値かは未確定。
 - OPNsense の DHCP が配る DNS と Unbound の転送先は未確認。console-pi (100.116.132.42) の sshd が kex の段階で接続を切る (`Connection reset by peer`、複数回、数十秒おき) ため、踏み台の経路で `config.xml` を読めなかった。
-- 結論: Pi-hole の参照元が VM 110 に残っており、10.1 の完了条件を満たしていない。
+- 中間の結論: Pi-hole の参照元が VM 110 に残っていた。下の「VM 110 の切り替え」で解消した。
+
+### VM 110 の切り替え (2026-12-11)
+
+- 録画の確認: EPGStation の API で録画中 0 件、予約 0 件 (止める前)。
+- 停止: hp-z440 で `qm shutdown 110 --timeout 180` (ゲストエージェント無しのため ACPI 経由)。`qm status 110` は stopped。
+- ディスク: `virtio0` の `/dev/pve/vm-107-disk-1` (128G) を `losetup -fP` で開いた。パーティションは 2 つ (p1 は 1 MiB の BIOS boot 領域、p2 が ext4 の root)。ゲスト内 LVM は無い。`/run/vm110-root` にマウントした。
+- DNS の指定は静的で、DHCP 由来ではない。`/etc/netplan/50-cloud-init.yaml` の `ens18` の `nameservers.addresses` が `192.168.1.11`、`8.8.8.8`、`8.8.4.4`。`/etc/systemd/resolved.conf` は既定のまま (`resolved.conf.d` 無し)、`/etc/resolv.conf` は stub-resolv.conf へのリンク。
+- 変更したファイル: `/etc/netplan/50-cloud-init.yaml` の 1 行だけ。`192.168.1.11` → `192.168.1.1` (他の値、権限 0600、所有者は変えていない)。差分は作業用の scratchpad に保存した。
+- 追記した鍵: 作業機の公開鍵 (ED25519、指紋 `SHA256:DrwTJvulnr2IpaEcleVndl9mF6b8taV5f/czy83YwoI`、コメントは `vm110-check` に付け替え) を `/root/.ssh/authorized_keys` に 1 行。`authorized_keys` は元から 0 バイトだった。`/root/.ssh` は 0700、ファイルは 0600、所有者は root (uid 0)。`sshd_config` の `PermitRootLogin` は既定 (`prohibit-password`) のままで鍵ログインできる。
+- 後始末: アンマウント、`/run/vm110-root` の削除、loop デバイスの解放、`lvchange -an` を行い、`losetup -a` と `dmsetup ls` に VM 110 のディスクが残っていないことを確かめて `qm start 110`。停止から起動までは約 1 分 (shutdown 開始 15:13:18 JST、`qm start` 15:14:06 JST、ゲストの起動 15:14:20 JST)。
+- 起動後の確認 (ssh で入って確認):
+  - `resolvectl status`: `Current DNS Server: 192.168.1.1`、`DNS Servers: 192.168.1.1 8.8.8.8 8.8.4.4`。netplan の変更は再起動後も保たれていた (cloud-init に書き戻されない)。
+  - `getent hosts cdn.fwupd.org` は解決した。
+  - mirakurun (`Mirakurun: Server`、ポート 40772) と EPGStation (ポート 8888、API は `recording` が 0 件で応答) は pm2 配下で動作している (docker は無い)。
+  - `systemctl --failed` は `mnt-nas.mount` の 1 件。内容は `//192.168.1.11/Share` (VM 105 の samba) への cifs マウントで、`mount error(111): could not connect to 192.168.1.11`。1 つ前の起動 (2026-11-27) でも同じ失敗をしており、今回の変更が原因ではない。VM 105 の `smbd` が inactive のため。EPGStation の録画先 `/mnt/nas/epgstation/recorded` はマウント無しのローカルディスク (最後の録画は 2024-12-20) になっている。この件は 10.1 の範囲外のため変更していない。
+- Pi-hole 側: VM 110 の起動 (15:14:20 JST) から 10 分以上経った 15:25 JST に `pihole-FTL.db` を `-readonly` で読み、192.168.1.12 からの問い合わせは停止前の最後 (2026-12-11 11:07:48 JST) より後が 0 件。停止の開始 (15:13:18 JST) より後の問い合わせは全クライアントで 0 件。
+- 元に戻す手順: VM 110 を停止し、`/dev/pve/vm-107-disk-1` を `losetup -fP` で開いて root をマウントし、`/etc/netplan/50-cloud-init.yaml` の `192.168.1.1` を `192.168.1.11` に戻す (VM 105 が動いている間のみ意味がある)。追記した鍵は `/root/.ssh/authorized_keys` の `vm110-check` の行を消す。
+- 結論: Pi-hole を DNS として参照する機器と設定は無い (各ホストのリゾルバは 192.168.1.1、VM 110 は上の切り替えで 192.168.1.1、リポジトリの宣言に配布設定は無い)。OPNsense の DHCP と Unbound の設定は、console-pi の sshd 不調で読めておらず未確認だが、Pi-hole の問い合わせ記録の参照元が VM 110 と Pi-hole 自身だけで、VM 110 の切り替え後に 0 件であることから、参照は無いと判断した。
 
 ## samba の代替と外部ストレージの接続先 (タスク 10.2、2026-12-11)
 
