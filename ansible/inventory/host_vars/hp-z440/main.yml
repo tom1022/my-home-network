@@ -4,3 +4,4 @@
 host_health_zfs_scrub_enabled: true
 host_health_zfs_pools:
   - zfs-pool
+  - zfs-backup

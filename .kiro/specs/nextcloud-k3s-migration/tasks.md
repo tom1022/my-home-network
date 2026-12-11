@@ -372,7 +372,7 @@
   - 完了時、診断の結果が記録されている
   - _Requirements: 8.8_
 
-- [ ] 11.2 (P) 単一ディスクの ZFS プールを作る play を用意する
+- [x] 11.2 (P) 単一ディスクの ZFS プールを作る play を用意する
   - hp-z440 で `/dev/sdb` を ZFS プール `zfs-backup` にする play を新設する。`/dev/sdb` が既にプールの構成ディスクであれば何もしない冪等ガードを持たせる
   - `host_health_zfs_pools` に `zfs-backup` を足す
   - play はこのタスクでは実行しない

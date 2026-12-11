@@ -1,0 +1,39 @@
+---
+# 破壊的 (/dev/sdb を初期化する)。site.yml には含めず、nextcloud-k3s-migration の
+# 関門 A4 の前提を確かめた後に手で実行する。
+- name: Create the single-disk ZFS pool zfs-backup on hp-z440
+  hosts: hp-z440
+  become: true
+  vars:
+    backup_pool_name: zfs-backup
+    backup_pool_device: /dev/sdb
+  tasks:
+    # -L で symlink (by-id 等) を実デバイスへ解決し -P で絶対パスにするため、
+    # プールが /dev/sdb1 でも by-id 経由でも同じ正規表現で拾える。
+    # 読み取りのみなので check モードでも実行する (判定を check で確かめるため)。
+    - name: Read the devices that make up every imported pool
+      ansible.builtin.command: zpool status -LP
+      register: backup_pool_status
+      changed_when: false
+      check_mode: false
+
+    - name: Decide whether the disk already belongs to a pool
+      ansible.builtin.set_fact:
+        backup_pool_disk_in_pool: >-
+          {{ backup_pool_status.stdout is search('(?m)^\s+' ~ backup_pool_device ~ '(p?[0-9]+)?\s') }}
+
+    - name: Report the guard decision
+      ansible.builtin.debug:
+        msg: >-
+          {{ backup_pool_device }} is {{ 'already in a pool: nothing to do' if backup_pool_disk_in_pool
+          else 'not in any pool: will create ' ~ backup_pool_name }}
+
+    # -f: VM 105 の旧パーティション/ファイルシステムの署名で拒否されないため。
+    # 到達するのは上のガードで「どのプールにも属さない」と確認できたときだけ。
+    # -m none: ホストへ dataset をマウントしない (退避先は zvol として VM へ渡す)。
+    - name: Create the pool
+      ansible.builtin.command: >-
+        zpool create -f -o ashift=12 -m none
+        {{ backup_pool_name }} {{ backup_pool_device }}
+      when: not backup_pool_disk_in_pool
+      changed_when: true
