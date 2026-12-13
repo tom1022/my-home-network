@@ -489,3 +489,19 @@ CLI で判定できない項目: BruteForceThrottler と ForwardedForHeaders は
 - `/mnt/smb` の実体: Deployment `nextcloud` の volume `smb` は NFS で、サーバー 192.168.1.201 (NAS)、パス `/srv/nas-data/smb`。app コンテナ内の `mount` は `192.168.1.201:/srv/nas-data/smb on /mnt/smb type nfs4`、`df` は 984G 中 212G 使用。
 - NAS の samba: `smbd` は active・enabled で 445 と 139 が LISTEN。`testparm -s` の共有は `[smb]` (`/srv/nas-data/smb`)。
 - VM 105 の samba: `smbd` は inactive (nmbd のみ active)。`smbstatus -b` の接続は 0 件、445 の確立済み接続は 0 件。`/var/log/samba` の接続元別ログは全て 0 バイト。VM 105 の samba に依存する利用は無い。
+
+## `/dev/sdb` の健全性の診断 (タスク 11.1、2026-12-11)
+
+- 対象: hp-z440 の `/dev/sdb`。Seagate IronWolf ST2000VN004-2E4164 (ファームウェア SC60、2.00 TB、5900 rpm)。`/dev/disk/by-id` の `ata-ST2000VN004-2E4164_*` と `wwn-*` が `../../sdb` を指す。パーティションは `sdb1` (1.8T) のみ。`/etc/pve/qemu-server/` と `/etc/pve/lxc/` に `sdb` を参照する設定は無い。
+- 実行: `smartctl -t long /dev/sdb` を 2026-12-11 15:37 (JST) に開始。推奨所要時間は 258 分。`/dev/sdb` への書き込みは行っていない。
+- 結果: 自己診断ログの #1 は `Extended offline` が `Completed without error` (残り 00%)。完了時の LifeTime は 23227 時間で、開始時の電源投入時間 23223 から約 4 時間。SMART overall-health は `PASSED`。SMART エラーログは `No Errors Logged`。
+
+| 属性 | 診断前 | 診断後 |
+| --- | --- | --- |
+| Power_On_Hours | 23223 | 23279 (診断後の取得時点) |
+| Reallocated_Sector_Ct (代替) | 0 | 0 |
+| Current_Pending_Sector (保留) | 0 | 0 |
+| Offline_Uncorrectable (修正不能) | 0 | 0 |
+| Reported_Uncorrect | 0 | 0 |
+| UDMA_CRC_Error_Count | 0 | (診断前のみ取得) |
+| Temperature_Celsius | 32 | 29 |
