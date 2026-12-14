@@ -43,9 +43,7 @@ K3S_VARS_PATH = REPO_ROOT / "ansible" / "inventory" / "group_vars" / "k3s" / "ma
 # its address happening not to appear in any of the 6 parsed files.
 # truenas (192.168.1.10) is a physical host declared in terraform-truenas/,
 # not in terraform/locals.tf.
-STATIC_UNMANAGED_HOSTS: frozenset[str] = frozenset(
-    {"mirakurun-epgstation", "truenas"}
-)
+STATIC_UNMANAGED_HOSTS: frozenset[str] = frozenset({"mirakurun-epgstation", "truenas"})
 
 _TF_GROUP_START = re.compile(r"^\s*(vms|containers)\s*=\s*\{")
 _TF_BLOCK_START = re.compile(r'^\s*"([A-Za-z0-9_-]+)"\s*=\s*\{')
