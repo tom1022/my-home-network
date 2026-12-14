@@ -215,7 +215,7 @@ my-home-network/
 - `gitops-apps/apps/mailbox/configmap.yaml` と Dovecot の Deployment — master 用 passdb (`master_static`)、`auth_master_user_separator`、`import_environment`。master パスワードは環境変数 `MASTER_PASSWORD` として Secret から渡す。`10-mailbox.conf` に特別用途のフォルダ (NextcloudMail)
 - `terraform/cloudflare_dns.tf` — `vps_hosts` に `cloud` (`proxied = false`、`aaaa = false`) を足す
 - `terraform/locals.tf` — `zfs_pools.nextcloud` の注記を「PBS ではなく restic で別媒体へ退避する」に改める。k3s-agent-z440 に `datastore_disks.restic_local = { datastore = "zfs-backup", size = <関門 A4 で作ったプールの `zpool list` の FREE の 90% を 100G 単位で切り捨てた値 (試算上 1600 前後)>, scsi = 4, backup = false }` を宣言する
-- `terraform/modules/vm/main.tf`、`variables.tf` — データストアをエントリごとに指定する map 変数 `datastore_disks` (`{ datastore, size, scsi, backup }`、既定は空) と、それを回す `dynamic "disk"` を既存の `lvm_disks` のブロックの後ろに足す。`zfs_pools` と `lvm_disks` は変えない
+- `terraform/modules/vm/main.tf`、`variables.tf` — データストアをエントリごとに指定する map 変数 `datastore_disks` (`{ datastore, size, scsi, backup }`、既定は空) と、それを回す `dynamic "disk"` を `zfs_pools` のブロックの後ろに足す。disk ブロックは interface 昇順 (`lvm_disks`、`zfs_pools`、`datastore_disks`) に並べ替える
 - `terraform/` — 新プールを `proxmox_storage_zfspool` で Proxmox ストレージとして登録する
 - `terraform-kanidm/oauth2_clients.tf` — `kanidm_oauth2_basic.nextcloud`
 - `terraform-kanidm/outputs.tf` — `nextcloud_client_secret`
@@ -1079,7 +1079,7 @@ stateDiagram-v2
 - **関門 A2 (停止)**: 前提 (移行の検証と 8.2 の完了、Pi-hole の参照が無い、または 10.2 で既存の DNS へ切り替え済み) をコマンドの結果で確かめ、満たせば VM 105 を止める。
 - **関門 A3 (削除)**: 前提 (A2 の完了) を確かめ、VM 105 の設定から `/dev/sdb` を外したうえで VM 105 を削除する。起動用ディスク (移行元の設定とコード) はここで失われる。
 - **`/dev/sdb` の健全性** (8.8): ZFS プールを作る前に、hp-z440 で SMART の自己診断 (long) を行い、代替・保留・修正不能セクタと自己診断の結果を記録する。記録するだけで、結果で採否を分けない。
-- **関門 A4 (初期化)**: 前提 (A3 の完了と SMART の結果の記録) を確かめ、満たせば実行する。実行するのは hp-z440 での単一ディスクの ZFS プールの作成 (BackupDiskPool)。続けて Terraform の適用 (ストレージの登録と VM 152 の仮想ディスク)、`agent_data_disks` への追加、宅内のリポジトリの `init --from-repo`、BackupJob の段 3 と段 5 の `copy` の有効化を行う。
+- **関門 A4 (初期化)**: 前提 (A3 の完了と SMART の結果の記録) を確かめ、満たせば実行する。実行するのは hp-z440 での単一ディスクの ZFS プールの作成 (BackupDiskPool)。続けて Proxmox の CLI での適用 (ストレージの登録と VM 152 の仮想ディスク。Terraform の宣言と同じ値で、state への取り込みは後で行う)、`agent_data_disks` への追加、宅内のリポジトリの `init --from-repo`、BackupJob の段 3 と段 5 の `copy` の有効化を行う。
 - **8.16 の期間**: 切り替えから A4 までは、宅外の最初の世代と移行元のデータだけで守られる。この期間に BackupJob の毎晩の実行は行わない (宅外への直接の取得は最初の世代に限る)。BackupJob の CronJob は `suspend: true` で宣言し、A4 で宅内のリポジトリを用意した後の commit で `suspend: false` にする。リハーサル・段階更新・切り替えの間は動かない。
 
 **Contracts**: State [x]
@@ -1096,8 +1096,9 @@ stateDiagram-v2
 **Responsibilities & Constraints**
 
 - hp-z440 上で `/dev/sdb` を単一ディスクの ZFS プール `zfs-backup` にする。作成は Ansible の play で 1 回だけ行う。関門 A4 の前提を確かめた後に実行する破壊的操作で、`/dev/sdb` が既にプールの構成ディスクであれば何もしない冪等ガードを持つ。
-- Terraform の `proxmox_storage_zfspool` でそのプールを Proxmox ストレージとして登録する。VM モジュールに map 変数 `datastore_disks` (`{ datastore, size, scsi, backup }`) と、それを回す `dynamic "disk"` を既存の `lvm_disks` のブロックの後ろに足し、k3s-agent-z440 に `datastore_disks.restic_local = { datastore = "zfs-backup", size = <関門 A4 で作ったプールの `zpool list` の FREE の 90% を 100G 単位で切り捨てた値 (試算上 1600 前後)>, scsi = 4, backup = false }` を宣言する。provider は disk ブロックを位置で照合するため、新しいブロックを最後に置き、既存の `zfs_pools` (scsi2、scsi3) と `lvm_disks` (scsi1) の位置を動かさない。scsi は既存の 1〜3 を避けた空きの 4 を使う。
+- Terraform の `proxmox_storage_zfspool` でそのプールを Proxmox ストレージとして登録する。VM モジュールに map 変数 `datastore_disks` (`{ datastore, size, scsi, backup }`) と、それを回す `dynamic "disk"` を既存の `lvm_disks` のブロックの後ろに足し、k3s-agent-z440 に `datastore_disks.restic_local = { datastore = "zfs-backup", size = <関門 A4 で作ったプールの `zpool list` の FREE の 90% を 100G 単位で切り捨てた値 (試算上 1600 前後)>, scsi = 4, backup = false }` を宣言する。provider は disk ブロックを位置で照合し、読み出し順は interface 昇順のため、ブロックは interface 昇順に並べる (`lvm_disks` (scsi1)、`zfs_pools` (scsi2、scsi3)、`datastore_disks` (scsi4) の順)。scsi は既存の 1〜3 を避けた空きの 4 を使う。
 - `ansible/inventory/host_vars/hp-z440/main.yml` の `host_health_zfs_pools` に `zfs-backup` を足し、scrub の対象にする。
+- ストレージの登録と VM 152 の仮想ディスクの追加は、HCP Terraform の state に依存せず Proxmox の CLI (`pvesm add zfspool`、`qm set 152 --scsi4`) で Terraform の宣言と同じ値で行う。`proxmox_storage_zfspool` の宣言に import ブロックを持たせ、state が使えるようになった時点で取り込んで plan に差分が無いことを確かめる。
 - ZFS プールの作成は Terraform に持たせない。
 
 **Contracts**: State [x]

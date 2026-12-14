@@ -380,17 +380,17 @@
   - _Requirements: 8.6, 8.7_
   - _Boundary: BackupDiskPool_
 
-- [ ] 11.3 VM モジュールにデータストアのディスクの宣言を足す
-  - VM モジュールに map 変数 `datastore_disks` と、それを回す `dynamic "disk"` を既存の `lvm_disks` のブロックの後ろに足す。`zfs_pools` と `lvm_disks` は変えない
+- [x] 11.3 VM モジュールにデータストアのディスクの宣言を足す
+  - VM モジュールに map 変数 `datastore_disks` と、それを回す `dynamic "disk"` を `zfs_pools` のブロックの後ろに足す。disk ブロックは interface 昇順 (`lvm_disks`、`zfs_pools`、`datastore_disks`) に並べ替える
   - 新プールを `proxmox_storage_zfspool` で登録する宣言と、k3s-agent-z440 の `datastore_disks.restic_local` (scsi4、`backup = false`) を足す。`size` はプールの作成後に決まるため 11.4 で確定する
   - 同じ commit で `host_vars/pbs` の `backup_excluded_disks` に scsi4 を足す (Terraform と Ansible が打ち消し合わないため)
   - このタスクでは適用しない
-  - 完了時、`terraform validate` が通り、plan で VM 152 の差分がディスク 1 本の追加だけで、他の VM と既存のディスクに差分が無い
+  - 完了時、`terraform validate` が通り、ローカル state の写し (VM 152 を import したもの) による plan で、VM 152 のディスクの差分が scsi4 の追加 1 本だけで、既存のディスクに差分が無い
   - _Requirements: 8.1, 8.6_
 
 - [ ] 11.4 関門 A4 の前提を確かめてから `/dev/sdb` を初期化し、VM 152 へ渡す
   - 前提 (A3 の完了と、11.1 の SMART の結果の記録) をコマンドの結果で確かめ、満たさなければ止まって報告する。対象と影響範囲を `manual-operations.md` に記録する
-  - ZFS プールを作る play を実行し、Terraform を適用する
+  - ZFS プールを作る play を実行し、hp-z440 の `pvesm add zfspool` と `qm set 152 --scsi4` で Terraform の宣言と同じ値を適用する
   - `agent_data_disks` に退避先 (12 文字以内で `nextcloud` と重ならない名前をこのタスクで決める) を足して xfs で初期化し、`/var/lib/nextcloud-backup` にマウントする
   - `datastore_disks.restic_local` の `size` は、作ったプールの `zpool list` の FREE の 90% を 100G 単位で切り捨てた値 (試算上 1600 前後) にする
   - 完了時、`zpool status` が正常で、k3s-agent-z440 に `/var/lib/nextcloud-backup` がマウントされ、既存の `/var/lib/nextcloud` が変わっていない
@@ -415,6 +415,11 @@
   - 完了時、Beszel で `/var/lib/nextcloud-backup` の使用率が見え、既存の `Disk` アラートの判定対象に入っている
   - _Requirements: 8.12_
 
+- [ ] 11.8 Terraform の state に取り込む
+  - HCP Terraform の state が使えるようになったら `terraform plan` で、ストレージの import 1 件と VM 152 のディスクの差分なしを確かめてから適用し、適用後に import ブロックを消す
+  - 完了時、plan の差分が無い
+  - _Requirements: 8.6_
+
 ## Phase 7: 記録の一致
 
 - [ ] 12. 記録を実態に合わせる
@@ -423,7 +428,7 @@
   - 完了時、steering に VM 105 の Nextcloud と「空の予約」の記述が残っていない
   - _Requirements: 11.1_
 
-- [ ] 12.2 (P) 退避除外の宣言の理由を改める
+- [x] 12.2 (P) 退避除外の宣言の理由を改める
   - PBS の `scsi2` の除外理由を「restic で別媒体へ退避している」に改め、宅内の退避先のディスク (11.3 で除外済み) の注記も同じ理由に揃える
   - `terraform/locals.tf` の `nextcloud` の注記を同じ理由に改める
   - 完了時、除外の宣言に「空であること」を理由とする記述が残っていない
