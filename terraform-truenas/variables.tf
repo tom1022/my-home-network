@@ -9,3 +9,8 @@ variable "truenas_alert_webhook_url" {
   description = "アラートの通知先 Discord webhook の URL (Infisical prod: TF_VAR_truenas_alert_webhook_url)"
   sensitive   = true
 }
+
+variable "ssh_public_key" {
+  type        = string
+  description = "truenas_admin の SSH 公開鍵 (Infisical prod: TF_VAR_ssh_public_key)"
+}
