@@ -1,5 +1,6 @@
 resource "truenas_alert_service" "discord" {
   name       = "discord"
+  enabled    = false
   level      = "WARNING"
   attributes = jsonencode({ type = "Slack" })
   # Discord の webhook は末尾に /slack を付けると Slack 形式で受ける。

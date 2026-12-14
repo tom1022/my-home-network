@@ -26,14 +26,14 @@
   - 初回の構築の順序と適用手順を README に書く
   - CI の検証が通り、`terraform init` が HCP の state につながる
   - _Requirements: 2.1, 2.2_
-- [ ] 2.2 ネットワークの構成を宣言して実機に合わせる
+- [x] 2.2 ネットワークの構成を宣言して実機に合わせる
   - LAN 側の NIC(192.168.1.10/24)、ストレージ側の NIC(172.16.0.10/24、MTU 9000、既定経路なし)、既定経路・DNS・ホスト名を宣言する。ブリッジは作らない
   - 既存の構成を import してから適用し、変更はロールバック付きで commit する
   - 適用の後の 2 回目の plan で差分が 0 になる
   - _Requirements: 2.1, 2.3_
-- [ ] 2.3 SSH・NFS・iSCSI のサービスを宣言する
+- [x] 2.3 SSH・NFS・iSCSI のサービスを宣言する
   - SSH はパスワード認証を無効にし、ローカル管理者の公開鍵だけで入れる状態を宣言する
-  - NFS と iSCSI の全体設定を宣言し、待ち受けをストレージ側のアドレスに限る。iSCSI の portal を作る
+  - NFS と iSCSI の全体設定を宣言し、nfsd の待ち受けと iSCSI の portal をストレージ側のアドレスに限る
   - 3 つのサービスが有効で、2 回目の plan で差分が 0 になり、ローカル管理者が公開鍵で SSH に入れる
   - _Requirements: 2.1, 2.3_
 - [ ] 2.4 アラートを既存の通知経路へ送る
@@ -104,6 +104,7 @@
 - [ ] 4.6 消費者へ iSCSI で出し直してサービスを戻す
   - Nextcloud・Garage・NAS の zvol の target と extent を、接続元の IQN とアドレスで絞って宣言する
   - k3s-agent-z440 と nas に initiator の role を適用し、元のマウント先にマウントされることを確かめる
+  - LAN 側のアドレス(`192.168.1.10`)への discovery で target が返らないことを確かめる
   - k3s の agent と NAS のサービスを起動し、Nextcloud・Garage・NAS の共有(SMB と NFS)が動くことを確かめる
   - 各マウント先のファイル数と使用量が移設前の記録と一致する
   - _Requirements: 3.2, 3.3_

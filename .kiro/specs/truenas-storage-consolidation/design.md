@@ -270,7 +270,7 @@ graph TD
   - `force_destroy` は false のまま。
   - scrub は `truenas_scrub_task` で月次(各プール)。hp-z440 の `host_health` の scrub の監視(上限 35 日)を置き換える。
   - Garage の `data_dir`(`zfs-pool/vm-152-disk-0`)の日次スナップショット: `truenas_periodic_snapshot_task`、`lifetime_value = 7`、`lifetime_unit = DAY`、毎日 1 回(決定 D-1)。
-- NFS: `truenas_nfs_config` と NFS のサービスを有効にし、`172.16.0.10` だけで待ち受ける。本 spec の共有は PBS の移行の間だけの一時の共有だけ(PbsDatastore)。NAS の共有は spec `unified-identity-directory` が足す。
+- NFS: `truenas_nfs_config` と NFS のサービスを有効にし、nfsd は `172.16.0.10` だけで待ち受ける(rpcbind は全アドレス)。本 spec の共有は PBS の移行の間だけの一時の共有だけ(PbsDatastore)。NAS の共有は spec `unified-identity-directory` が足す。
 - iSCSI: StorageRelocation の表。
 - SSH: `truenas_ssh_config` で `passwordauth = false`、`kerberosauth = false`。ローカルの `truenas_admin` は公開鍵だけで入る。サービスを有効にする。AD の利用者のパスワード認証は spec `unified-identity-directory` が足す。
 - アラート: `truenas_alert_service`(`type = Slack`、`level = WARNING`)で、既存の Discord の webhook の URL の末尾に `/slack` を付けたものへ送る。URL は `attributes_secrets_wo`(write-only)で渡し、`attributes_secrets_wo_version` を固定する。プールの状態・容量、SMART、scrub のエラーは TrueNAS の標準のアラートが出す。
@@ -330,7 +330,7 @@ graph TD
 | `zfs-pool/pbs-datastore`(新設、600G) | `pbs-datastore` | hp-z440(`172.16.0.2`) | `/mnt/pbs-datastore`(`pbs-store`) | PbsDatastore |
 | 場合 A は PVE が作った `zfs-backup/vm-152-disk-N`、場合 B は `zfs-backup/nextcloud-backup` | `nextcloud-backup` | k3s-agent-z440(`172.16.0.152`) | `/var/lib/nextcloud-backup` | NextcloudBackupTarget |
 
-- iSCSI: portal は `172.16.0.10:3260` で、listen も `172.16.0.10` に限る。target ごとに許可する initiator(IQN)と接続元(`/32`)を絞る。CHAP は使わない(172.16 の閉じたセグメントの中で、接続元と IQN で絞る)。extent の type は DISK、path は `zvol/<pool>/<zvol>`。
+- iSCSI: portal は `172.16.0.10:3260`。SCST は 3260 を全アドレスで待ち受けるが、target ごとの `allowed_portal`(`per_portal_acl`)で `172.16.0.10` 以外からの discovery と login を拒む(middleware `TS-25.10.8` の `etc_files/scst.conf.mako` L525、L579)。target ごとに許可する initiator(IQN)と接続元(`/32`)を絞る。CHAP は使わない(172.16 の閉じたセグメントの中で、接続元と IQN で絞る)。extent の type は DISK、path は `zvol/<pool>/<zvol>`。
 - 消費者のマウント: iSCSI のディスクの各エントリに `mount_opts: "_netdev,nofail"` を足す。既存のディスクは FS のラベルで見つかる(`storage_disk` role は先にラベルで探す)。新しく作るディスク(`pbs-store`、場合 B の `nc-backup`)は `by_path` で特定して FS を作る。
 - `nas-data` の vzdump からの外れ: VM 201 の `scsi1` は今 `backup=1`。iSCSI に移ると vzdump の対象外になる。この間の 2 つ目の複製は一時 LV で、spec `unified-identity-directory` の NAS の移行が終わるまで一時 LV を消さない。設計の判断(ユーザーの決定ではない)。
 - Terraform(`terraform/`): VM 152 と VM 201 の `zfs_pools` を空にする。PVE の `zfs-pool` のストレージは export の前に無効化し、登録の削除は移設の後に手作業で行う(`terraform/` が管理していない)。
@@ -451,7 +451,7 @@ graph TD
 
 ## Security Considerations
 - TrueNAS の API キーは全権を持つ。Infisical とローカルの実行環境だけに置く。
-- iSCSI は CHAP を使わず、target ごとに initiator の IQN と接続元のアドレスで絞る。iSCSI と NFS は `172.16.0.10` だけで待ち受ける。
+- iSCSI は CHAP を使わず、target ごとに initiator の IQN と接続元のアドレスで絞る。iSCSI の target は `allowed_portal` で `172.16.0.10` からだけ見え、NFS の nfsd は `172.16.0.10` だけで待ち受ける。
 - 一時の NFS の共有は読み取り専用で `172.16.0.2` だけに出し、移行の完了で消す。
 - SSH はローカルの `truenas_admin` の公開鍵だけ。
 
