@@ -54,6 +54,18 @@ resource "proxmox_virtual_environment_vm" "this" {
     discard      = "on"
   }
 
+  # provider は disk ブロックを位置で照合し、読み出し順は interface 昇順。
+  # 宣言の順をこれに揃えないと、ディスクの追加時に既存ディスクが別物に見える差分が出る。
+  dynamic "disk" {
+    for_each = var.lvm_disks
+    content {
+      size         = disk.value.size
+      datastore_id = var.disk_datastore
+      interface    = format("scsi%d", disk.value.scsi)
+      discard      = "on"
+    }
+  }
+
   dynamic "disk" {
     for_each = var.zfs_pools
     content {
@@ -66,12 +78,13 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   dynamic "disk" {
-    for_each = var.lvm_disks
+    for_each = var.datastore_disks
     content {
       size         = disk.value.size
-      datastore_id = var.disk_datastore
+      datastore_id = disk.value.datastore
       interface    = format("scsi%d", disk.value.scsi)
       discard      = "on"
+      backup       = disk.value.backup
     }
   }
 

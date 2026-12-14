@@ -43,12 +43,14 @@ pbs_backup_targets:
     include: true
     source: terraform
     service: k3s-worker
-    # scsi2 (nextcloud, zfs-pool zvol) is still an empty passthrough disk reserved for a
-    # future migration; snapshotting it wastes datastore space without protecting anything
-    # a PBS restore needs. scsi3 (Garage data_dir, zfs-pool zvol) is intentionally left
-    # out of this list so it's included by the include-unless-excluded default below.
+    # scsi2 (nextcloud, zfs-pool zvol) is excluded because restic already copies its contents
+    # to a separate medium. scsi4 (restic_local, zfs-backup) is the on-premises restic
+    # repository itself, which has an off-site copy, so vzdump would only duplicate it.
+    # scsi3 (Garage data_dir, zfs-pool zvol) is intentionally left out of this list so it's
+    # included by the include-unless-excluded default below.
     backup_excluded_disks:
       - scsi2
+      - scsi4
 
   - name: nas
     vmid: 201

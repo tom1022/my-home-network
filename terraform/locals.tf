@@ -33,8 +33,7 @@ locals {
       # ソート順で前に来るキーを追加すると、既存ディスクの interface/size が意図せず入れ替わる。
       # 新規キーは既存キーよりアルファベット順で後ろに来る名前にすること。
       zfs_pools = {
-        # 実体を持たない移行用の予約領域。vzdump に含めると保存先を 1000G 分浪費するだけで
-        # 復元に要るものを何も保護しない。ansible の proxmox_backup が
+        # restic で別媒体へ退避しているため vzdump には含めない。ansible の proxmox_backup が
         # host_vars/pbs の backup_excluded_disks で同じ除外を実機へ反映するため、
         # ここで false を宣言しないと Terraform と Ansible が毎回打ち消し合う。
         nextcloud = { size = 1000, scsi = 2, backup = false }
@@ -44,6 +43,11 @@ locals {
       # Garage の metadata_dir (索引)。不規則な小さい書き込みが主で遅延に敏感なため SSD 側 (local-lvm) に置く。
       lvm_disks = {
         garage_metadata = { size = 50, scsi = 1 }
+      }
+      # 宅内 restic リポジトリの退避先。restic 自体が別媒体への退避なので vzdump には含めない。
+      # size は zfs-backup の FREE の 90% を 100G 単位で切り捨てた値にする (現値は試算)。
+      datastore_disks = {
+        restic_local = { datastore = "zfs-backup", size = 1600, scsi = 4, backup = false }
       }
       ip0 = "192.168.1.152"
       ip1 = "172.16.0.152"

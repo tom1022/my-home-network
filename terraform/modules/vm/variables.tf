@@ -114,3 +114,14 @@ variable "lvm_disks" {
   }))
   default = {}
 }
+
+variable "datastore_disks" {
+  description = "Additional disks on an arbitrary datastore, keyed by a stable name. Each entry pins its own scsi interface index so removing an entry never renumbers the others. backup omitted leaves the provider default (included in vzdump)."
+  type = map(object({
+    datastore = string
+    size      = number
+    scsi      = number
+    backup    = optional(bool)
+  }))
+  default = {}
+}
