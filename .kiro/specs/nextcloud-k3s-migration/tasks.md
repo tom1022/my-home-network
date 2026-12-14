@@ -388,7 +388,7 @@
   - 完了時、`terraform validate` が通り、ローカル state の写し (VM 152 を import したもの) による plan で、VM 152 のディスクの差分が scsi4 の追加 1 本だけで、既存のディスクに差分が無い
   - _Requirements: 8.1, 8.6_
 
-- [ ] 11.4 関門 A4 の前提を確かめてから `/dev/sdb` を初期化し、VM 152 へ渡す
+- [x] 11.4 関門 A4 の前提を確かめてから `/dev/sdb` を初期化し、VM 152 へ渡す
   - 前提 (A3 の完了と、11.1 の SMART の結果の記録) をコマンドの結果で確かめ、満たさなければ止まって報告する。対象と影響範囲を `manual-operations.md` に記録する
   - ZFS プールを作る play を実行し、hp-z440 の `pvesm add zfspool` と `qm set 152 --scsi4` で Terraform の宣言と同じ値を適用する
   - `agent_data_disks` に退避先 (12 文字以内で `nextcloud` と重ならない名前をこのタスクで決める) を足して xfs で初期化し、`/var/lib/nextcloud-backup` にマウントする
@@ -411,6 +411,7 @@
   - _Requirements: 8.1, 8.9, 8.10, 8.14_
 
 - [ ] 11.7 宅内の退避先の使用率を監視対象に入れる
+  - 適用済み (manual-operations.md)。Beszel の hub での表示と `Disk` アラートの判定対象は未確認のため未完了
   - k3s-agent-z440 の追加ファイルシステムに `/var/lib/nextcloud-backup` を足す
   - 完了時、Beszel で `/var/lib/nextcloud-backup` の使用率が見え、既存の `Disk` アラートの判定対象に入っている
   - _Requirements: 8.12_

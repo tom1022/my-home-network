@@ -45,7 +45,7 @@ locals {
         garage_metadata = { size = 50, scsi = 1 }
       }
       # 宅内 restic リポジトリの退避先。restic 自体が別媒体への退避なので vzdump には含めない。
-      # size は zfs-backup の FREE の 90% を 100G 単位で切り捨てた値にする (現値は試算)。
+      # size は zfs-backup の FREE の 90% を 100G 単位で切り捨てた値にする。
       datastore_disks = {
         restic_local = { datastore = "zfs-backup", size = 1600, scsi = 4, backup = false }
       }

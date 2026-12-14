@@ -164,3 +164,40 @@ hp-z440 で `qm shutdown 105 --timeout 300`。
 
 - `qm destroy 105` (終了コード 0、`vm-105-disk-0` が削除された)。`qm status 105` は設定ファイルが無いと返し、`qm list` に 105 は無い。hp-z440 の `/dev/disk/by-id/ata-ST2000VN004-2E4164_Z52C4M6N` と `/dev/disk/by-partlabel/Nextcloud` は残っている。`/dev/sdb` には書き込んでいない。
 - 関門 A0 の一時鍵の削除: k3s-agent-z440 (VMID 152) のゲストエージェント経由で `ls -la /root/` を確かめ、`/root/.a0_key` と `/root/.a0_known_hosts` があること (`.a0_key.pub` は元から無い) を確認してから、3 つのファイルを名前で指定して `rm -f` した。再度の `ls` で `.a0_` の付くファイルは無い。
+
+## 関門 A4: `/dev/sdb` の初期化 (タスク 11.4、2026-12-14)
+
+### 前提の確認結果
+
+hp-z440 でコマンドの結果として確かめた。
+- VM 105 は無い (`qm status 105` は設定ファイルが無いと返し、`qm list` は 108・110・152・201・9001 のみ)。
+- SMART の結果は migration-records.md のタスク 11.1 に記録済み (long 自己診断は `Completed without error`、代替・保留・修正不能セクタは 0)。宅外からの全量復元 (タスク 9) の合格は、本ファイルの「タスク 9」の節に記録済み (`--verify` 終了コード 0、DB の行数一致)。
+- `/dev/disk/by-id/ata-ST2000VN004-2E4164_*` (`Z52C4M6N` で終わる 1 本) は `/dev/sdb` を指す。`/proc/mounts` に `sdb` は無く、`zpool list` と `zpool status` に `sdb` も by-id も現れない (プールは `zfs-pool` のみ)。`/etc/pve` の qemu-server と lxc に参照は無い。`sdb1` は ext4 (PARTLABEL `Nextcloud`、VM 105 の旧データ) で、`wipefs` の署名は GPT・PMBR のみ。
+- VM 152 に `scsi4` は無く、`qm pending 152` に保留の変更は無い。`/etc/pve/storage.cfg` に `zfs-backup` は無く、プール `zfs-backup` も無い。
+
+### 対象と影響範囲
+
+- 対象: hp-z440 の `/dev/sdb` (ST2000VN004-2E4164、2.0 TB)。
+- 影響: `/dev/sdb` の GPT と ext4 が破棄され、移行元 (VM 105) の Nextcloud のデータが失われる。移行先 (k3s) のデータと他のディスクには触れない。続けて hp-z440 に ZFS ストレージ `zfs-backup` を登録し、稼働中の VM 152 に `scsi4` をホットプラグし、ゲストの `agent_data_disks` に追加して xfs で初期化する。VM 152 の再起動と停止は行わない。
+
+### 元に戻す手順
+
+初期化は元に戻せない。移行元のデータは復元できない (宅外の restic のリポジトリに移行先の世代がある)。追加した設定を外すには、ゲストでアンマウントして `agent_data_disks` の項目を消し、`qm set 152 --delete scsi4`、`pvesm remove zfs-backup`、`zpool destroy zfs-backup` の順に行う。
+
+### 実施と結果 (タスク 11.4、2026-12-14)
+
+- `ansible/playbooks/backup_disk_pool.yml`: `--check` で型番の assert が通り、ガードは「`/dev/sdb` is not in any pool: will create zfs-backup」。実適用は changed=1、再実行は「already in a pool: nothing to do」で changed=0。`zpool status zfs-backup` は ONLINE (エラー無し)。
+- サイズ: `zpool list -p` の FREE は 1,992,864,350,208 B。90% を 100 GiB 単位で切り捨てると 16 で、1600G。`terraform/locals.tf` の宣言と一致したため、注記の「(現値は試算)」だけを外した。
+- hp-z440: `pvesm add zfspool zfs-backup --pool zfs-backup --content images --nodes hp-z440`、`qm set 152 --scsi4 zfs-backup:1600,aio=io_uring,backup=0,cache=none,discard=on,iothread=0,replicate=1,ssd=0`。前後の `qm config 152` の差は scsi4 の 1 行の追加のみ。VM 152 は稼働のまま (再起動・停止なし) で、ホットプラグでゲストに `0:0:0:4` の 1.6T が現れた。
+- ゲスト: 適用前の 0:0:0:4 は 1.6T で署名が無かった。`agent_data_disks` に `nc-backup` (`0:0:0:4`、パーティション 1、xfs、`/var/lib/nextcloud-backup`) を追加した。`setup_agent_storage.yml --check --diff` の changed は nc-backup のパーティション作成とマウント先ディレクトリのみ。適用後の再実行は changed=0。
+- 確認: `findmnt /var/lib/nextcloud-backup` は `/dev/sdf1` xfs。既存の `/var/lib/nextcloud` (sdc1)、`/var/lib/garage-metadata` (sdd1)、`/var/lib/garage-data` (sdb1) の UUID とマウントは適用前と同じ。
+
+## 宅内の退避先の使用率の監視 (タスク 11.7、2026-12-14)
+
+- `beszel_agent_extra_filesystems` に `/var/lib/nextcloud-backup` を追加し、`playbooks/host_health.yml --limit k3s-agent-z440` の beszel_agent で適用した。`--check --diff` の変更は `/etc/beszel-agent.env` の `EXTRA_FILESYSTEMS` と agent の再起動だけ。再実行は beszel_agent の changed=0。同じ playbook の 2 つ目の play (host_health) は通知先の webhook が空のため最初の assert で止まり、何も変えていない。
+- 実測: `/etc/beszel-agent.env` は `EXTRA_FILESYSTEMS=/var/lib/nextcloud,/var/lib/nextcloud-backup`。agent のログに `Detected disk ... mount=/var/lib/nextcloud-backup`。
+- 未確認: Beszel の hub 画面で使用率が表示されること、`Disk` アラート (85%) が追加ファイルシステムを判定対象に含むこと (hub の認証が要るため読み取りを行っていない)。
+
+## Terraform の帳尻の事前確認 (タスク 11.4、2026-12-14)
+
+ローカル state の写しに VM 152 (`hp-z440/152`) を import し、VM 152 と `proxmox_storage_zfspool.zfs_backup` を `-target` にして plan した。結果は `Plan: 1 to import, 0 to add, 1 to change, 0 to destroy`。ストレージの import 1 件、VM 152 の変更は既知の `agent.wait_for_ip` の追加のみで、ディスクの差分は無い。apply は実行していない。
