@@ -396,7 +396,7 @@
   - 完了時、`zpool status` が正常で、k3s-agent-z440 に `/var/lib/nextcloud-backup` がマウントされ、既存の `/var/lib/nextcloud` が変わっていない
   - _Requirements: 8.6, 8.7_
 
-- [ ] 11.5 宅内のリポジトリを作り、退避の CronJob の全段を有効にする
+- [x] 11.5 宅内のリポジトリを作り、退避の CronJob の全段を有効にする
   - 宅内の退避先の静的 PV / PVC (Retain、`Prune=false,Delete=false`) を足し、CronJob だけが参照する
   - 宅内のリポジトリを GDrive のリポジトリからチャンカーのパラメータを写し、`--insecure-no-password` で作る
   - 宅内への取得と宅外への `copy` を有効にし、CronJob を `suspend: false` にする commit を積む

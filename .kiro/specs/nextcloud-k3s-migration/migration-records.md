@@ -513,3 +513,29 @@ CLI で判定できない項目: BruteForceThrottler と ForwardedForHeaders は
 | Reported_Uncorrect | 0 | 0 |
 | UDMA_CRC_Error_Count | 0 | (診断前のみ取得) |
 | Temperature_Celsius | 32 | 29 |
+
+## 宅内のリポジトリの作成と CronJob の有効化 (タスク 11.5、2026-12-14)
+
+- `nextcloud-backup-pv` / `nextcloud-backup-pvc` は Bound (1600Gi、Retain)。
+- Job `nextcloud-backup-home-init-1` は 18 秒で Complete。宅外のリポジトリからチャンカーのパラメータを写して `/backup/restic` に作成した (リポジトリ `ac999878a6`)。
+- CronJob `nextcloud-backup` は `SUSPEND=False`、スケジュールは `0 3 * * *` (Asia/Tokyo)。
+- Nextcloud 本体の Deployment に `nextcloud-backup-pvc` は現れない。
+- rclone が `rclone.conf` を保存できない旨の警告を出す (Secret のマウントが読み取り専用のため)。Job は成功している。
+
+## 退避の失敗注入 (タスク 11.6、2026-12-14)
+
+CronJob の jobTemplate から、宅内の退避先のマウントだけを読み取り専用にした Job `nextcloud-backup-failtest-1` を作って実行した。時刻は JST。
+
+| 時刻 | 事象 |
+| --- | --- |
+| 17:30:33 | Job の起動 |
+| 17:30:37 | `status.php` が `maintenance:true` |
+| 17:30:41 | 段 2 (`pg_dump`) の成功 |
+| 17:45:01 | 段 3 (宅内への取得) が `unable to create lock in backend` で失敗 |
+| 17:45:03 | 段 4 で保守モードを解除。`status.php` が `maintenance:false` |
+| 18:17:25 | 段 5 (宅外) が終了コード 1。Job は Failed |
+
+- 保守の時間は 867 秒。restic がロックの作成を約 14 分再試行してから失敗するため、書き込めない障害でもこの長さになる。
+- 宅外の世代 `f59d7842` は残っている。宅外のリポジトリの容量は 282,049,194,123 バイト。
+- Nextcloud 本体の Pod は再起動していない。Job は宣言を Git から消し、ArgoCD の prune で消えた。
+- 正常系 (毎晩の実行) は未確認。
