@@ -15,3 +15,9 @@
 - hp-z440 の `nic0`: リンク UP、1000Mb/s
 - `ping -M do -s 8972 172.16.0.10`: k3s-agent-z440・hp-z440・nas・n100 の 4 台とも 3/3 応答
 - corosync の link1 (`172.16.0.2`): nodeid 2 と connected
+
+## 3.4 LXC の自動起動の変数 (2026-12-14)
+
+- HCP Terraform に到達できないため `terraform plan` は実行していない。代わりに次の 2 点で既存のコンテナに差分が出ないことを確かめた
+- bpg/proxmox v0.111.1 の `start_on_boot` は既定 `true` で、読み込み時に実機の `onboot` を state に入れる (`proxmoxtf/resource/container/container.go` L98、L1072-1077、L3396-3400)
+- 実機の `onboot`: hp-z440 の CT202 と n100 の CT200 がともに `1`。モジュールの既定 `true` と一致する

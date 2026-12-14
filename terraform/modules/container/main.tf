@@ -120,7 +120,8 @@ resource "proxmox_virtual_environment_container" "this" {
     }
   }
 
-  started = var.start
+  started       = var.start
+  start_on_boot = var.start_on_boot
 
   lifecycle {
     # operating_system: このブロックで template_file_id と type を宣言しているが、Proxmox は

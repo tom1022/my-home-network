@@ -63,7 +63,7 @@
   - 対象のホストのグループを inventory に足し、site の playbook で NAS の playbook より前に実行する
   - ansible-lint が通る
   - _Requirements: 2.3, 3.2_
-- [ ] 3.4 (P) LXC の起動時の自動起動を宣言できるようにする
+- [x] 3.4 (P) LXC の起動時の自動起動を宣言できるようにする
   - コンテナのモジュールに自動起動の変数を足し、既定は今と同じ有効にする
   - `terraform plan` で既存のコンテナに差分が出ない
   - _Requirements: 2.3_

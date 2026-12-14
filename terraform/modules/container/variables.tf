@@ -76,6 +76,12 @@ variable "os_type" {
 variable "start" {
   type = bool
 }
+
+variable "start_on_boot" {
+  type    = bool
+  default = true
+}
+
 variable "zfs_pools" {
   description = "Optional single number or list of numbers describing sizes (GB) for additional ZFS pool volumes to attach."
   type        = any
