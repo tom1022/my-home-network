@@ -454,6 +454,14 @@ CLI で判定できない項目: BruteForceThrottler と ForwardedForHeaders は
 - Beszel hub (0.19.0): 当該システムの `system_stats` の `efs` に `sdc1` が入り、容量 999.51 GB、使用 338.5 GB が 1 分ごとに記録されている。追加ファイルシステムはデバイス名のキーで保持される。
 - `Disk` アラートの対象: 稼働中の v0.19.0 の `internal/alerts/alerts_system.go` が、ルートの使用率と `ExtraFs` の各使用率と ZFS プールの使用率の最大値を `Disk` の判定値にする (即時判定は 72〜89 行、期間平均は 239〜255 行)。`EXTRA_FILESYSTEMS` で渡した `sdc1` は `ExtraFs` に入るため、既存の `Disk` アラート (85%、10 分) の判定対象に入る。アラートの作成・変更は 8.8 では行っていない。
 
+## 宅内の退避先の使用率の監視の確認 (タスク 11.7、2026-12-14)
+
+- 接続: console-pi 上のループバックの Beszel hub (`http://127.0.0.1:8090`) を、`beszel_alerts` ロールと同じ資格情報 (Infisical の `CONSOLE_BESZEL_HUB_USER_EMAIL` / `CONSOLE_BESZEL_HUB_USER_PASSWORD`、machine identity で `infisical run`) と ansible の接続で読んだ。読み取りの GET だけで、値は表示していない。
+- hub の版: console-pi の `/usr/local/bin/beszel --version` は 0.19.0 で、8.8 で `Disk` アラートの判定を確認した版と同じ。
+- 使用率: `k3s-agent-z440` の `system_stats` (type `1m`) の最新 3 件 (2026-12-14 08:17Z〜08:19Z) の `efs` に、`sdc1` (999.51 GB 中 338.55 GB 使用) と `sdf1` (1599.22 GB 中 11.18 GB 使用) が入っている。`sdf1` がゲストの `/var/lib/nextcloud-backup`。
+- アラート: `k3s-agent-z440` に `Disk` (85、10 分)、`Status` (0、5 分)、`SystemdFailed` (1、0) の 3 件がある。
+- 判定対象: `Disk` は v0.19.0 のソースで `ExtraFs` の各使用率を判定値に含む (8.8 で確認済み)。`sdf1` は `EXTRA_FILESYSTEMS` 由来で `ExtraFs` に入るため、85% の `Disk` アラートの判定対象に入る。アラートの作成・変更はしていない。
+
 ## Pi-hole の参照元の確認 (タスク 10.1、2026-12-11)
 
 - 各ホストのリゾルバ: hp-z440、n100、k3s-agent-z440、nas、gitea、pbs の `/etc/resolv.conf` (と resolved の設定) は `nameserver 192.168.1.1` だけで、192.168.1.11 を含むものは無い。

@@ -18,7 +18,7 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
 - 自宅サーバー（N100 MiniPC, HP Z440）上の VM/LXC 作成〜構成適用の再現可能な自動化
 - VPS（Conoha）を経由した Web サービスの Cloudflare + Tailscale 越しの公開
 - k3s 上のワークロード（Kanidm, oauth2-proxy, Home Assistant, Garage, Minecraft,
-  Dovecot + ClamAV（`mailbox`）, PostgreSQL/CNPG, cert-manager, cluster-issuer, cloudflared,
+  Dovecot + ClamAV（`mailbox`）, Nextcloud（`https://cloud.fickledev.com`）, PostgreSQL/CNPG, cert-manager, cluster-issuer, cloudflared,
   CoreDNS カスタム設定, Infisical Operator, reflector, reloader 等）の GitOps 管理。
   xrayvpn はマニフェストを保持したままレプリカ数 0 で停止している。実体は別リポジトリ
   `gitops-apps` にある

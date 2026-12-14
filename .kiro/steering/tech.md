@@ -209,12 +209,24 @@ PBS（Proxmox Backup Server、LXC 202）が両 Proxmox ノードからのバッ�
   （`pbs_backup_schedule` / `pbs_backup_targets` / `pbs_backup_keep_last`）で、実行基盤側
   （`/etc/pve/jobs.cfg`）はこの宣言から生成される。件数やホスト名を別の場所に写して二重管理しない。
 - ゲスト単位ではなくディスク単位の除外が必要な対象は、`pbs_backup_targets` の各エントリの
-  `backup_excluded_disks` で外す（例: k3s-agent-z440 の `scsi2` は将来の移行用に確保した空の
-  パススルーディスクで、スナップショットしても復元時に守るものが無い）。
+  `backup_excluded_disks` で外す（例: k3s-agent-z440 の `scsi2`（Nextcloud のデータ）と `scsi4`（宅内の退避先）は
+  restic で別媒体へ退避しており、vzdump の対象から外している）。
 - 明示的除外は `pbs_backup_excluded_targets` に理由付きで列挙する。gitea は GitHub への
   オフサイトミラーで代替する方針。mirakurun-epgstation は録画データと OS が単一ディスクを
   共有しており、録画データだけを `backup_excluded_disks` で外す手段が無いため、ゲストごと
   除外している（OS / 設定も保護されないことを受け入れている）。
+
+### Nextcloud の退避
+
+Nextcloud 35.0.2 は k3s 上（`gitops-apps` の `apps/nextcloud`、`https://cloud.fickledev.com`）で稼働し、
+データベースは CNPG。実体は VM 152 の `scsi2`（`zfs-pool`、1000G、`/var/lib/nextcloud`）にある。
+
+- 退避は restic で、宅内（VM 152 の `scsi4`、`/var/lib/nextcloud-backup`、物理ディスクは
+  hp-z440 の `sdb`）と宅外（Google Drive）の 2 か所へ書く。k3s の CronJob が毎晩 03:00 JST に実行する。
+- `scsi2` と `scsi4` は PBS の vzdump から除外している（上記 `backup_excluded_disks`）。
+- k3s の Job の失敗を通知する仕組みは無い。
+- 宅内の退避先の使用率は Beszel（`k3s-agent-z440` の追加ファイルシステム）で見え、既存の `Disk`
+  アラート（85%、10 分）の判定対象に入る。
 
 ## Storage
 
@@ -223,14 +235,15 @@ PBS（Proxmox Backup Server、LXC 202）が両 Proxmox ノードからのバッ�
 - SMART は全台 PASSED、代替・保留セクタとも 0。ZFS の scrub は直近でエラー 0。
 - LVM-thin プールは overcommit していない（割当率は両ノードとも 65〜70%、metadata は 1.5% 前後）。
 - スナップショットは全ノード・全ゲストで 0 件。参照されていない孤児ボリュームも無い。
-- `zfs-pool` は単一 vdev（HDD `sdc`、ST4000VN006、3.62T）。実データは約 35G、物理空きは約 3.59T。
-  `refreservation` の合計が実データを大きく上回る。内訳は Nextcloud を k3s へ移行するための
-  **確保済みの移行先**（`vm-152-disk-1`、1000G、現在は空）、nas 用（`vm-201-disk-0`、1000G）、
-  PBS データストア（`subvol-202-disk-0`）。
+- `zfs-pool` は単一 vdev（HDD `sdc`、ST4000VN006、3.62T）。主な使用者は Nextcloud のデータ
+  （`vm-152-disk-1`、1000G、VM 152 の `scsi2`、ゲスト内 `/var/lib/nextcloud`）、nas 用
+  （`vm-201-disk-0`、1000G）、PBS データストア（`subvol-202-disk-0`）。
 - hp-z440 の `sda`（SSD、931.5G）は `local-lvm` のみに使う。thin プール `data` の使用率は
   約 41% で、SSD 上に新規 thin LV を切る余地がある。
-- hp-z440 の `sdb`（HDD、1.8T、ext4、`PARTLABEL=Nextcloud`）は Proxmox のストレージとして
-  未登録かつ未マウント。VM 105 へのパススルーの有無は未確認。
+- hp-z440 の `sdb`（HDD、1.8T）は単一ディスクの ZFS プール `zfs-backup`。Proxmox ストレージ
+  `zfs-backup` として登録し、VM 152 の `scsi4`（1600G、xfs、ゲスト内
+  `/var/lib/nextcloud-backup`）を置く。Nextcloud の宅内の退避先（restic リポジトリ）で、
+  Nextcloud のデータ（`zfs-pool` の `scsi2`）とは別の物理ディスク。
 - n100 は SSD 単体構成。HDD も ZFS プールも無い。
 - 全 VM の disk は `discard=on`。ゲスト内で解放した領域は thin プールへ返る。
 - `local-lvm:vm-107-disk-1` は VM 110 の起動ディスクとして**稼働中**。存在しない VM 107 由来の
@@ -263,7 +276,6 @@ pbs（202）。**以下は実機に存在するが Terraform 管理外**で、�
 | ノード | 種別 | ID | 名前 |
 |---|---|---|---|
 | n100 | VM | 9000 | debian-12-template（停止） |
-| hp-z440 | VM | 105 | nextcloud（`/dev/sdb` を raw passthrough） |
 | hp-z440 | VM | 108 | windows（停止、OS ディスクの定義が無い） |
 | hp-z440 | VM | 110 | tv |
 | hp-z440 | VM | 9001 | debian-12-template（停止） |

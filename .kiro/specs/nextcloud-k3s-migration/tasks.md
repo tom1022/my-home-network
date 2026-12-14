@@ -410,8 +410,8 @@
   - 完了時、成功と失敗注入の両方の結果が記録されている
   - _Requirements: 8.1, 8.9, 8.10, 8.14_
 
-- [ ] 11.7 宅内の退避先の使用率を監視対象に入れる
-  - 適用済み (manual-operations.md)。Beszel の hub での表示と `Disk` アラートの判定対象は未確認のため未完了
+- [x] 11.7 宅内の退避先の使用率を監視対象に入れる
+  - 適用済み (manual-operations.md)。hub での表示と `Disk` アラートの判定対象は確認済み (migration-records.md)
   - k3s-agent-z440 の追加ファイルシステムに `/var/lib/nextcloud-backup` を足す
   - 完了時、Beszel で `/var/lib/nextcloud-backup` の使用率が見え、既存の `Disk` アラートの判定対象に入っている
   - _Requirements: 8.12_
@@ -423,8 +423,8 @@
 
 ## Phase 7: 記録の一致
 
-- [ ] 12. 記録を実態に合わせる
-- [ ] 12.1 steering を移行後の実態に合わせる
+- [x] 12. 記録を実態に合わせる
+- [x] 12.1 steering を移行後の実態に合わせる
   - `tech.md` の Storage 節・Proxmox Guests 表・Backup 節と `product.md` の Nextcloud の所在、移行先の予約、`/dev/sdb` の記述を実態に合わせる
   - 完了時、steering に VM 105 の Nextcloud と「空の予約」の記述が残っていない
   - _Requirements: 11.1_

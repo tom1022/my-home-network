@@ -196,7 +196,7 @@ hp-z440 でコマンドの結果として確かめた。
 
 - `beszel_agent_extra_filesystems` に `/var/lib/nextcloud-backup` を追加し、`playbooks/host_health.yml --limit k3s-agent-z440` の beszel_agent で適用した。`--check --diff` の変更は `/etc/beszel-agent.env` の `EXTRA_FILESYSTEMS` と agent の再起動だけ。再実行は beszel_agent の changed=0。同じ playbook の 2 つ目の play (host_health) は通知先の webhook が空のため最初の assert で止まり、何も変えていない。
 - 実測: `/etc/beszel-agent.env` は `EXTRA_FILESYSTEMS=/var/lib/nextcloud,/var/lib/nextcloud-backup`。agent のログに `Detected disk ... mount=/var/lib/nextcloud-backup`。
-- 未確認: Beszel の hub 画面で使用率が表示されること、`Disk` アラート (85%) が追加ファイルシステムを判定対象に含むこと (hub の認証が要るため読み取りを行っていない)。
+- hub での確認: `migration-records.md` のタスク 11.7 の節を参照。
 
 ## Terraform の帳尻の事前確認 (タスク 11.4、2026-12-14)
 
