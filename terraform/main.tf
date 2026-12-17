@@ -66,9 +66,3 @@ resource "proxmox_storage_zfspool" "zfs_backup" {
   nodes    = ["hp-z440"]
   content  = ["images"]
 }
-
-# state が使えるようになった時点で取り込む。取り込み後は消す。
-import {
-  to = proxmox_storage_zfspool.zfs_backup
-  id = "zfs-backup"
-}

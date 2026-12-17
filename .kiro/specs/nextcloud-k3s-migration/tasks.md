@@ -365,7 +365,7 @@
 
 ## Phase 6: 宅内の退避先
 
-- [ ] 11. `/dev/sdb` の転用と退避の全段の有効化
+- [x] 11. `/dev/sdb` の転用と退避の全段の有効化
 - [x] 11.1 `/dev/sdb` の健全性を診断する
   - hp-z440 で SMART の自己診断 (long) を行い、代替・保留・修正不能セクタと自己診断の結果を記録する
   - 記録するだけで、結果で採否を分けない
@@ -416,8 +416,8 @@
   - 完了時、Beszel で `/var/lib/nextcloud-backup` の使用率が見え、既存の `Disk` アラートの判定対象に入っている
   - _Requirements: 8.12_
 
-- [ ] 11.8 Terraform の state に取り込む
-  - HCP Terraform の state が使えるようになったら `terraform plan` で、ストレージの import 1 件と VM 152 のディスクの差分なしを確かめてから適用し、適用後に import ブロックを消す
+- [x] 11.8 Terraform の state に取り込む
+  - HCP Terraform の state の VM 152 のディスク記録を空にして実機から読み直させ、`terraform plan` でストレージの import 1 件だけであることを確かめてから適用し、適用後に import ブロックを消した
   - 完了時、plan の差分が無い
   - _Requirements: 8.6_
 

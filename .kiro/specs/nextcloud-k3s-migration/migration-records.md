@@ -553,3 +553,11 @@ CronJob `nextcloud-backup` の 3 回の実行。全段が終了コード 0 で�
 - 宅外への `copy` は初回から差分だけ。宅外のリポジトリと同じチャンカーのパラメータで宅内を作ったため、既存のデータは送らずに済んでいる。
 - `status.php` は確認時点 (12-17) で `maintenance:false`。
 - 宅外の段で rclone が `rclone.conf` を保存できない警告を出し続ける (Secret のマウントが読み取り専用のため、更新したトークンを保存できない)。実行は毎回成功している。
+
+## Terraform の state への取り込み (タスク 11.8、2026-12-17)
+
+- 置き換え前の HCP Terraform の state での plan は `1 to import, 0 to add, 1 to change, 0 to destroy`。変更は VM 152 (k3s-agent-z440) の disk の位置ずれと scsi4 の欠落。
+- provider は state に disk があると、記録済みの並びを保ち、実機にだけあるディスクを足さない。disk が空のときだけ API から interface 昇順で作り直す。
+- VM 152 の disk 記録だけを空にし、serial を 1 つ上げた state を HCP Terraform へ push した (変更前後の差分はこの 2 箇所だけ)。
+- 置き換え後の plan は `Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.` (import は `proxmox_storage_zfspool.zfs_backup` だけ)。apply は `Apply complete! Resources: 1 imported, 0 added, 0 changed, 0 destroyed.`
+- import ブロックを消した後の plan は `No changes. Your infrastructure matches the configuration.`
