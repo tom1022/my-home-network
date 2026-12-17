@@ -19,7 +19,7 @@
   - _Requirements: 2.2_
 
 - [ ] 2. TrueNAS 本体の構成の宣言
-- [ ] 2.1 TrueNAS の宣言の土台を作る
+- [x] 2.1 TrueNAS の宣言の土台を作る
   - 既存の Kanidm の宣言と同じ形の独立したルートモジュールを作り、Terraform とプロバイダの版を完全一致で固定する
   - API キーと webhook の URL は sensitive な変数として Infisical から受け取る
   - CI の Terraform の検証の対象に加え、アドレスのずれの検査が TrueNAS を管理外のホストとして扱うことをテストで確かめる

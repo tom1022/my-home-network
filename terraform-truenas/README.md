@@ -20,6 +20,9 @@ state は HCP Terraform の組織 `fickledev` の専用ワークスペース `tr
 `my-home-network` (Proxmox / Cloudflare) や `kanidm-identity` とは関心事も変更頻度も
 異なり、同一 state に混ぜると plan の差分がノイズ化するため分離している。
 
+ワークスペースの実行モードは local にする。remote では HCP のランナーから
+LAN 内の `192.168.1.10` に届かない。
+
 ## 認証
 
 - API キー: TrueNAS のローカル管理者 `truenas_admin` で発行し、Infisical `prod` の
