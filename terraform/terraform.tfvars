@@ -10,7 +10,6 @@ vps_ipv6       = "2400:8500:2002:3320:163:44:119:79"
 vm_template_ids = {
   n100      = 9000
   "hp-z440" = 9001
-  akishima  = 9002
 }
 
 # Proxmox の両ノードは自己署名のクラスタ内部 CA (PVE Cluster Manager CA) を提示する。
