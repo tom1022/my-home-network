@@ -47,8 +47,8 @@
   - 完了状態: 全 Application の source が GitHub の `gitops/apps/<name>` で、名前・namespace・syncPolicy・Sync / Health が 2.1 の記録と一致する(`devplatform` は記録どおり手動同期のまま)
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7_
 
-- [ ] 3. リポジトリ認証情報と初回投入経路の整理
-- [ ] 3.1 `argocd` role から Gitea 向けの認証情報を除く
+- [x] 3. リポジトリ認証情報と初回投入経路の整理
+- [x] 3.1 `argocd` role から Gitea 向けの認証情報を除く
   - リポジトリ Secret のテンプレート、`argocd_gitea_*` 変数、対応する vault 例示ファイルを削除する
   - control plane の manifests ディレクトリの repo Secret ファイル、`argocd` namespace の `repo-gitops-apps`、対応する AddOn を消すタスクを足す
   - role 内の旧配置への言及コメントを直す
