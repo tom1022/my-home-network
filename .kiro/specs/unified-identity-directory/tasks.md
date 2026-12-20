@@ -14,7 +14,7 @@
 
 利用者の資格情報が要る検証は、検証用の利用者 `idtest` で行う。`idtest` の作成と削除は本番の変更なので、実施の前にユーザーの承認を取る。
 
-- [ ] 1. シークレットを Infisical に揃える
+- [x] 1. シークレットを Infisical に揃える
   - 新設のキー `TF_VAR_samba_ad_admin_password` と `MAIL_AD_SEARCH_PASSWORD` を、英大文字・英小文字・数字で生成して Infisical の `prod` に登録する(記号は使わない)
   - 既存の `NEXTCLOUD_MAIL_SMTP_PASSWORD` と `MAIL_MASTER_PASSWORD` が Samba の複雑性(英大文字・英小文字・数字・記号のうち 3 種以上、7 文字以上)を満たすかを、値を表示せずに判定する。満たさなければ同じ生成規則で作り直して Infisical を更新する
   - 作り直した場合は、メールの切り替えまで現行の経路が新しい値で動くよう、VPS の `vps.yml` を適用し、`apps/mailbox` と `apps/nextcloud` の Secret が新しい値に追従したことを確かめる
