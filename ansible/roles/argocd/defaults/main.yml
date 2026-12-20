@@ -4,8 +4,6 @@ argocd_namespace: argocd
 argocd_domain: argocd.fickledev.com
 argocd_tls_secret_name: tls-fickledev-com
 
-# Gitea Repository Configuration: defined in ansible/inventory/group_vars/k3s/main.yml
-
 # OIDC (requirement 26.20-26.22). Direct integration via argocd-cm's oidc.config, no Dex.
 # UI (browser) and CLI (`argocd login --sso`) share the single Kanidm client below rather
 # than using separate confidential/public clients: Kanidm issues a distinct issuer URL per

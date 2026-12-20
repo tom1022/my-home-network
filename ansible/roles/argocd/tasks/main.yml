@@ -43,23 +43,52 @@
   delegate_to: "{{ k3s_control_plane }}"
   become: true
 
-- name: Create Argo CD repository secret manifest
-  ansible.builtin.template:
-    src: argocd-repo.yaml.j2
-    dest: /var/lib/rancher/k3s/server/manifests/argocd-repo.yaml
-    mode: '0600'
+# The repository Secret is not needed: ArgoCD reads the public GitHub repository
+# anonymously. Deleting the manifest file alone leaves the AddOn and the Secret in
+# the cluster (k3s does not garbage-collect on file removal), so all three go.
+# The file must go first, otherwise k3s re-creates the AddOn from it.
+- name: Ensure Argo CD repository secret manifest is absent
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/server/manifests/argocd-repo.yaml
+    state: absent
   delegate_to: "{{ k3s_control_plane }}"
   become: true
 
-# gitops-apps-set.yaml is intentionally NOT deployed here. Once ArgoCD exists,
-# the "apps" ApplicationSet self-manages via GitOps (gitops-apps repo's
-# apps/argocd/applicationset.yaml, synced by the self-referential "argocd"
-# Application). Redeploying it through the k3s manifests auto-deploy mechanism
-# on every run creates a second, permanently drifting ApplicationSet object
-# that fights the GitOps-managed one for ownership of the generated
-# Applications. For a genuine
-# from-scratch cluster bootstrap, apply gitops/apps/gitops-apps-set.yaml
-# manually once (kubectl apply -f) to seed the initial ApplicationSet.
+- name: Ensure Argo CD repository secret AddOn is absent
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - delete
+      - addons.k3s.cattle.io
+      - argocd-repo
+      - -n
+      - kube-system
+      - --ignore-not-found
+  delegate_to: "{{ k3s_control_plane }}"
+  become: true
+  register: argocd_repo_addon_delete
+  changed_when: "'deleted' in argocd_repo_addon_delete.stdout"
+
+- name: Ensure Argo CD repository secret is absent
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - delete
+      - secret
+      - repo-gitops-apps
+      - -n
+      - "{{ argocd_namespace }}"
+      - --ignore-not-found
+  delegate_to: "{{ k3s_control_plane }}"
+  become: true
+  register: argocd_repo_secret_delete
+  changed_when: "'deleted' in argocd_repo_secret_delete.stdout"
+
+# The "apps" ApplicationSet lives in gitops/apps/argocd/applicationset.yaml and is
+# synced by the self-referential "argocd" Application. Deploying it here through
+# the k3s manifests auto-deploy would create a second, permanently drifting
+# ApplicationSet that fights the GitOps-managed one for ownership of the generated
+# Applications. On a from-scratch cluster, apply that file once with kubectl apply -f.
 
 - name: Wait for Argo CD server to be ready
   ansible.builtin.command:
