@@ -381,7 +381,7 @@ graph TD
 **Responsibilities & Constraints**
 - 前提(3.4): System Flows の「`sdb` の移設」。
 - 場合 A(spec `nextcloud-k3s-migration` のタスク 11 が完了済み、3.5): `sdc` の移設と同じ hp-z440 の停止で `zfs-backup` を移す。手順は `sdc` の手順(System Flows の「`sdc` の移設」)に並べて行う。
-  1. `sdc` の手順 1 と同じ段階で、`zpool get all zfs-backup` で 2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない
+  1. `sdc` の手順 1 と同じ段階で、`zpool get all zfs-backup` で 2.4 の feature が active でないことを確かめ、export の直前にもう一度確かめる。`zfs-backup` は OpenZFS 2.4 で作ったため 2.4 の feature が enabled になっている。enabled のままの feature は、それを知らない版(TrueNAS 25.10 の OpenZFS 2.3)でも読み書きで import できる。`zpool upgrade` をしない
   2. `sdc` の手順 2 と同じ段階で、退避先のマウント先(`/var/lib/nextcloud-backup`)のファイル数と使用量を記録する
   3. `sdc` の手順 3 で、`agent_data_disks` の退避先の項目にも `_netdev,nofail` を足して `setup_agent_storage.yml` を適用する
   4. `sdc` の手順 4 で、退避の CronJob を止め(gitops-apps、Git 経由)、`/var/lib/nextcloud-backup` を `umount` する(手順 3 と同じ理由)

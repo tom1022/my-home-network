@@ -74,7 +74,7 @@
   - spec `nextcloud-k3s-migration` のタスク 8.5・9・10.1 が完了していることを確かめる。未完了なら止める
   - 移設の日時をユーザーに確かめる
   - hp-z440 で `zfs-pool` の 2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない
-  - hp-z440 で `zfs-backup` の 2.4 の feature が disabled のままであることも確かめる。`zpool upgrade` をしない
+  - hp-z440 で `zfs-backup` の 2.4 の feature が active でないことも、export の直前に確かめる。`zpool upgrade` をしない
   - Nextcloud・Garage・NAS の各マウント先のファイル数と使用量を記録し、NAS のデータの FS に `nas-data` のラベルを付ける
   - 退避先のマウント先(k3s-agent-z440 の `/var/lib/nextcloud-backup`)のファイル数と使用量も記録する
   - 記録が残り、NAS のデータの FS がラベルで引ける
