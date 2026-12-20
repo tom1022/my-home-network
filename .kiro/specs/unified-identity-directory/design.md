@@ -94,7 +94,7 @@ graph LR
 - **Domain boundaries**: パスワードを検証するのは Samba AD だけ(LDAP bind、NTLM、Kerberos)。TrueNAS は AD のメンバーで、利用者を独自に持たない。
 - **利用者の印**: 利用者は `uidNumber` を持ち、サービスアカウントは持たない。TrueNAS の `idmap_ad` は `uidNumber` の無いアカウントを解決せず、Dovecot / Postfix はフィルタ `(uidNumber=*)` で除く。
 - **Existing patterns preserved**: IdP 相当の宣言は独立した Terraform ルートモジュールと HCP ワークスペース(`terraform-kanidm/` と同じ形)。ホストの構成は Ansible role。シークレットは Infisical(Ansible は `lookup('env')`、Terraform は `TF_VAR_`、k8s は `InfisicalStaticSecret`)。人間の利用者は宣言しない。
-- **Steering compliance**: `192.168.1.200` 番台はゲスト(DC の VM)だけに使い、TrueNAS(物理ホスト)には使わない。DC の VM の zvol と NAS の dataset は HDD(`zfs-pool`)に置く。継続的な退避の保存先を、守る対象と同じ記憶装置に置かない。例外は DC の退避(退避先の PBS のデータストアが DC の VM の zvol と同じ `sdc` 上にある。D-3 で受け入れた例外で、オフサイトの複製ができるまで続く。research.md の「Decision: DC の退避は `samba-tool domain backup offline` を PBS へ」)。
+- **Steering compliance**: `192.168.1.200` 番台は Proxmox のゲスト用で、TrueNAS(`.10`)と TrueNAS の上の DC の VM(`.20`)には使わない(決定 D-5)。DC の VM の zvol と NAS の dataset は HDD(`zfs-pool`)に置く。継続的な退避の保存先を、守る対象と同じ記憶装置に置かない。例外は DC の退避(退避先の PBS のデータストアが DC の VM の zvol と同じ `sdc` 上にある。D-3 で受け入れた例外で、オフサイトの複製ができるまで続く。research.md の「Decision: DC の退避は `samba-tool domain backup offline` を PBS へ」)。
 
 ### Technology Stack
 
@@ -113,9 +113,9 @@ graph LR
 ```
 terraform-truenas/                       # spec truenas-storage-consolidation が作った既存のルートモジュールに足す
 ├── variables.tf                         # 既存。AD の管理者パスワード(samba_ad_admin_password、sensitive)を足す
-├── network.tf                           # 既存。truenas_network_interface.lan(enp2s0f0)から 192.168.1.10/24 を外し、enp2s0f0 を収める br0 を足してそこに置く。storage(enp2s0f1)と truenas_network_config は変えない
+├── network.tf                           # 既存。truenas_network_interface.lan(enp2s0f0)の aliases を空にし、手作業で作った br0 を import して truenas_network_interface.br0 として宣言する。storage(enp2s0f1)と truenas_network_config は変えない
 ├── services.tf                          # 既存。truenas_ssh_config の passwordauth と password_login_groups を変え、SMB の truenas_service を足す
-├── shares.tf                            # 新設。dataset zfs-pool/nas/smb、NFS の共有(Nextcloud の smb、移行の間だけの一時の共有)、SMB の共有、NFS 用のローカルのユーザー・グループ
+├── shares.tf                            # 新設。dataset zfs-pool/nas と zfs-pool/nas/smb、smb の ACL(truenas_filesystem_acl)、NFS の共有(Nextcloud の smb、移行の間だけの一時の共有)、SMB の共有、NFS 用のローカルのユーザー・グループ
 ├── dc_vm.tf                             # 新設。DC の zvol zfs-pool/vm/samba-ad と VM(CPU、メモリ、ディスク、NIC、autostart)
 ├── directory.tf                         # 新設。AD 参加と idmap
 ├── iscsi.tf、storage.tf                 # 同 spec が足す nas-data の target・extent と zvol zfs-pool/vm-201-disk-0 を、VM 201 の撤去の後に消す
@@ -217,7 +217,8 @@ graph TD
 - アドレス(決定 D-5): TrueNAS は `192.168.1.10/24`、ゲートウェイと DNS は `192.168.1.1`。ユーザーの決定で、発言は「proxmoxノードではないので10か20など別の場所にして」。Proxmox ノードの連番(hp-z440 `.2`、n100 `.3`、akishima `.4`)とは別の範囲に置き、空いている `.10` を使う。DC の VM は `192.168.1.20`(決定 D-5。ユーザーの発言は「20の方がnasの物理ホストときれいに分かれていると思うのですが」。TrueNAS の VM は Proxmox のゲストでも LXC でもないので、Proxmox のゲスト用の 200 番台に入れず、TrueNAS 本体の `.10` と分ける)。`192.168.1.0/24` に DHCP の範囲と静的割り当ては無い。
 - 172.16 側(決定 Q-17): `enp2s0f1`(`172.16.0.10/24`、MTU 9000、既定経路なし)は spec `truenas-storage-consolidation` が宣言し、本 spec は変えない。本 spec の NFS の共有は `172.16.0.10` で出し、利用者(k3s-agent-z440 の `172.16.0.152`、移行中の nas の `172.16.0.201`)の 172.16 側のアドレスで許可する。DC の VM と AD・SMB・SSH・管理 UI は `192.168.1.0/24`(`br0`)に置く。
   - SMB と SSH の利用者は `192.168.1.0/24` と `192.168.20.0/24` にいる。OPNsense の既存の規則(2026-12-10 に `pfctl -sr` で実測)は、`vlan0.1.30`(192.168.20.0/24)から `vlan0.1.10` のネットワーク(192.168.1.0/24)へプロトコルを限らず pass で、名前解決は OPNsense 自身(53 番)に向かい Query Forwarding が効く。OPNsense の変更は要らない
-- `br0`(既存の `network.tf` の変更): 既存の `truenas_network_interface.lan`(`enp2s0f0` に `192.168.1.10/24` を直接置く)から alias を外し、`enp2s0f0` を収めるブリッジ `br0` の `truenas_network_interface` を足して `192.168.1.10/24` を置く。spec `truenas-storage-consolidation` はブリッジを作らず、この書き換えを本 spec のものとしている(同 spec の Revalidation Triggers)。DC の VM の NIC を `br0` に付ける(macvlan ではホストから VM に届かない)。`truenas_network_interface` の変更はロールバック付きで commit する。`truenas_network_interface.storage` と `truenas_network_config` は変えない。
+- `br0`(既存の `network.tf` の変更): 既存の `truenas_network_interface.lan`(`enp2s0f0` に `192.168.1.10/24` を直接置く)から alias を外し、`enp2s0f0` を収めるブリッジ `br0` の `truenas_network_interface` を足して `192.168.1.10/24` を置く。spec `truenas-storage-consolidation` はブリッジを作らず、この書き換えを本 spec のものとしている(同 spec の Revalidation Triggers)。DC の VM の NIC を `br0` に付ける(macvlan ではホストから VM に届かない)。`truenas_network_interface.storage` と `truenas_network_config` は変えない。
+  - 初回の作り方: provider 1.9.3 は `truenas_network_interface` のリソースごとに `interface.commit`(`rollback = true`、`checkin_timeout = 60`)と、同じ WebSocket での `interface.checkin` を呼ぶ(`internal/resources/network_interface/resource.go` の `commitAndCheckin`)。`lan` から alias を外す適用は `192.168.1.10` を一時的に失って checkin が届かず自動で戻り、`br0` を先に作る適用は middleware が同じネットワークの重複として拒否する(`TS-25.10.8` の `plugins/network.py` の `__validate_aliases`)。`depends_on` で順序を付けても成立しない。そこで初回だけ TrueNAS の UI で、`enp2s0f0` の alias の削除と `br0`(members `enp2s0f0`、`192.168.1.10/24`)の作成を 1 回の変更として Test Changes → Save で確定し(手作業 1)、`terraform import truenas_network_interface.br0 br0` で取り込む。`lan` は `aliases = []` に変える。以降は 2 回目の plan で差分が出ないことを確かめる。
 - zvol と dataset: DC の zvol `zfs-pool/vm/samba-ad` と NAS の dataset は、spec `truenas-storage-consolidation` が import した `zfs-pool` に作る。`force_destroy` は false のまま。
 - DC の VM: 2 vCPU、メモリ 1536 MiB(決定 D-4)、ディスクは zvol `zfs-pool/vm/samba-ad`(32G、VirtIO)、NIC は `br0`(VirtIO)、`autostart = true`。OS(Debian 13)は netinst の ISO からの手作業の導入で、以降は Ansible が構成する。
 - メモリの予算: 8 GB から DC の 1536 MiB を除いた分を TrueNAS 本体・winbind・ARC が使う。公式の目安(基本 8 GB、ディレクトリサービス +2 GB、VM の分)を下回ることは受け入れる前提で設計する(research.md)。起動時の自動起動は overcommit なしで、空きが足りないと DC が起動しない。起動直後の ARC は小さいので通常は起動できる。
@@ -234,7 +235,7 @@ graph TD
 - **Consistency**: 2 回目の plan で差分が出ないことを確かめる。初回の import の直後は write-only の属性を再設定する差分が出るので、その apply の後の plan で確かめる。
 
 **Implementation Notes**
-- 初回の構築の順序(README に書く): spec `truenas-storage-consolidation` のタスク 4.5(`zfs-pool` の import と宣言)の後に、`br0` → DC の VM → Ansible の `samba_ad_dc` → AD 参加(`directory.tf`)。AD 参加は DC が無いと失敗するので、初回だけ `-target` で前段を先に適用する。日常の適用は 1 回の `terraform apply`。
+- 初回の構築の順序(README に書く): spec `truenas-storage-consolidation` のタスク 4.5(`zfs-pool` の import と宣言)の後に、`br0`(手作業 1 と import)→ DC の VM → Ansible の `samba_ad_dc` → AD 参加(`directory.tf`)。AD 参加は DC が無いと失敗するので、初回だけ `-target` で前段を先に適用する。日常の適用は 1 回の `terraform apply`。
 - Gen10 の CPU は AMD Opteron X3216(2 コア)、メモリは 7.4GiB で、`vm/supports_virtualization` は true(2026-12-10 に TrueNAS の API で実測)。
 - Risks: DC の 2 vCPU は物理コア数と同じで、TrueNAS 本体と CPU を取り合う。
 
@@ -269,7 +270,7 @@ graph TD
 **Responsibilities & Constraints**
 - ドメイン: DNS ドメイン `ad.fickledev.com`、レルム `AD.FICKLEDEV.COM`、NetBIOS 名 `FICKLEDEV`、DC のホスト名 `dc1.ad.fickledev.com`、DNS バックエンド `SAMBA_INTERNAL`、`--use-rfc2307`。DNS の forwarder は `192.168.1.1`。
 - `smb.conf` に `old password allowed period = 0`、`tls enabled = yes`、`tls keyfile` / `tls certfile` / `tls cafile` に certbot の `live/dc1.ad.fickledev.com/` を指定する。`ldap server require strong auth` は既定(`yes`)のまま。
-- パスワードの方針: `samba-tool domain passwordsettings set --max-pwd-age=0`。それ以外(複雑性、最短長 7、履歴 24、ロックアウトなし)は Samba の既定。
+- パスワードの方針: `samba-tool domain passwordsettings set --max-pwd-age=0`。それ以外(複雑性、最短長 7、履歴 24、ロックアウトなし)は Samba の既定。複雑性は英大文字・英小文字・数字・記号のうち 3 種以上を求め、満たさない値は `samba-tool user create`・`setpassword` が拒否する。新設の `TF_VAR_samba_ad_admin_password` と `MAIL_AD_SEARCH_PASSWORD` は英大文字・英小文字・数字で生成する(記号は docker-mailserver の `ldap.sh` が sed で設定へ埋め込むので使わない)。既存の `NEXTCLOUD_MAIL_SMTP_PASSWORD` と `MAIL_MASTER_PASSWORD` が複雑性を満たさない場合は、同じ生成規則で値を作り直して Infisical を更新する(`apps/nextcloud` は Infisical から読むので追従する)。
 - 人間の利用者の置き場所として OU `OU=People,DC=ad,DC=fickledev,DC=com` を作る。サービスアカウントと組み込みのアカウント(`Administrator`、`krbtgt`)は `CN=Users` に残す。spec `keycloak-oidc` の `keycloak-ldap` の書き込み権限はこの OU に限る(`CN=Users` に付けると `Administrator` と `krbtgt` にも効く。`keycloak-oidc` の research.md の「Samba AD の継承 ACE が届く範囲」)。
 - `Domain Users` に `gidNumber = 10000` を付ける。
 - `Administrator` は `uidNumber` を持たない。DC の日常の管理は DC 上の root(Ansible)が `samba-tool` で行う。
@@ -311,13 +312,14 @@ graph TD
 
 **Responsibilities & Constraints**
 - 前提: spec `truenas-storage-consolidation` のタスク 4.6 で、VM 201 が iSCSI の target `nas-data` で `/srv/nas-data` をマウントしていること。
-- dataset: `zfs-pool/nas/smb`(ACL は NFSv4)。
+- dataset: 親の `zfs-pool/nas` と `zfs-pool/nas/smb` を宣言する。`zfs-pool` のルートは `acltype=off`(research.md)なので、継承のままでは NFSv4 の ACL を付けられない。`zfs-pool/nas/smb` は `share_type = "MULTIPROTOCOL"` にして `acltype = NFSV4`、`aclmode = PASSTHROUGH` を得る(middleware `TS-25.10.8` の `plugins/pool_/dataset.py` L284-288 は NFSv4 と `DISCARD` の組み合わせを拒否し、L440-449 で `SMB` は `RESTRICTED`、`MULTIPROTOCOL` は `PASSTHROUGH` になる。`RESTRICTED` では継承 ACL の付いたファイルへの chmod が拒否される)。
+- ACL: 下の `smb` の ACL を `truenas_filesystem_acl` で宣言する。`FICKLEDEV\domain users` を解決できるのは AD 参加の後なので、`truenas_directoryservices` への `depends_on` を付ける。
 - `smb` の共有:
   - SMB 共有 `smb`(AD の利用者が使う)。ACL は `FICKLEDEV\domain users` に modify、NFS の写像先のローカルのユーザー `nextcloud-nfs` に modify、いずれも継承。今の `force user` の代わりに ACL で、SMB の利用者と Nextcloud の両方が読み書きできるようにする
   - NFS の共有(`172.16.0.152` だけ、Mapall `nextcloud-nfs`。今の `all_squash` と `anonuid=994`・`anongid=992` に揃える)
   - 同じ dataset を SMB と NFS で出す SMB 共有は `purpose = "MULTIPROTOCOL_SHARE"` にする。`purpose` を指定するなら `options` も必須(middleware `TS-25.10.8` の `api/v25_10_0/smb.py` L507-530、L651-663、`plugins/smb_/util_smbconf.py` L195-200)
 - NFS の写像先のローカルのユーザー・グループ(`nextcloud-nfs` 994/992)は、ファイルの所有者の番号を合わせるためだけにあり、ログインも SMB の認証もしない(1.3)。uid `994` と gid `992` は TrueNAS で未使用(2026-12-10 に API で実測)で、`nextcloud-nfs` を作れる。
-- 移行用の一時の NFS の共有: 本来の共有は `172.16.0.201` を許可していない(`172.16.0.152` だけ)ので、移行の間だけ `zfs-pool/nas/smb` の path に、`172.16.0.201` だけを許可する共有(Maproot `root`)を `shares.tf` に宣言する。rsync は `--numeric-ids` で所有者の番号を保つ。移行の突き合わせが一致した後、VM 201 の撤去の前に、この共有を宣言から外して適用する。同じ path への 2 つ目の NFS 共有は、hosts / networks が重ならなければ作れる(middleware `TS-25.10.8` の `plugins/nfs.py` L796-、L902-)。`172.16.0.152` と `172.16.0.201` は重ならないので作れる
+- 移行用の一時の NFS の共有: 本来の共有は `172.16.0.201` を許可していない(`172.16.0.152` だけ)ので、移行の間だけ `zfs-pool/nas/smb` の path に、`172.16.0.201` だけを許可する共有(Maproot `root`)を `shares.tf` に宣言する。rsync は `-rltog --numeric-ids` で所有者の番号を保ち、パーミッション(`-p`)は写さない(dataset の継承 ACL を保つため)。移行の突き合わせが一致した後、VM 201 の撤去の前に、この共有を宣言から外して適用する。同じ path への 2 つ目の NFS 共有は、hosts / networks が重ならなければ作れる(middleware `TS-25.10.8` の `plugins/nfs.py` L796-、L902-)。`172.16.0.152` と `172.16.0.201` は重ならないので作れる
 - 移行(7.1〜7.3): VM 201 が iSCSI で `/srv/nas-data` を持った状態で、rsync で TrueNAS の dataset へ写す(VM 201 から TrueNAS の一時の NFS の共有へ。最終の差分は Nextcloud を保守モードにして写す)。移行の前後で、各共有のファイルの件数(`find -type f | wc -l`)と合計サイズ(`du -sb`)を突き合わせ、spec の記録に残す。差異があれば切り替えと撤去をしない。
 - 切り替え(7.4): `gitops/apps/nextcloud/deployment.yaml` の NFS を `server: 172.16.0.10`、`path: /mnt/zfs-pool/nas/smb` に変える。
 
@@ -352,7 +354,8 @@ graph TD
   - 撤去: `user-patches.sh` とその配置、`noreply.passwd` の配置と bind mount、`mailserver_noreply_salt`、`mailserver_dovecot_gid`、`mailserver_master_password`
   - `ldap.conf`(システムの CA バンドル、`TLS_REQCERT demand`)は中身を変えない
 - **k3s(`mailbox` の Dovecot)**:
-  - `passdb ldap`: `ldap_uris = ldaps://dc1.ad.fickledev.com`、`ldap_base` は上と同じ、`bind = yes`、`passdb_ldap_filter` は VPS と同じ
+  - グローバルに `ldap_uris = ldaps://dc1.ad.fickledev.com` と `ldap_base`(上と同じ)を置く。`userdb ldap` も同じ接続先を使うため、passdb のブロックの中には置かない
+  - `passdb ldap`: `bind = yes`、`passdb_ldap_filter` は VPS と同じ
   - `userdb ldap`: `userdb_ldap_filter = (&(objectClass=user)(uidNumber=*)(|(sAMAccountName=%{user | username})(mail=%{user})))`、`fields { user = %{ldap:sAMAccountName | lower}; uid = vmail; gid = vmail; home = /srv/vmail/%{ldap:sAMAccountName | lower} }`。`userdb static` を置き換える
   - 検索用の資格情報(`ldap_auth_dn`・`ldap_auth_dn_password`、グローバル)は、`InfisicalStaticSecret` のテンプレートで描画した設定ファイルとして `conf.d` へ projected volume で置く
   - `mailmaster`: `passdb master_static` と `import_environment`、Deployment の `MASTER_PASSWORD` と `infisical-mailbox-master-secret.yaml` を削り、`passdb master-ldap { driver = ldap; ldap_base = CN=Users,DC=ad,DC=fickledev,DC=com; master = yes; username_filter = mailmaster; passdb_ldap_bind = yes; passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user})); result_success = continue }` に置き換える。`auth_master_user_separator = *` は変えない。`passdb static { password = {CRYPT}* }` は残す
@@ -362,7 +365,7 @@ graph TD
 ### 名前解決
 
 #### NameResolution
-`dc1.ad.fickledev.com` は、OPNsense の `ad.fickledev.com` の Query Forwarding(手作業 1)が無い経路では公開 DNS のワイルドカードに解決される。DC の名前を経路に依らず固定できるものは固定する。
+`dc1.ad.fickledev.com` は、OPNsense の `ad.fickledev.com` の Query Forwarding(手作業 2)が無い経路では公開 DNS のワイルドカードに解決される。DC の名前を経路に依らず固定できるものは固定する。
 
 | クライアント | リゾルバ | 対処 |
 |--------------|----------|------|
@@ -463,11 +466,12 @@ graph TD
 - 切り戻し: 4 は変更の revert で Kanidm に戻る。5 は VM 201 の撤去の前なら参照先を戻せる。
 
 ## 手作業(Git 外の操作)
-1. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.20` へ転送する Query Forwarding(type forward)を足す。
-2. Infisical の `prod` に、Data Contracts の新設のキーを登録する。
-3. DC の VM に Debian 13 を netinst の ISO から入れる(TrueNAS の VM の表示から)。
-4. 利用者の作成: DC 上で `samba-tool user create <name> --userou=OU=People --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000` を実行し、利用者自身がパスワードを設定する。
-5. 統合テストの `idtest` の作成と削除(本番の変更なので、実施の前に承認を取る)。
+1. TrueNAS の UI で、`enp2s0f0` の alias の削除と `br0`(members `enp2s0f0`、`192.168.1.10/24`)の作成を 1 回の変更として Test Changes → Save で確定する。その後 `terraform import truenas_network_interface.br0 br0`。
+2. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.20` へ転送する Query Forwarding(type forward)を足す。
+3. Infisical の `prod` に、Data Contracts の新設のキーを登録する。
+4. DC の VM に Debian 13 を netinst の ISO から入れる(TrueNAS の VM の表示から)。
+5. 利用者の作成: DC 上で `samba-tool user create <name> --userou=OU=People --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000` を実行し、利用者自身がパスワードを設定する。
+6. 統合テストの `idtest` の作成と削除(本番の変更なので、実施の前に承認を取る)。
 
 ## 決定
 ユーザーが 2026-12-10 に推奨案で承認したもの:
