@@ -90,7 +90,7 @@
   - _Requirements: 6.5_
 
 - [ ] 5. Gitea と付随構成の撤去
-- [ ] 5.1 (P) Kanidm の Gitea 用 OAuth2 クライアントを撤去する
+- [x] 5.1 (P) Kanidm の Gitea 用 OAuth2 クライアントを撤去する
   - `terraform-kanidm/` から `gitea` クライアントと output を削除し、plan を示してユーザーの確認を取ってから apply する
   - 完了状態: Kanidm に `gitea` クライアントが無く、`terraform-kanidm/` の plan が差分なし
   - _Requirements: 7.5, 7.10_
