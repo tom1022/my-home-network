@@ -99,7 +99,7 @@
   - _Requirements: 3.1, 3.3, 4.3_
   - _Boundary: opnsense role (stage_dhcp)_
 
-- [ ] 4.6 (P) システムの設定を適用するスクリプトを作る
+- [x] 4.6 (P) システムの設定を適用するスクリプトを作る
   - 宣言の JSON を標準入力で受け、`<system>`・`ntpd`・Tailscale の `loginServer`・ISC DHCP の無効化を実機と比べ、違うときだけ Config のロックを取って保存し、変わった区分ごとに後続処理を呼ぶ
   - `webgui restart`・`openssh restart` は切り離して起動する。保存の後に読み直して宣言どおりでなければ失敗する
   - `--check` では保存も後続処理も呼ばず、項目ごとの差分を返す。check mode では複写とは別の一時の場所に置いて実行する
