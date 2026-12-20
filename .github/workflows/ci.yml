@@ -68,6 +68,20 @@ jobs:
           ANSIBLE_CONFIG: ansible/ansible.cfg
         run: uv run ansible-lint
 
+  manifests:
+    name: Manifests (kustomize / helm / Application names)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-kubectl@v4
+
+      - uses: azure/setup-helm@v4
+
+      # yq (mikefarah) is preinstalled on ubuntu-latest; the script uses it to
+      # read standalone Application names.
+      - run: scripts/validate-manifests.sh
+
   terraform:
     name: Terraform validate (${{ matrix.dir }})
     runs-on: ubuntu-latest
