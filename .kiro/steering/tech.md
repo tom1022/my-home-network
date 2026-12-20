@@ -230,10 +230,12 @@ Nextcloud 35.0.2 は k3s 上（`gitops-apps` の `apps/nextcloud`、`https://clo
 
 ## Storage
 
-- 物理ディスクは n100 に SSD 1 本、hp-z440 に SSD 1 本 + HDD 2 本。**冗長性は無い**
+- 物理ディスクは n100 に SSD 1 本、hp-z440 に SSD 1 本 + HDD 2 本、akishima に HDD 1 本（OS）+
+  NVMe 1 本（`nvme-thin`）。**冗長性は無い**
   （mirror / raidz / mdadm のいずれも無い）。`zfs-pool` も単一 vdev。
 - SMART は全台 PASSED、代替・保留セクタとも 0。ZFS の scrub は直近でエラー 0。
-- LVM-thin プールは overcommit していない（割当率は両ノードとも 65〜70%、metadata は 1.5% 前後）。
+- LVM-thin プールは overcommit していない（割当率は n100・hp-z440 とも 65〜70%、metadata は 1.5% 前後。
+  akishima はゲストを置かないため 0%）。
 - スナップショットは全ノード・全ゲストで 0 件。参照されていない孤児ボリュームも無い。
 - `zfs-pool` は単一 vdev（HDD `sdc`、ST4000VN006、3.62T）。主な使用者は Nextcloud のデータ
   （`vm-152-disk-1`、1000G、VM 152 の `scsi2`、ゲスト内 `/var/lib/nextcloud`）、nas 用
@@ -279,7 +281,6 @@ pbs（202）。**以下は実機に存在するが Terraform 管理外**で、�
 | hp-z440 | VM | 108 | windows（停止、OS ディスクの定義が無い） |
 | hp-z440 | VM | 110 | tv |
 | hp-z440 | VM | 9001 | debian-12-template（停止） |
-| akishima | VM | 9002 | debian-12-template（停止） |
 
 ## Cluster Management
 
