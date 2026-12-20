@@ -9,7 +9,7 @@ OPNsense はホームラボの全セグメント (DMZ / Console / Private / IoT 
 
 2026-11-29 時点の調査 (console-pi を踏み台にした読み取りのみ) で、次のことが分かっている。
 
-- 版は 2026-12-10 に運用者が Web UI で 25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.11 (FreeBSD 15.1) と更新済みで、これが最新の版である。フィルタ規則は更新後も 29 件すべてが legacy 形式で、MVC 形式は 0 件。legacy 形式の規則は REST API で変更できない。26.7 では MVC 形式が既定で、legacy 形式からの移行補助がある
+- 版は 2026-12-10 に運用者が Web UI で 25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.7 → 26.7.11 (FreeBSD 15.1) と更新済みで、これが最新の版である。フィルタ規則は更新後も 29 件すべてが legacy 形式で、MVC 形式は 0 件。legacy 形式の規則は REST API で変更できない。26.7 では MVC 形式が既定で、legacy 形式からの移行補助がある
 - 規則 29 件のうち 25 件は説明が空欄で、宣言と突き合わせる名前が無い
 - REST API のキーは 0 件で、ユーザーは root のみ
 - Zenarmor が `config.xml` を定期的に書き換える (毎分の cron、netmap 系 tunable の自動追加)
@@ -46,7 +46,7 @@ OPNsense はホームラボの全セグメント (DMZ / Console / Private / IoT 
 
 #### Acceptance Criteria
 
-1. The OPNsense 構成 shall OPNsense が最新の版 (26.7.11) に更新済みであることと、その経路 (25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.11、運用者が Web UI で実施) を記録する。
+1. The OPNsense 構成 shall OPNsense が最新の版 (26.7.11) に更新済みであることと、その経路 (25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.7 → 26.7.11、運用者が Web UI で実施) を記録する。
 2. The OPNsense 構成 shall 各段階の更新の後に確かめた項目 (版・サービスの稼働・DNS の応答) と、その段階の前に OPNsense の外へ `config.xml` を退避したかどうかを記録する。
 3. When legacy 形式の規則を MVC 形式へ移すとき, the OPNsense 構成 shall 移行前後で pf に読み込まれる規則の効果 (通過・遮断の対象) が同じであることを確認する。
 4. The OPNsense 構成 shall 移行後の各規則に、宣言と突き合わせられる一意の説明を付ける。

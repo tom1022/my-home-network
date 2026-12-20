@@ -10,7 +10,7 @@
 - **Feature**: `opnsense-iac`
 - **Discovery Scope**: Complex Integration (full discovery)
 - **Key Findings**:
-  - OPNsense は運用者が Web UI (System: Firmware) で 25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.11 と手動で更新し、2026-12-10 時点で 26.7.11 (FreeBSD 15.1-RELEASE-p8)。これより新しい版は無い。版の更新は本 spec の部品にせず、経路と各段の確認を manual-operations に記録する。
+  - OPNsense は運用者が Web UI (System: Firmware) で 25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.7 → 26.7.11 と手動で更新し、2026-12-10 時点で 26.7.11 (FreeBSD 15.1-RELEASE-p8)。これより新しい版は無い。版の更新は本 spec の部品にせず、経路と各段の確認を manual-operations に記録する。
   - mimugmail の repo (AdGuard Home のプラグイン) は SunnyValley の repo (Zenarmor) と同じ名前のパッケージを配るため、有効にしておくと pkg が実在しない更新を出し続け、Web UI の大版の更新の案内も隠れる。mimugmail の repo は常に `enabled: no` にし、AdGuard Home は `pkg upgrade -r mimugmail os-adguardhome-maxit` で入れる。
   - 26.7 で savepoint API は代わりなしに撤去された。ただし 26.1 の実装は「ロックファイルを 60 秒待ち、消されなければ前の版に戻して filter reload」という単純な仕組みであり、同じ形を SSH 経由の時限処理で作り直せる。設定の戻し方は OPNsense 自身のコンソールの復元 (`restore.sh`) と同じ `cp` + `rc.reload_all` を使う。
   - `oxlorg.opnsense` は 26.7 対応の正式リリースが無い。`latest` ブランチには 26.7 対応の修正 (savepoint の撤去、`nat_source` の破壊的変更への追従、`nat_destination` の追加) が入っており、外部の利用者が 26.7.7 で全 181 件の結合テストを通したと報告している。コミット固定で使う。
@@ -37,7 +37,7 @@
 
 | 事項 | 値 |
 | --- | --- |
-| 版 | OPNsense 26.7.11、FreeBSD 15.1-RELEASE-p8。運用者が Web UI (System: Firmware) で 25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.11 と更新した |
+| 版 | OPNsense 26.7.11、FreeBSD 15.1-RELEASE-p8。運用者が Web UI (System: Firmware) で 25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.7 → 26.7.11 と更新した |
 | 導入済みの os- プラグイン | os-adguardhome-maxit 1.22 (mimugmail)、os-c-icap、os-clamav、os-ddclient、os-isc-dhcp (OPNsense の repo)、os-node_exporter、os-sensei 2.7.4、os-sensei-agent 2.7.3、os-sensei-updater 2.0 (SunnyValley)、os-squid、os-sunnyvalley、os-tailscale 1.4、os-wol (全 13 件)。os-nut は未導入 |
 | 規則 | legacy のフィルタ規則 29 件、legacy の outbound NAT 1 件、MVC 規則 0 件。インタフェースを 1 つだけ持つ floating の legacy 規則は 0 件。`nat/outbound/mode` は `hybrid` |
 | pkg の repo | OPNsense と SunnyValley (`os-sunnyvalley` が作る) が有効。mimugmail (`/usr/local/etc/pkg/repos/mimugmail.conf`、手置き、url `https://opn-repo.routerperformance.net/repo/${ABI}`) は `enabled: no` |

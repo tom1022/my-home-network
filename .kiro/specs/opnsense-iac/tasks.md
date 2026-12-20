@@ -31,8 +31,8 @@
 
 - [ ] 2. 版の更新の記録と適用経路の資格情報
 - [ ] 2.1 手動で行った版の更新を記録する
-  - 25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.11 の経路 (運用者が Web UI の System: Firmware で実施) と、各段の後に確かめた項目 (版・サービスの稼働・DNS の応答)、各段の前に OPNsense の外へ `config.xml` を退避したかどうかを `manual-operations.md` に書く
-  - 完了時、`manual-operations.md` に 3 段すべての経路・確認項目・退避の有無がある
+  - 25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.7 → 26.7.11 の経路 (運用者が Web UI の System: Firmware で実施) と、各段の後に確かめた項目 (版・サービスの稼働・DNS の応答)、各段の前に OPNsense の外へ `config.xml` を退避したかどうかを `manual-operations.md` に書く
+  - 完了時、`manual-operations.md` に 4 段すべての経路・確認項目・退避の有無がある
   - _Requirements: 2.1, 2.2_
 
 - [ ] 2.2 Web GUI の証明書を作り直す
