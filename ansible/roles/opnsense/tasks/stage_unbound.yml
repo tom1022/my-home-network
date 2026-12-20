@@ -1,0 +1,18 @@
+---
+# host override は 5353 番の Unbound の設定。反映 (reload) は commit で行う。
+- name: stage_unbound | 宣言の host override を書く
+  oxlorg.opnsense.unbound_host:
+  args: "{{ opnsense_stage_conn | combine(item, {'match_fields': ['hostname', 'domain', 'record_type'], 'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_unbound_host_overrides }}"
+  loop_control:
+    label: "{{ item.hostname }}.{{ item.domain }} {{ item.record_type }}"
+  register: opnsense_unbound_host_result
+
+- name: stage_unbound | 変わった対象を記録する
+  ansible.builtin.set_fact:
+    opnsense_changed_unbound: "{{ opnsense_unbound_host_result.results | selectattr('changed') | list | length > 0 }}"
+    opnsense_changed_items: >-
+      {{ opnsense_changed_items | default([]) +
+         opnsense_unbound_host_result.results | selectattr('changed') | map(attribute='item')
+         | map('combine', {'section': 'unbound_host'}) | list }}

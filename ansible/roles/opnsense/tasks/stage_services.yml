@@ -1,0 +1,205 @@
+---
+# Tailscale・node_exporter・Hostwatch は実機の値を読み、宣言した項目だけを比べて、
+# 違うときだけ set する。`raw` の set は同じ値でも毎回 changed になるため。
+# 反映 (service reconfigure) は commit で行う。
+- name: stage_services | Unbound の全般設定を全項目で書く
+  oxlorg.opnsense.unbound_general:
+  args: "{{ opnsense_stage_conn | combine(opnsense_unbound_general, {'reload': false}) }}"
+  delegate_to: localhost
+  when: opnsense_unbound_general | length > 0
+  register: opnsense_unbound_general_result
+
+- name: stage_services | 宣言のある設定の読み書き先を決める
+  ansible.builtin.set_fact:
+    opnsense_services_specs: >-
+      {{ [{'name': 'tailscale', 'module': 'tailscale', 'controller': 'settings', 'root': ['settings'], 'declared': opnsense_tailscale},
+          {'name': 'node_exporter', 'module': 'nodeexporter', 'controller': 'general', 'root': ['general'], 'declared': opnsense_node_exporter},
+          {'name': 'hostwatch', 'module': 'hostdiscovery', 'controller': 'settings', 'root': ['hostdiscovery', 'general'], 'declared': opnsense_hostwatch}]
+         | selectattr('declared', 'truthy') | list }}
+
+- name: stage_services | 実機の設定を読む
+  oxlorg.opnsense.raw:
+    module: "{{ item.module }}"
+    controller: "{{ item.controller }}"
+    command: get
+  args: "{{ opnsense_stage_conn }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_services_specs }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: opnsense_services_get
+  check_mode: false
+  changed_when: false
+
+# 実機の選択式の項目 ({値: {value, selected}}) は選択中のキーを昇順に , で結び、
+# 宣言の真偽値は 1/0、一覧は昇順に , で結んで文字列で比べる。
+- name: stage_services | 宣言した項目だけを実機と比べる
+  ansible.builtin.set_fact:
+    opnsense_services_diff_json: >-
+      {%- set out = [] -%}
+      {%- for spec in opnsense_services_specs -%}
+        {%- set actual = opnsense_services_get.results[loop.index0].response[spec.root[0]] -%}
+        {%- if spec.root | length > 1 -%}{%- set actual = actual[spec.root[1]] -%}{%- endif -%}
+        {%- set ns = namespace(after={}, before={}, missing=[]) -%}
+        {%- for k, v in spec.declared.items() -%}
+          {%- if k not in actual -%}
+            {%- set ns.missing = ns.missing + [k] -%}
+          {%- else -%}
+            {%- set a = actual[k] -%}
+            {%- set want = (v | map('string') | sort | join(',')) if (v is sequence and v is not string)
+                           else ('1' if v is sameas true else ('0' if v is sameas false else v | string)) -%}
+            {%- if a is mapping -%}
+              {%- set have = a | dict2items | selectattr('value.selected', 'in', [1, '1']) | map(attribute='key') | sort | join(',') -%}
+              {%- set want = want.split(',') | sort | join(',') -%}
+            {%- else -%}
+              {%- set have = a | string -%}
+            {%- endif -%}
+            {%- if have != want -%}
+              {%- set ns.after = ns.after | combine({k: want}) -%}
+              {%- set ns.before = ns.before | combine({k: have}) -%}
+            {%- endif -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- set _ = out.append({'name': spec.name, 'module': spec.module, 'controller': spec.controller, 'root': spec.root,
+                                'before': ns.before, 'after': ns.after, 'missing': ns.missing}) -%}
+      {%- endfor -%}
+      {{ out | to_json }}
+
+- name: stage_services | 比較の結果を一覧にする
+  ansible.builtin.set_fact:
+    opnsense_services_diff: "{{ opnsense_services_diff_json | from_json }}"
+
+- name: stage_services | 宣言した項目が実機に存在すること
+  ansible.builtin.assert:
+    that: item.missing | length == 0
+    fail_msg: "{{ item.name }}: 実機に無い項目が宣言されている: {{ item.missing }}"
+    quiet: true
+  loop: "{{ opnsense_services_diff }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: stage_services | Check mode では書かずに差分を表示する
+  ansible.builtin.debug:
+    msg: "{{ item.name }}: 実機 {{ item.before }} -> 宣言 {{ item.after }}"
+  loop: "{{ opnsense_services_diff | selectattr('after') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: ansible_check_mode
+  changed_when: true
+
+- name: stage_services | 違う項目だけを set する
+  oxlorg.opnsense.raw:
+    module: "{{ item.module }}"
+    controller: "{{ item.controller }}"
+    command: set
+    action: post
+    data: "{{ {item.root[0]: ({item.root[1]: item.after} if item.root | length > 1 else item.after)} }}"
+  args: "{{ opnsense_stage_conn }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_services_diff | selectattr('after') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: not ansible_check_mode
+  register: opnsense_services_set
+  failed_when: opnsense_services_set.response.result | default('') != 'saved'
+
+- name: stage_services | 広告するルートを実機と比べる
+  when: opnsense_tailscale_subnets | length > 0 or opnsense_tailscale | length > 0
+  block:
+    - name: stage_services | 実機のルートを読む
+      oxlorg.opnsense.raw:
+        module: tailscale
+        controller: settings
+        command: search_subnet
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_tailscale_subnet_get
+      check_mode: false
+      changed_when: false
+
+    - name: stage_services | 追加・更新するルートと宣言外のルートを求める
+      ansible.builtin.set_fact:
+        opnsense_tailscale_subnet_add: >-
+          {{ opnsense_tailscale_subnets
+             | rejectattr('subnet', 'in', opnsense_tailscale_subnet_get.response.rows | map(attribute='subnet') | list) | list }}
+        opnsense_tailscale_subnet_set_json: >-
+          {%- set out = [] -%}
+          {%- for want in opnsense_tailscale_subnets -%}
+            {%- for row in opnsense_tailscale_subnet_get.response.rows if row.subnet == want.subnet -%}
+              {%- set ns = namespace(after={}, before={}) -%}
+              {%- for k, v in want.items() if k != 'subnet' and (row[k] | default('')) != v -%}
+                {%- set ns.after = ns.after | combine({k: v}) -%}
+                {%- set ns.before = ns.before | combine({k: row[k] | default('')}) -%}
+              {%- endfor -%}
+              {%- if ns.after -%}
+                {%- set _ = out.append({'uuid': row.uuid, 'subnet': want.subnet, 'before': ns.before, 'after': ns.after}) -%}
+              {%- endif -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ out | to_json }}
+        opnsense_undeclared_tailscale_subnets: >-
+          {{ opnsense_tailscale_subnet_get.response.rows
+             | rejectattr('subnet', 'in', opnsense_tailscale_subnets | map(attribute='subnet') | list) | list }}
+
+    - name: stage_services | 更新するルートを一覧にする
+      ansible.builtin.set_fact:
+        opnsense_tailscale_subnet_set: "{{ opnsense_tailscale_subnet_set_json | from_json }}"
+
+    - name: stage_services | Check mode ではルートを書かずに差分を表示する
+      ansible.builtin.debug:
+        msg: "{{ item.subnet }}: {{ item.before | default('実機に無い') }} -> {{ item.after | default(item) }}"
+      loop: "{{ opnsense_tailscale_subnet_add + opnsense_tailscale_subnet_set }}"
+      loop_control:
+        label: "{{ item.subnet }}"
+      when: ansible_check_mode
+      changed_when: true
+
+    - name: stage_services | ルートを追加する
+      oxlorg.opnsense.raw:
+        module: tailscale
+        controller: settings
+        command: add_subnet
+        action: post
+        data: "{{ {'subnet4': item} }}"
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      loop: "{{ opnsense_tailscale_subnet_add }}"
+      loop_control:
+        label: "{{ item.subnet }}"
+      when: not ansible_check_mode
+      register: opnsense_tailscale_subnet_added
+      failed_when: opnsense_tailscale_subnet_added.response.result | default('') != 'saved'
+
+    - name: stage_services | ルートを更新する
+      oxlorg.opnsense.raw:
+        module: tailscale
+        controller: settings
+        command: set_subnet
+        parameters: ["{{ item.uuid }}"]
+        action: post
+        data: "{{ {'subnet4': item.after} }}"
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      loop: "{{ opnsense_tailscale_subnet_set }}"
+      loop_control:
+        label: "{{ item.subnet }}"
+      when: not ansible_check_mode
+      register: opnsense_tailscale_subnet_updated
+      failed_when: opnsense_tailscale_subnet_updated.response.result | default('') != 'saved'
+
+- name: stage_services | 変わった対象を記録する
+  ansible.builtin.set_fact:
+    opnsense_changed_unbound_general: "{{ opnsense_unbound_general_result.changed | default(false) }}"
+    opnsense_changed_node_exporter: "{{ opnsense_services_diff | selectattr('name', 'equalto', 'node_exporter') | selectattr('after') | list | length > 0 }}"
+    opnsense_changed_hostwatch: "{{ opnsense_services_diff | selectattr('name', 'equalto', 'hostwatch') | selectattr('after') | list | length > 0 }}"
+    opnsense_changed_tailscale: >-
+      {{ (opnsense_services_diff | selectattr('name', 'equalto', 'tailscale') | selectattr('after') | list | length > 0)
+         or (opnsense_tailscale_subnet_add | default([]) | length > 0)
+         or (opnsense_tailscale_subnet_set | default([]) | length > 0) }}
+    opnsense_undeclared_tailscale_subnets: "{{ opnsense_undeclared_tailscale_subnets | default([]) }}"
+    opnsense_changed_items: >-
+      {{ opnsense_changed_items | default([]) +
+         (opnsense_services_diff | selectattr('after') | map('combine', {'section': 'services'}) | list) +
+         (opnsense_tailscale_subnet_add | default([]) | map('combine', {'section': 'tailscale_subnet_add'}) | list) +
+         (opnsense_tailscale_subnet_set | default([]) | map('combine', {'section': 'tailscale_subnet_set'}) | list) +
+         ([{'section': 'unbound_general', 'declared': opnsense_unbound_general}] if opnsense_unbound_general_result.changed | default(false) else []) }}

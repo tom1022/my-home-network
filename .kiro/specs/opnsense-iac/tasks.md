@@ -84,7 +84,7 @@
   - _Requirements: 2.4, 3.1, 3.3, 4.3_
   - _Boundary: opnsense role (stage_firewall)_
 
-- [ ] 4.4 (P) Unbound・Tailscale・node_exporter・Hostwatch を stage する
+- [x] 4.4 (P) Unbound・Tailscale・node_exporter・Hostwatch を stage する
   - host override を (`hostname`、`domain`、`record_type`) で照合して書き、Unbound の全般設定は全項目を書く
   - Tailscale・node_exporter・Hostwatch は API で実機の値を読み、宣言した項目だけを比べて違うときだけ書く。check mode では書かずに差分を表示する
   - 広告するルートは照合キー `subnet` で追加・更新し、宣言外のルートは消さない。`preAuthKey` は扱わない
@@ -92,9 +92,9 @@
   - _Requirements: 1.3, 3.1, 3.3, 3.5_
   - _Boundary: opnsense role (stage_unbound, stage_services)_
 
-- [ ] 4.5 (P) dnsmasq の DHCP を stage する
+- [x] 4.5 (P) dnsmasq の DHCP を stage する
   - general を全項目で書き (`port: 0`、インタフェースは表示名)、範囲とオプションを説明で照合して書く
-  - 説明が空の範囲を消すときは、実機の説明が空の範囲がちょうど 1 件であることを assert してから消す
+  - 説明が空の範囲を消すときは、実機の説明が空の範囲が 2 件以上ないことを assert してから消す
   - 完了時、使い捨て VM で 2 回目 `changed=0` を満たし、dnsmasq が 53 番を待ち受けない
   - _Requirements: 3.1, 3.3, 4.3_
   - _Boundary: opnsense role (stage_dhcp)_

@@ -1,0 +1,73 @@
+---
+# dnsmasq は反映 (reload) を commit で行うため、ここでは config.xml にだけ書く。
+- name: stage_dhcp | 範囲とオプションの説明が一意で、空でないことを確かめる
+  ansible.builtin.assert:
+    that:
+      - >-
+        (opnsense_dhcp_ranges + opnsense_dhcp_options) | selectattr('description', 'equalto', '')
+        | rejectattr('state', 'eq', 'absent') | list | length == 0
+      - (opnsense_dhcp_ranges | map(attribute='description') | list | unique | length) == (opnsense_dhcp_ranges | length)
+      - (opnsense_dhcp_options | map(attribute='description') | list | unique | length) == (opnsense_dhcp_options | length)
+    quiet: true
+
+# 0 件は消した後の再実行。モジュールは何もしないので許す。2 件以上は先頭の 1 件を消して別の範囲を巻き込む。
+- name: stage_dhcp | 説明が空の範囲を消すとき、実機の説明が空の範囲が 2 件以上でないか確かめる
+  when: >-
+    opnsense_dhcp_ranges | selectattr('state', 'defined') | selectattr('state', 'equalto', 'absent')
+    | selectattr('description', 'equalto', '') | list | length > 0
+  block:
+    - name: stage_dhcp | 実機の範囲を読む
+      oxlorg.opnsense.raw:
+        module: dnsmasq
+        controller: settings
+        command: search_range
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_dhcp_range_search
+      check_mode: false
+      changed_when: false
+
+    - name: stage_dhcp | 説明が空の範囲が 2 件以上でないこと
+      ansible.builtin.assert:
+        that: opnsense_dhcp_range_search.response.rows | selectattr('description', 'equalto', '') | list | length <= 1
+        fail_msg: "実機の説明が空の範囲が 2 件以上あるため、説明が空の範囲を消さない (別の範囲を消すおそれがある)"
+        quiet: true
+
+- name: stage_dhcp | Dnsmasq の general を全項目で書く
+  oxlorg.opnsense.dnsmasq_general:
+  args: "{{ opnsense_stage_conn | combine(opnsense_dnsmasq, {'reload': false}) }}"
+  delegate_to: localhost
+  when: opnsense_dnsmasq | length > 0
+  register: opnsense_dnsmasq_general_result
+
+- name: stage_dhcp | 範囲を書く
+  oxlorg.opnsense.dnsmasq_range:
+  args: "{{ opnsense_stage_conn | combine(item, {'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_dhcp_ranges }}"
+  loop_control:
+    label: "{{ item.description | default('(説明なし)') or '(説明なし)' }}"
+  register: opnsense_dhcp_range_result
+
+- name: stage_dhcp | オプションを書く
+  oxlorg.opnsense.dnsmasq_option:
+  args: "{{ opnsense_stage_conn | combine(item, {'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_dhcp_options }}"
+  loop_control:
+    label: "{{ item.description }}"
+  register: opnsense_dhcp_option_result
+
+- name: stage_dhcp | 変わった対象を記録する
+  ansible.builtin.set_fact:
+    opnsense_changed_dnsmasq: >-
+      {{ (opnsense_dnsmasq_general_result.changed | default(false))
+         or (opnsense_dhcp_range_result.results | selectattr('changed') | list | length > 0)
+         or (opnsense_dhcp_option_result.results | selectattr('changed') | list | length > 0) }}
+    opnsense_changed_items: >-
+      {{ opnsense_changed_items | default([]) +
+         (opnsense_dhcp_range_result.results | selectattr('changed') | map(attribute='item')
+          | map('combine', {'section': 'dnsmasq_range'}) | list) +
+         (opnsense_dhcp_option_result.results | selectattr('changed') | map(attribute='item')
+          | map('combine', {'section': 'dnsmasq_option'}) | list) +
+         ([{'section': 'dnsmasq_general', 'declared': opnsense_dnsmasq}] if opnsense_dnsmasq_general_result.changed | default(false) else []) }}
