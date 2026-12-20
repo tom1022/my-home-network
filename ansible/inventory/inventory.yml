@@ -14,6 +14,9 @@ target_hosts:
     hp-z440:
       ansible_host: 192.168.1.2
       ansible_user: root
+    akishima:
+      ansible_host: 192.168.1.4
+      ansible_user: root
     k3s-server:
       ansible_host: 192.168.1.150
     k3s-agent-minipc:
@@ -42,6 +45,7 @@ proxmox_nodes:
   hosts:
     n100: {}
     hp-z440: {}
+    akishima: {}
 
 vms:
   hosts:

@@ -18,6 +18,7 @@ nas_gitea_user: gitea
 nas_gitea_allowed_hosts:
   - "n100"
   - "hp-z440"
+  - "akishima"
 # Optional allowed CIDRs (strings). These are merged with resolved host addresses.
 nas_gitea_allowed_cidrs: []
 
