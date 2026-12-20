@@ -8,11 +8,6 @@ output "dev_platform_services_client_secret" {
   sensitive = true
 }
 
-output "gitea_client_secret" {
-  value     = kanidm_oauth2_basic.gitea.client_secret
-  sensitive = true
-}
-
 output "forward_auth_client_secret" {
   value     = kanidm_oauth2_basic.forward_auth.client_secret
   sensitive = true

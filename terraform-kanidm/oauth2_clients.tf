@@ -47,27 +47,6 @@ resource "kanidm_oauth2_basic" "dev_platform_services" {
   }
 }
 
-# Gitea (k8s 外の LXC ホスト、gitea.fickledev.com) 向けの OIDC クライアント。
-# redirect_uris は Gitea が ROOT_URL と認証ソース名から組み立てる形式
-# (https://gitea.fickledev.com/user/oauth2/<認証ソース名>/callback)。
-# 認証ソース名は ansible/roles/gitea が登録する "kanidm" と一致させる。
-resource "kanidm_oauth2_basic" "gitea" {
-  name        = "gitea"
-  displayname = "Gitea"
-  origin      = "https://gitea.fickledev.com/"
-
-  allow_insecure_client_disable_pkce = true
-
-  redirect_uris = [
-    "https://gitea.fickledev.com/user/oauth2/kanidm/callback",
-  ]
-
-  scope_map {
-    group  = local.idm_all_persons
-    scopes = ["openid", "profile", "email", "groups"]
-  }
-}
-
 # ArgoCD (argocd.fickledev.com) 向けの OIDC クライアント。
 #
 # UI (ブラウザ) と CLI (`argocd login --sso`) を別々の Kanidm クライアントに分けない。
