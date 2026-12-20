@@ -286,6 +286,7 @@ Nextcloud 35.0.2 は k3s 上（`gitops/apps/nextcloud`、`https://cloud.ficklede
 | hp-z440 | VM | 108 | windows（停止、OS ディスクの定義が無い） |
 | hp-z440 | VM | 110 | tv |
 | hp-z440 | VM | 9001 | debian-12-template（停止） |
+| akishima | VM | 9002 | debian-12-template（停止） |
 
 ## Cluster Management
 
