@@ -210,6 +210,14 @@ infisical run --token="$INFTOK" --projectId=<project-id> --env=prod -- \
   bash -c 'ssh-add - <<< "$ANSIBLE_SSH_PRIVATE_KEY" && ansible-playbook playbooks/ping.yml'
 ```
 
+### ArgoCD の初回投入
+
+ArgoCD 本体は Ansible の `argocd` role が入れる。ApplicationSet `apps` は role から投入しないため、ArgoCD を新規構築したときは一度だけ手で適用する。以降は ApplicationSet 自身が `gitops/apps/argocd` を同期して自分を管理する。
+
+```bash
+kubectl apply -f gitops/apps/argocd/applicationset.yaml
+```
+
 ## 補足
 
 - 秘密情報は Infisical（`prod` 環境）に集約し、平文で管理しない設計です
