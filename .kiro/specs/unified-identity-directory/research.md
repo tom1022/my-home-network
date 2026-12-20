@@ -98,6 +98,7 @@
   - k3s の `passdb static { password = {CRYPT}* }` を残すと、master の continue 先で static が照合を省いて成功するが、`userdb ldap` が `user not found from any userdbs` で拒否する。
   - docker-mailserver で passwd-file の `passdb noreply` を `passdb noreply-ldap`(`passdb_ldap_bind = yes`、`passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user | username}))`、`username_filter = noreply@fickledev.com`、`result_failure = return-fail`)にすると、465 と 587 で `noreply@fickledev.com` の AUTH から送信(`250 2.0.0 queued`)まで通った。`alice*mailmaster` と `alice` の AUTH も通り、誤パスワードは `535 5.7.8`。
   - `user-patches.sh` を撤去した構成では、既定の `passdb ldap` が先に並ぶ。否定の `username_filter = !noreply@fickledev.com` を付けないと、`noreply` の成功で 1 件、誤パスワードで 2 件が `fail2ban-regex` の失敗に一致した。付けると成功で 0 件、誤パスワードで 1 件。
+  - 利用者を `OU=People`、`noreply`・`mailmaster`・検索用アカウントを `CN=Users` に置き、グローバルの `ldap_base` を `OU=People` にした構成(Samba 4.17.12、`dovecot/dovecot:2.4.5`)では、名前付きの ldap passdb の中に書いた `ldap_base = CN=Users,...` がそのブロックの検索だけを置き換えた。`noreply` の認証と `alice*mailmaster` は `base=CN=Users` で検索して成功し、`alice` は `base=OU=People` で成功した。両ブロックから `ldap_base` を外すと `noreply` と `mailmaster` は `base=OU=People` を検索して `unknown user` で失敗した。`doveconf -n` はどちらの構成も警告なしで受理した。
   - `SPOOF_PROTECTION` は未設定(既定 0)で、`spoofing.sh` が送信者とログイン名の照合を外す。`noreply@fickledev.com*mailmaster` の AUTH も成功するが、照合が無いので master にとって新しい権限ではない。
   - DC が接続を拒否すると、k3s の Dovecot は `NO [UNAVAILABLE] Temporary authentication failure`、docker-mailserver の submission は毎回 `535 5.7.8`。DC が応答しないと submission は 10 秒後に `454 4.7.0 Connection lost to authentication server`、IMAP は約 180 秒で切断。DC が戻ると自動で再接続した。dovecot jail の `fail2ban-regex` の一致は 0 件(失敗行が出ない)。Dovecot は `code=temp_fail` を返すが、Postfix 3.10.13 の `xsasl_dovecot_server.c` L607-612 が code を読まずに 535 にする。Dovecot の設定で 454 にはできない(`result_internalfail = return-ok` は照合せずに通すので使わない)。
   - docker-mailserver は `docker restart` では `local.conf` を作り直さない。
@@ -158,8 +159,7 @@
   - VM 201 の `/srv/nas-data`(2026-12-10、`lsblk`): `sdb1`(ext4)で、FS のラベルが無い。`ansible/roles/nas/tasks/main.yml` L2-12 は `storage_disk_items` を固定で渡し、`mount_opts` の経路が無く、ラベルが無いときの代わりの探し方は SCSI アドレス(iSCSI のディスクには当たらない)。
   - SMB と SSH の利用者の所在: `192.168.1.0/24` と `192.168.20.0/24`。OPNsense の既存の規則(2026-12-10 に `pfctl -sr` で実測)は、`vlan0.1.30`(192.168.20.0/24)から `vlan0.1.10` のネットワーク(192.168.1.0/24)へプロトコルを限らず pass。名前解決は OPNsense 自身(53 番)で、Query Forwarding が効く。OPNsense の変更は要らない。
 - **Implications**:
-  - `sdc` には要件 9.2 の 3 役割のほかに、現 NAS のデータ(`vm-201-disk-0`)がある。`sdc` を移すと VM 201 は hp-z440 で自分のデータを失うので、NAS のデータの移行(要件 7)は `sdc` の移設と同じ作業の流れに入る。
-  - NAS の共有の消費者は Nextcloud だけでなく gitea(LXC 200)もある。VM 201 を撤去する前に、gitea の NFS の参照先も TrueNAS へ移す必要がある。
+  - `sdc` には Nextcloud・Garage・PBS のほかに、現 NAS のデータ(`vm-201-disk-0`)がある。`sdc` を移すと VM 201 は hp-z440 で自分のデータを失うので、`sdc` の移設で `vm-201-disk-0` も iSCSI で VM 201 に出し直す(spec `truenas-storage-consolidation`)。NAS のデータの移行(要件 7)はその後に行う。
   - `sdc` の移設には hp-z440 の停止が要る(HDD の抜き取り)。
 
 ### TrueNAS 25.10 の AD 利用者の SSH・SMB・idmap
@@ -339,7 +339,7 @@
 - Gen10 の 8 GB は TrueNAS の公式の目安を下回る — DC の VM のメモリを小さく取る。ARC が小さくなり、iSCSI と NFS の読み出しは HDD に落ちやすい。
 - TrueNAS の停止で、Nextcloud・Garage(CNPG の WAL の退避先)・PBS・NAS・DC が同時に止まる — hp-z440 側はマウントを前提に k3s と LXC 202 を起動させ、マウントが無いまま起動ディスクへ書き込む経路を作らない。
 - hp-z440 で `zpool upgrade` を実行すると、TrueNAS 25.10 で import できなくなりうる — export の直前に 2.4 の feature が disabled であることを確かめる。
-- Gen10 の 1GbE を、iSCSI(Nextcloud・Garage・PBS)、NFS(Nextcloud の `/mnt/smb`、gitea)、SMB、DC が分け合う — 夜間の PBS(04:30)と Nextcloud の退避が重なる。
+- Gen10 の 1GbE を、iSCSI(Nextcloud・Garage・PBS)、NFS(Nextcloud の `/mnt/smb`)、SMB、DC が分け合う — 夜間の PBS(04:30)と Nextcloud の退避が重なる。
 
 ### Infisical の `prod` のキー(2026-12-09、キー名だけを取得。全 102 キー)
 - 本 spec に関係する実在のキー: `MAIL_LDAP_SEARCH_PASSWORD`(Kanidm の検索用トークン。AD 用は新設の `MAIL_AD_SEARCH_PASSWORD` に置き、メールの切り替えまで上書きしない。Kanidm の撤去の段階で消す)、`NAS_SMB_SYNC_KANIDM_TOKEN`、`NEXTCLOUD_SMB_PASSWORD`、`NEXTCLOUD_SMB_USER`、`CLOUDFLARE_DNS01_API_TOKEN`、`NEXTCLOUD_MAIL_SMTP_SALT`、`NEXTCLOUD_MAIL_SMTP_PASSWORD`、`MAIL_MASTER_PASSWORD`。
