@@ -1,0 +1,62 @@
+---
+# 戻しの予約を取り消す。発火前なら監視役のプロセスグループ全体へ TERM を送る。
+# sh だけ・監視役だけを kill すると孫の sleep が pid ファイルのロックを持ったまま残り、
+# 掛け直しが "process already running" で失敗するため。
+# 発火済みなら TERM を送らず done を待つ (上限 opnsense_reservation_done_wait 秒)。待っても done が
+# できない・failed がある場合はここで fail する。
+# 出力: opnsense_reservation_state = cancelled (取り消した) / fired_done (発火して戻しが最後まで走った。
+# restore か fail かは呼び出し側が決める)
+- name: Send TERM to the reservation process group unless it has fired
+  ansible.builtin.shell: |
+    if [ -e {{ opnsense_reservation_prefix }}.fired ]; then echo fired
+    elif pgrep -qF {{ opnsense_reservation_prefix }}.sup.pid; then
+      kill -TERM -- -$(cat {{ opnsense_reservation_prefix }}.sup.pid) && echo cancelled
+    else echo none; fi
+  register: opnsense_rsv_cancel
+  changed_when: opnsense_rsv_cancel.stdout == 'cancelled'
+
+- name: Fail when there is no reservation to cancel
+  ansible.builtin.fail:
+    msg: 戻しの予約が生きていない。適用前へ戻す仕組みが無いので止める。
+  when: opnsense_rsv_cancel.stdout == 'none'
+
+- name: Wait until the cancelled reservation has gone
+  ansible.builtin.command: /bin/pgrep -qF {{ opnsense_reservation_prefix }}.sup.pid
+  register: opnsense_rsv_gone
+  changed_when: false
+  failed_when: false
+  until: opnsense_rsv_gone.rc != 0
+  retries: 10
+  delay: 1
+  when: opnsense_rsv_cancel.stdout == 'cancelled'
+
+- name: Wait for the fired rollback to finish
+  ansible.builtin.shell: |
+    [ -e {{ opnsense_reservation_prefix }}.done ]
+  register: opnsense_rsv_done
+  changed_when: false
+  failed_when: false
+  until: opnsense_rsv_done.rc == 0
+  retries: "{{ (opnsense_reservation_done_wait | int / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  when: opnsense_rsv_cancel.stdout == 'fired'
+
+- name: Check the fired rollback result
+  ansible.builtin.stat:
+    path: "{{ opnsense_reservation_prefix }}.failed"
+  register: opnsense_rsv_failed
+  when: opnsense_rsv_cancel.stdout == 'fired'
+
+- name: Fail with the manual restore steps when the fired rollback did not complete
+  ansible.builtin.fail:
+    msg: >-
+      発火した戻しが完了しなかった (done なし、または failed あり)。コンソールのメニューの
+      Restore a backup、または cp -p {{ opnsense_preapply_dir }}/config.xml /conf/config.xml
+      の後に /usr/local/etc/rc.reload_all で適用前へ戻す。
+  when:
+    - opnsense_rsv_cancel.stdout == 'fired'
+    - opnsense_rsv_done.rc != 0 or opnsense_rsv_failed.stat.exists
+
+- name: Record the state
+  ansible.builtin.set_fact:
+    opnsense_reservation_state: "{{ 'fired_done' if opnsense_rsv_cancel.stdout == 'fired' else 'cancelled' }}"

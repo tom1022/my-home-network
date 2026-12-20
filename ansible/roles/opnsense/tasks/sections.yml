@@ -1,0 +1,31 @@
+---
+# config.xml の最上位と OPNsense/* の区分の名前だけを列挙する (値は読まない)。
+# 適用は止めない。出力: opnsense_unclassified_sections (report.yml が使う)。
+- name: List the config.xml section names
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/php
+      - -r
+      - >-
+        $x = simplexml_load_file("/conf/config.xml");
+        foreach ($x->children() as $c) {
+        if ($c->getName() === "OPNsense") {
+        foreach ($c->children() as $d) { echo "OPNsense/" . $d->getName() . "\n"; }
+        } else { echo $c->getName() . "\n"; }
+        }
+  register: opnsense_section_names
+  check_mode: false
+  changed_when: false
+
+- name: Find the sections that are neither declared nor declared as unmanaged
+  ansible.builtin.set_fact:
+    opnsense_unclassified_sections: >-
+      {{ opnsense_section_names.stdout_lines | unique
+         | difference(opnsense_config_sections | map(attribute='path') | list) | sort }}
+
+- name: Report the unclassified sections
+  ansible.builtin.debug:
+    msg: >-
+      {{ ('警告: 未分類の区分が ' ~ (opnsense_unclassified_sections | length) ~ ' 件ある。opnsense_config_sections に managed の別と理由を足す: '
+          ~ (opnsense_unclassified_sections | join(', ')))
+         if opnsense_unclassified_sections else '未分類の区分: 0 件' }}

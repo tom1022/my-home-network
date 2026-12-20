@@ -1,0 +1,212 @@
+---
+# どの書き込みよりも前に実行する。失敗の表示は区間名 (workstation->opnsense:443、opnsense api auth、
+# workstation->opnsense:2222、opnsense rollback reservation) にする。
+# 出力: opnsense_api_ca_file (検証する場合の CA ファイル。検証しないなら空)。
+- name: Assert that no advertised route contains or is contained in the Console segment
+  ansible.builtin.assert:
+    that: (_overlaps | from_json) == []
+    fail_msg: "Console ({{ opnsense_console_subnet }}) と重なるルートを広告できない: {{ _overlaps }}"
+    quiet: true
+  vars:
+    _overlaps: >-
+      {%- set ns = namespace(bad=[]) -%}
+      {%- set c = opnsense_console_subnet.split('/') -%}
+      {%- set co = c[0].split('.') | map('int') | list -%}
+      {%- set ci = co[0] * 16777216 + co[1] * 65536 + co[2] * 256 + co[3] -%}
+      {%- for r in opnsense_tailscale_subnets -%}
+      {%- set p = r.subnet.split('/') -%}
+      {%- set po = p[0].split('.') | map('int') | list -%}
+      {%- set pi = po[0] * 16777216 + po[1] * 65536 + po[2] * 256 + po[3] -%}
+      {%- set d = 2 ** (32 - ([c[1] | int, p[1] | default(32) | int] | min)) -%}
+      {%- if ci // d == pi // d -%}{%- set ns.bad = ns.bad + [r.subnet] -%}{%- endif -%}
+      {%- endfor -%}
+      {{ ns.bad | to_json }}
+
+- name: Assert that descriptions are unique and not empty
+  ansible.builtin.assert:
+    that:
+      - _d | select('equalto', '') | list | length == 0
+      - _d | unique | length == _d | length
+    fail_msg: "{{ item.name }} の description が空か重複している"
+    quiet: true
+  vars:
+    # state: absent の要素は実機の既存物を指すだけなので、空の説明 (P2' の既存の範囲) を許す
+    _live: "{{ item.list | selectattr('state', 'undefined') | list + item.list | selectattr('state', 'defined') | rejectattr('state', 'eq', 'absent') | list }}"
+    _d: "{{ _live | map(attribute='description', default='') | list }}"
+  loop:
+    - {name: opnsense_filter_rules, list: "{{ opnsense_filter_rules }}"}
+    - {name: opnsense_dnat_rules, list: "{{ opnsense_dnat_rules }}"}
+    - {name: opnsense_snat_rules, list: "{{ opnsense_snat_rules }}"}
+    - {name: opnsense_dhcp_ranges, list: "{{ opnsense_dhcp_ranges }}"}
+    - {name: opnsense_dhcp_options, list: "{{ opnsense_dhcp_options }}"}
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Assert that host overrides are unique by (hostname, domain, record_type)
+  ansible.builtin.assert:
+    that: (_k | from_json) | unique | length == (_k | from_json) | length
+    fail_msg: opnsense_unbound_host_overrides の (hostname, domain, record_type) が重複している
+    quiet: true
+  vars:
+    _k: >-
+      {%- set ns = namespace(k=[]) -%}
+      {%- for o in opnsense_unbound_host_overrides -%}
+      {%- set ns.k = ns.k + [o.hostname ~ '|' ~ o.domain ~ '|' ~ o.record_type] -%}
+      {%- endfor -%}
+      {{ ns.k | to_json }}
+
+- name: Assert that the API key and secret are not empty
+  ansible.builtin.assert:
+    that:
+      - opnsense_api_key | length > 0
+      - opnsense_api_secret | length > 0
+    quiet: true
+  no_log: true
+
+- name: Write the Web GUI certificate for verification
+  when: opnsense_api_ssl_verify | bool
+  delegate_to: localhost
+  check_mode: false
+  block:
+    - name: Create a temporary file
+      ansible.builtin.tempfile:
+        suffix: .opnsense-webgui.pem
+      register: opnsense_ca_tmp
+      changed_when: false
+
+    - name: Write the certificate
+      ansible.builtin.copy:
+        content: "{{ opnsense_webgui_cert_pem }}"
+        dest: "{{ opnsense_ca_tmp.path }}"
+        mode: "0600"
+      changed_when: false
+
+- name: Record the CA file
+  ansible.builtin.set_fact:
+    opnsense_api_ca_file: "{{ opnsense_ca_tmp.path | default('') }}"
+
+- name: Check workstation->opnsense:443
+  block:
+    - name: Wait for the API port
+      ansible.builtin.wait_for:
+        host: "{{ opnsense_api_host }}"
+        port: "{{ opnsense_api_port }}"
+        timeout: 10
+      delegate_to: localhost
+      check_mode: false
+  rescue:
+    - name: Stop at workstation->opnsense:443
+      ansible.builtin.fail:
+        msg: "workstation->opnsense:443 に届かない ({{ opnsense_api_host }}:{{ opnsense_api_port }})。OPNsense へ書き込みはしていない"
+
+# 認証の失敗が重なると sshlockout で 443 と 2222 が両方塞がるので、再試行しない
+- name: Check opnsense api auth
+  block:
+    - name: Call the firmware status API
+      ansible.builtin.uri:
+        url: "https://{{ opnsense_api_host }}:{{ opnsense_api_port }}/api/core/firmware/status"
+        url_username: "{{ opnsense_api_key }}"
+        url_password: "{{ opnsense_api_secret }}"
+        force_basic_auth: true
+        validate_certs: "{{ opnsense_api_ssl_verify | bool }}"
+        ca_path: "{{ opnsense_api_ca_file | default(omit, true) }}"
+        status_code: 200
+        timeout: 15
+      delegate_to: localhost
+      check_mode: false
+      no_log: true
+      changed_when: false
+  rescue:
+    - name: Stop at opnsense api auth
+      ansible.builtin.fail:
+        msg: "opnsense api auth に失敗した ({{ opnsense_api_host }})。再試行しない。OPNsense へ書き込みはしていない"
+
+- name: Check workstation->opnsense:2222
+  block:
+    - name: Wait for the SSH port
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ ansible_port | default(22) }}"
+        timeout: 10
+      delegate_to: localhost
+      check_mode: false
+  rescue:
+    - name: Stop at workstation->opnsense:2222
+      ansible.builtin.fail:
+        msg: "workstation->opnsense:2222 に届かない ({{ ansible_host }}:{{ ansible_port | default(22) }})。OPNsense へ書き込みはしていない"
+
+- name: Scan the SSH host keys
+  ansible.builtin.command: ssh-keyscan -T 10 -p {{ ansible_port }} {{ ansible_host }}
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+  register: opnsense_hostkeys
+
+- name: Record the host keys in the workstation known_hosts
+  ansible.builtin.known_hosts:
+    path: "{{ opnsense_known_hosts_file }}"
+    name: "[{{ ansible_host }}]:{{ ansible_port }}"
+    key: "{{ item }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_hostkeys.stdout_lines | reject('match', '^#') | list }}"
+  loop_control:
+    label: "{{ item.split()[1] }}"
+
+- name: Read the privileges and the outbound NAT mode
+  ansible.builtin.uri:
+    url: "https://{{ opnsense_api_host }}:{{ opnsense_api_port }}{{ item }}"
+    url_username: "{{ opnsense_api_key }}"
+    url_password: "{{ opnsense_api_secret }}"
+    force_basic_auth: true
+    validate_certs: "{{ opnsense_api_ssl_verify | bool }}"
+    ca_path: "{{ opnsense_api_ca_file | default(omit, true) }}"
+    return_content: true
+    timeout: 30
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+  no_log: true
+  register: opnsense_preflight_api
+  loop:
+    - /api/auth/priv/search?rowCount=-1
+    - /api/firewall/source_nat/get
+  loop_control:
+    label: "{{ item | regex_replace('[?].*', '') }}"
+
+- name: Assert the declared privileges and the outbound NAT mode
+  ansible.builtin.assert:
+    that:
+      - _declared | difference(_known) == []
+      - _iac | length > 0
+      - opnsense_required_privileges | difference(_iac[0].privileges) == []
+      - _snat == ['hybrid']
+    fail_msg: >-
+      実機に無い権限 ID: {{ _declared | difference(_known) }}。
+      iac に足りない権限: {{ opnsense_required_privileges | difference((_iac | first | default({})).privileges | default([])) }}。
+      outbound NAT のモード: {{ _snat }} (hybrid が要る)
+    quiet: true
+  vars:
+    _declared: "{{ opnsense_api_users | map(attribute='privileges') | flatten | unique | list }}"
+    _known: "{{ opnsense_preflight_api.results[0].json.rows | map(attribute='id') | list }}"
+    _iac: "{{ opnsense_api_users | selectattr('name', 'eq', 'iac') | list }}"
+    _snat: >-
+      {{ opnsense_preflight_api.results[1].json.filter.general.snat_mode | dict2items
+         | selectattr('value.selected', 'eq', 1) | map(attribute='key') | list }}
+
+- name: Look for a leftover reservation and preapply copy
+  ansible.builtin.shell: |
+    if pgrep -qF {{ opnsense_reservation_prefix }}.sup.pid; then echo "予約が生きている"
+    elif [ -e {{ opnsense_reservation_prefix }}.fired ] && [ ! -e {{ opnsense_reservation_prefix }}.done ]; then echo "発火した戻しが終わっていない"
+    fi
+    [ -e {{ opnsense_preapply_dir }} ] && echo "適用前の複写 {{ opnsense_preapply_dir }} が残っている"
+    true
+  register: opnsense_leftover
+  check_mode: false
+  changed_when: false
+
+- name: Stop at opnsense rollback reservation
+  ansible.builtin.fail:
+    msg: >-
+      opnsense rollback reservation: {{ opnsense_leftover.stdout_lines | join('、') }}。
+      前回の実行の予約・複写を原因まで確かめてから消す。このまま複写を取り直すと、生きている予約が上書きされた複写へ戻す
+  when: opnsense_leftover.stdout | length > 0

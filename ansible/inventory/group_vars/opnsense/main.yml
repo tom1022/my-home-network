@@ -22,7 +22,71 @@ opnsense_dhcp_ranges: []
 opnsense_dhcp_options: []
 opnsense_isc_dhcp_disabled_interfaces: []
 opnsense_system: {}
-opnsense_config_sections: []
+opnsense_config_sections:
+  # 宣言する区分
+  - {path: filter, managed: true}
+  - {path: nat, managed: true}
+  - {path: OPNsense/Firewall, managed: true}
+  - {path: OPNsense/unboundplus, managed: true}
+  - {path: OPNsense/tailscale, managed: true}
+  - {path: system/firmware, managed: true}
+  - {path: OPNsense/NodeExporter, managed: true}
+  - {path: OPNsense/Hostwatch, managed: true}
+  - {path: dnsmasq, managed: true}
+  - {path: ntpd, managed: true}
+  - {path: system, managed: true}
+  # 宣言しない区分
+  - {path: OPNsense/Firewall/Category, managed: false, reason: 空 (実機で 0 件)}
+  - {path: OPNsense/Firewall/Lvtemplate, managed: false, reason: Web UI の一覧の表示設定}
+  - {path: system/ssh/group, managed: false, reason: 26.7.11 では読まれない (openssh.inc が AllowGroups wheel を固定)}
+  - {path: interfaces, managed: false, reason: 要件の範囲外 (管理経路を失う)}
+  - {path: vlans, managed: false, reason: 要件の範囲外 (管理経路を失う)}
+  - {path: laggs, managed: false, reason: 要件の範囲外 (管理経路を失う)}
+  - {path: ppps, managed: false, reason: 要件の範囲外 (管理経路を失う)}
+  - {path: virtualip, managed: false, reason: 要件の範囲外 (管理経路を失う)}
+  - {path: gres, managed: false, reason: 要件の範囲外 (管理経路を失う)}
+  - {path: gifs, managed: false, reason: 要件の範囲外 (管理経路を失う)}
+  - {path: bridges, managed: false, reason: 要件の範囲外 (管理経路を失う)}
+  - {path: OPNsense/Interfaces, managed: false, reason: 要件の範囲外 (管理経路を失う)}
+  - {path: OPNsense/Gateways, managed: false, reason: 要件の範囲外 (管理経路を失う)}
+  - {path: OPNsense/Zenarmor, managed: false, reason: 他の製品が自動で書く (Zenarmor の netmap の tunable、ids の更新と Zenarmor の periodicals)}
+  - {path: sysctl, managed: false, reason: 他の製品が自動で書く (Zenarmor の netmap の tunable、ids の更新と Zenarmor の periodicals)}
+  - {path: OPNsense/cron, managed: false, reason: 他の製品が自動で書く (Zenarmor の netmap の tunable、ids の更新と Zenarmor の periodicals)}
+  - {path: OPNsense/proxy, managed: false, reason: 要件の範囲外 (設定内容)}
+  - {path: OPNsense/clamav, managed: false, reason: 要件の範囲外 (設定内容)}
+  - {path: OPNsense/cicap, managed: false, reason: 要件の範囲外 (設定内容)}
+  - {path: OPNsense/adguardhome, managed: false, reason: 要件の範囲外 (設定内容)}
+  - {path: dhcpd, managed: false, reason: P2 後は使わない (ISC DHCP は無効化する)}
+  - {path: cert, managed: false, reason: Web GUI の証明書。秘密鍵を含み P0 の手作業で作る}
+  - {path: ca, managed: false, reason: Web GUI の証明書。秘密鍵を含み P0 の手作業で作る}
+  - {path: OPNsense/trust, managed: false, reason: Web GUI の証明書。秘密鍵を含み P0 の手作業で作る}
+  - {path: OPNsense/monit, managed: false, reason: 無効または空}
+  - {path: OPNsense/IDS, managed: false, reason: 無効または空}
+  - {path: OPNsense/Kea, managed: false, reason: 無効または空}
+  - {path: OPNsense/IPsec, managed: false, reason: 無効または空}
+  - {path: OPNsense/Swanctl, managed: false, reason: 無効または空}
+  - {path: OPNsense/OpenVPN, managed: false, reason: 無効または空}
+  - {path: OPNsense/OpenVPNExport, managed: false, reason: 無効または空}
+  - {path: OPNsense/wireguard, managed: false, reason: 無効または空}
+  - {path: OPNsense/DynDNS, managed: false, reason: 無効または空}
+  - {path: OPNsense/captiveportal, managed: false, reason: 無効または空}
+  - {path: OPNsense/TrafficShaper, managed: false, reason: 無効または空}
+  - {path: OPNsense/Netflow, managed: false, reason: 無効または空}
+  - {path: OPNsense/Syslog, managed: false, reason: 無効または空}
+  - {path: OPNsense/SystemHealth, managed: false, reason: 無効または空}
+  - {path: snmpd, managed: false, reason: 無効または空}
+  - {path: hasync, managed: false, reason: 無効または空}
+  - {path: theme, managed: false, reason: 無効または空}
+  - {path: revision, managed: false, reason: 無効または空}
+  - {path: OPNsense/DHCRelay, managed: false, reason: 無効または空}
+  - {path: OPNsense/radvd, managed: false, reason: 無効または空}
+  - {path: ifgroups, managed: false, reason: 無効または空}
+  - {path: staticroutes, managed: false, reason: 無効または空}
+  - {path: wireless, managed: false, reason: 無効または空}
+  - {path: wol, managed: false, reason: 無効または空}
+  - {path: openvpn, managed: false, reason: 無効または空}
+  - {path: dhcpdv6, managed: false, reason: 無効または空}
+  - {path: syslog, managed: false, reason: 無効または空}
 opnsense_rc_conf_local: ""
 opnsense_loader_conf_local: ""
 opnsense_mimugmail_repo_conf: ""

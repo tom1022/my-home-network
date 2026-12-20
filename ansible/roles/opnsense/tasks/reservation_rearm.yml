@@ -1,0 +1,9 @@
+---
+# 戻しの予約を取り消して掛け直す。入力: opnsense_reservation_seconds。
+# 出力: opnsense_reservation_state = armed (掛け直した) / fired_done (既に発火済みで、掛け直さない)
+- name: Cancel the current reservation
+  ansible.builtin.include_tasks: reservation_cancel.yml
+
+- name: Arm a new reservation
+  ansible.builtin.include_tasks: reservation_arm.yml
+  when: opnsense_reservation_state == 'cancelled'

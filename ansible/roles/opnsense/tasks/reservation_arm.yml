@@ -1,0 +1,57 @@
+---
+# 戻しの予約を掛ける。入力: opnsense_reservation_seconds。生きている予約があれば fail。
+# 出力: opnsense_reservation_state = armed
+# 掛ける前に preflight が予約・複写の残りが無いことを確かめている前提。複写 (config.xml と 3 ファイル) は呼び出し側が置く。
+- name: Create the preapply directory
+  ansible.builtin.file:
+    path: "{{ opnsense_preapply_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Place the rollback script and the section comparer
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ opnsense_preapply_dir }}/{{ item }}"
+    mode: "0600"
+  loop:
+    - opnsense_rollback.sh
+    - opnsense_sections_compare.php
+
+- name: Place the list of declared sections
+  ansible.builtin.copy:
+    content: "{{ opnsense_config_sections | selectattr('managed') | map(attribute='path') | join('\n') }}\n"
+    dest: "{{ opnsense_preapply_dir }}/managed_sections.txt"
+    mode: "0600"
+
+- name: Check that no reservation is alive
+  ansible.builtin.command: /bin/pgrep -qF {{ opnsense_reservation_prefix }}.sup.pid
+  register: opnsense_rsv_alive
+  changed_when: false
+  failed_when: opnsense_rsv_alive.rc == 0
+
+- name: Start the reservation
+  ansible.builtin.shell: |
+    rm -f {{ opnsense_reservation_prefix }}.fired {{ opnsense_reservation_prefix }}.done {{ opnsense_reservation_prefix }}.failed
+    /usr/sbin/daemon -f -p {{ opnsense_reservation_prefix }}.pid -P {{ opnsense_reservation_prefix }}.sup.pid \
+      /bin/sh -c '{{ _body }}'
+  vars:
+    # 発火したら目印を置き、以後の TERM を無視する (無視は exec した子にも引き継がれる)
+    _body: >-
+      sleep {{ opnsense_reservation_seconds | int }};
+      touch {{ opnsense_reservation_prefix }}.fired;
+      trap "" TERM;
+      /bin/sh {{ opnsense_preapply_dir }}/opnsense_rollback.sh || touch {{ opnsense_reservation_prefix }}.failed;
+      touch {{ opnsense_reservation_prefix }}.done
+  changed_when: true
+
+- name: Check that the new reservation is alive
+  ansible.builtin.command: /bin/pgrep -F {{ opnsense_reservation_prefix }}.sup.pid
+  register: opnsense_rsv_alive
+  changed_when: false
+  until: opnsense_rsv_alive.rc == 0
+  retries: 5
+  delay: 1
+
+- name: Record the state
+  ansible.builtin.set_fact:
+    opnsense_reservation_state: armed
