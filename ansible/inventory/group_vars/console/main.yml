@@ -170,7 +170,7 @@ gatus_endpoints:
       query-type: "A"
     conditions:
       - "[DNS_RCODE] == NOERROR"
-    description: "OPNsense の host override (手作業設定)。壊れると経路1のKanidm認証が成立しない"
+    description: "OPNsense の host override (group_vars/opnsense の opnsense_unbound_host_overrides で宣言)。壊れると経路1のKanidm認証が成立しない"
   - name: opnsense
     url: "https://192.168.10.1/"
     client:

@@ -189,7 +189,7 @@
   - 完了時、本番で `--check --diff` の差分が 0 で、未分類の区分が 0 件である
   - _Requirements: 3.1, 3.2, 3.6, 3.7_
 
-- [ ] 11.2 宣言の外として書かれた記述を直す
+- [x] 11.2 宣言の外として書かれた記述を直す
   - host override を宣言の外のものとして書いている `roles/vps_proxy/defaults`・`roles/mailserver/defaults`・`terraform/cloudflare_dns.tf` のコメントと、Gatus の `kanidm-ldaps-dns` の説明を、`group_vars/opnsense` の宣言を指す記述に直す
   - steering の tech.md の Tailscale の節と Host Access の表に OPNsense (`192.168.1.1`、root、tailnet 経由、SSH は 2222) を足す
   - 完了時、リポジトリに「OPNsense の host override は手作業・コード管理外」とする記述が残っていない

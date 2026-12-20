@@ -130,7 +130,8 @@ vps_proxy_mydns_ddns_netrc_path: /home/trvlr/.mydns_netrc
 # --- LDAPS 到達性のための静的ホスト解決 ---
 #
 # ldaps.kanidm.fickledev.com の解決は OPNSense の host override だけが持つ (公開 DNS には
-# 置かない)。この VPS の既定のリゾルバは tailscale0 の catch-all ルート
+# 置かない)。override は ansible/inventory/group_vars/opnsense/main.yml の
+# opnsense_unbound_host_overrides で宣言する。この VPS の既定のリゾルバは tailscale0 の catch-all ルート
 # (systemd-resolved 上で `~.`) 経由で quad100 へ向き、tailnet の既定リゾルバが OPNSense で
 # あるため解決自体は成立する。/etc/hosts へ静的に登録するのは、ホストの LDAPS 到達を
 # tailnet の DNS 経路の生死から切り離すためである。

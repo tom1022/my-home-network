@@ -79,8 +79,8 @@ mailserver_clamav_host: 192.168.1.152
 mailserver_clamav_port: 30310
 
 # ldaps.kanidm.fickledev.com は公開DNSに存在しない。宛先が RFC1918 のアドレスであり、
-# 解決は OPNSense の host override が担う (コード管理外。
-# .kiro/specs/mail-platform/manual-operations.md を参照)。
+# 解決は OPNSense の host override が担う
+# (ansible/inventory/group_vars/opnsense/main.yml の opnsense_unbound_host_overrides で宣言)。
 # Dovecot の内部 DNS クライアントは /etc/hosts (NSS) を参照しないため、ホスト側の静的登録
 # (vps_proxy の vps_proxy_static_dns_overrides) はコンテナには効かない。コンテナ自身の
 # リゾルバを OPNSense の解決へ向ける必要がある。

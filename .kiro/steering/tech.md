@@ -143,7 +143,7 @@ infisical run --token="$INFTOK" --projectId=<project-id> --env=prod -- \
 
 OPNSense が subnet router として `192.168.1.0/24`（DMZ）を advertise する。`192.168.99.0/24`（LAN）は
 advertise 対象外。tailnet 経由の疎通は **2 つの設定の両方**が揃って初めて双方向に成立する。片方だけでは
-方向によって通らない。
+方向によって通らない。OPNSense 自身への SSH（ポート 2222、`root`）もこの tailnet 経由で到達する。
 
 **1. netstack の無効化（`/etc/rc.conf.local`）**
 
@@ -190,6 +190,7 @@ pass in quick on tailscale0 inet from 100.64.0.0/10 to 192.168.1.0/24 flags S/SA
 | nas / k3s-server / k3s-agent-minipc / k3s-agent-z440 | 192.168.1.201 / .150 / .151 / .152 | `tochi` | 可 |
 | vps | 100.109.6.7（tailnet） | `trvlr` | 可 |
 | pbs（LXC 202） | 192.168.1.202 | `root` | 可 |
+| opnsense | 192.168.1.1（tailnet 経由。SSH は 2222） | `root` | 可 |
 
 - `192.168.1.200` 番台はゲスト(VM / LXC)用。物理ホストには使わない。NAS は HPE MicroServer Gen10 の
   物理ホストへ移るため、移行後は 200 番台から外れる。Gen10 の OS は TrueNAS。

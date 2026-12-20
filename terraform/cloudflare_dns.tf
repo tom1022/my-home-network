@@ -106,8 +106,8 @@ locals {
 
   # ldaps.kanidm.fickledev.com はこのゾーンで宣言しない。宛先が RFC1918 のアドレスであり、
   # 公開 DNS に置いても内部の構成を晒すだけで、利用者はいずれも tailnet の内側にいる。
-  # 名前解決は OPNSense の host override が担う (コード管理外。
-  # .kiro/specs/mail-platform/manual-operations.md を参照)。
+  # 名前解決は OPNSense の host override が担う
+  # (ansible/inventory/group_vars/opnsense/main.yml の opnsense_unbound_host_overrides で宣言)。
   # kanidm.fickledev.com 側は Cloudflare Tunnel 経由の HTTPS 専用として cname_records に残る。
 
   other_dns_records = {
