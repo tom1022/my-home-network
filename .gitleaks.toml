@@ -11,3 +11,8 @@ description = "k3s node token (K10<64 hex>::server:<32 hex> format, not matched 
 # --redact to mask only that keyword and leave the actual token hex unmasked.
 regex = '''K10[0-9a-f]{64}::(?:server|node):[0-9a-f]{16,64}'''
 keywords = ["k3s", "node_token", "K10"]
+
+# generic-api-key false positives: a Dovecot password scheme name and a design
+# component name, both following "password"/"secret"-like keywords.
+[allowlist]
+regexes = ['''^SHA512-CRYPT$''', '''^Nas201Removal$''']
