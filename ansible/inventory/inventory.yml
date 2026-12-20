@@ -25,9 +25,6 @@ target_hosts:
       ansible_host: 192.168.1.152
     nas:
       ansible_host: 192.168.1.201
-    gitea:
-      ansible_host: 192.168.1.200
-      ansible_user: root
     pbs:
       ansible_host: 192.168.1.202
       ansible_user: root
@@ -37,7 +34,7 @@ target_hosts:
     console-pi:
       # Tailscale MagicDNS name, reachable only over the tailnet (matches
       # vps). Operator provisioned root login directly (task 1.1); no
-      # become/sudo layer here, matching n100/hp-z440/gitea/pbs.
+      # become/sudo layer here, matching n100/hp-z440/pbs.
       ansible_host: console-pi
       ansible_user: root
 
@@ -56,7 +53,6 @@ vms:
 
 containers:
   hosts:
-    gitea: {}
     pbs: {}
 
 # ホスト名 "vps" と衝突しないよう、role 名に合わせて命名する

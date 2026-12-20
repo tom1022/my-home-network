@@ -7,4 +7,3 @@
   become: true
   roles:
     - pbs
-    - mariadb_dump

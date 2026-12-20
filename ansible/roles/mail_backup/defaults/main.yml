@@ -48,5 +48,5 @@ mail_backup_dest_dir: /mnt/zfs-pool-0/mail-backup
 mail_backup_script_path: /usr/local/sbin/mail-backup-pull.sh
 mail_backup_service_name: mail-backup-pull
 mail_backup_timer_calendar: "*-*-* 04:10:00"
-# Generations to retain, matching the framing mariadb_dump already uses.
+# Generations to retain.
 mail_backup_retain_generations: 14

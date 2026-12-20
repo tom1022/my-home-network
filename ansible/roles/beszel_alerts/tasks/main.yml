@@ -91,8 +91,7 @@
 # overwrite:true upsert is safe to repeat (UNIQUE(user, system, name), verified live),
 # but the uri module has no signal to tell a real change from a no-op re-application,
 # so needs_apply/removed_ids are computed here (from the GET above) and drive
-# changed_when explicitly, the same approach roles/gitea/tasks/_oidc_auth_source.yml
-# uses for its create/update split.
+# changed_when explicitly.
 - name: Upsert declared alerts that are missing or drifted
   ansible.builtin.uri:
     url: "{{ beszel_alerts_hub_url }}/api/beszel/user-alerts"

@@ -9,37 +9,10 @@ nas_data_filesystem_type: ext4
 nas_data_mount_path: /srv/nas-data
 nas_data_mount_opts: defaults
 
-# Gitea share defaults
-nas_gitea_share_enabled: true
-nas_gitea_share_path: "{{ nas_data_mount_path }}/shares/gitea"
-nas_gitea_user: gitea
-# Clients allowed to mount the Gitea export. Prefer inventory hostnames (recommended)
-# Example: ["n100"] or use CIDRs in `nas_gitea_allowed_cidrs` below.
-nas_gitea_allowed_hosts:
-  - "n100"
-  - "hp-z440"
-  - "akishima"
-# Optional allowed CIDRs (strings). These are merged with resolved host addresses.
-nas_gitea_allowed_cidrs: []
-
-# Default export options (will be combined with anon uid/gid later)
-nas_gitea_export_opts_defaults: "rw,sync,no_subtree_check,all_squash"
-
-# anonuid/anongid target the `git` user inside the `gitea` LXC (uid=999/gid=1000,
-# pinned in roles/gitea/defaults/main.yml gitea_run_uid/gid) as seen from the
-# host after that container's default 1-range /etc/subuid|subgid shift
-# (root:100000:65536) -- not this NAS's own local `gitea` system user. The
-# container's user namespace can never represent the NAS-local user's raw host
-# id, so squashing to it leaves the container's writes owned by nobody:nogroup.
-nas_gitea_export_anon_uid: 100999
-nas_gitea_export_anon_gid: 101000
-
 # SMB share (Nextcloud external storage). Credentials come from Infisical via
 # `infisical run`; empty values fail the assert in smb_share.yml.
 nas_smb_share_enabled: true
 nas_smb_share_name: smb
-# Not under shares/: that parent is gitea:gitea 0750 for the NFS export, which
-# would block the SMB user from traversing to the share.
 nas_smb_share_path: "{{ nas_data_mount_path }}/smb"
 nas_smb_user: "{{ lookup('env', 'NEXTCLOUD_SMB_USER') }}"
 nas_smb_password: "{{ lookup('env', 'NEXTCLOUD_SMB_PASSWORD') }}"

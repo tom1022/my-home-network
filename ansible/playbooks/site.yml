@@ -12,9 +12,6 @@
 - name: Configure NAS host
   import_playbook: nas.yml
 
-- name: Configure Gitea host
-  import_playbook: gitea.yml
-
 - name: Configure PBS host
   import_playbook: pbs.yml
 
