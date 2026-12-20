@@ -108,3 +108,16 @@ OPNsense 内の `/conf/backup/` は各段で自動的に世代が増えるが、
 - リース更新の確認: 移行直後、Private の端末が更新要求 (REQUEST) を送り続けたが応答が無かった。dnsmasq は `dhcp_authoritative: false` だと自分のリースに無い端末の更新に応答しない (ISC dhcpd は authoritative)。`dhcp_authoritative: true` を宣言して適用した後、端末が同じアドレスでリースを取り直した (dnsmasq のリースファイルに Private の端末のリースが出た)。IoT は端末が無いため、リースの実測はしていない。
 - `os-isc-dhcp` は別の実行で `state: absent` にして外した。外れたこと (`pkg info -e os-isc-dhcp` が非 0)、dhcpd が動いていないこと、dnsmasq が 67/udp で動き続けることを確かめた。
 - 戻し方: dnsmasq を戻すときは console-pi の `/var/backups/opnsense-config/` の移行前の世代 (`config.xml`) を Web UI の System: Configuration: Backups で復元し、`os-isc-dhcp` を System: Firmware: Plugins で入れ直して DHCP: ISC DHCPv4 の Private・IoT を有効にする。
+
+## 本番での受け入れの確認 (タスク 12.1、12.2)
+
+2026-12-21 に実施。
+
+- 12.1 冪等性: `playbooks/opnsense.yml` を 2 回続けて適用した。どちらも `changed=0` (複写・予約・反映は行われない)。
+- 12.1 Zenarmor の周期: 実機の `nobody` の crontab に `* * * * * configctl zenarmor periodicals` があり、周期は 1 分 (design の記述と一致)。最後の適用の終了から 2 分以上後に `--check --diff` を実行し、差分 0 (`changed=0`)。適用の前後で `/conf/config.xml` のハッシュと更新時刻は変わらず、Zenarmor が宣言する区分を書き換えていないことも確かめた。
+- 12.2 自動の戻し: 実行前に console-pi で `opnsense-config-backup.service` を実行して控えを取った。`interface: opt3` の無効の pass 規則 1 件 (`enabled: false`) を宣言に一時追加し、`opnsense_commit_force_fail=true` で適用した。
+  - 手順 3〜3b の所要は 3.9 秒 (120 秒の待ち時間に収まる)。確認の開始から失敗までは約 10 秒。
+  - 確認の失敗の後、予約が 120 秒で発火し (`…fired`)、戻しの完了 (`…done`、`…failed` なし) まで 181 秒 (`rc.reload_all` とテンプレートの作り直し、Zenarmor の周期を待つ 65 秒の比較を含む)。
+  - 戻した後の `/conf/config.xml` のハッシュが適用前と一致。`core/backup/download/this` (利用者 `config-backup`) の SHA-256 が `/conf/config.xml` と一致 (HTTP 200)。規則 1 件は消えた。
+  - 発火した予約は適用前の複写 `/tmp/opnsense-iac-preapply/` を残す。preflight は複写が残っていると止まる設計のため、戻しの原因 (意図した失敗) とハッシュの一致を確かめてから、この複写を消した。その後の `--check --diff` は preflight を通り、差分 0。
+  - 一時追加した宣言は実行後に取り除いた (リポジトリに差分なし)。
