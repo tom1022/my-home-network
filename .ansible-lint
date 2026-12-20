@@ -9,3 +9,5 @@ exclude_paths:
   - ansible/collections/
   # point-in-time backups of live/removed state; not applied by any playbook.
   - .kiro/specs/*/artifacts/
+  # k8s manifests / Helm charts; yaml[document-start] etc. are enforced by yamllint instead.
+  - gitops/

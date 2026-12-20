@@ -66,6 +66,6 @@ spec:
         - name: scripts
           configMap:
             name: nextcloud-backup-scripts
-            defaultMode: 0755
+            defaultMode: 493
         - name: tools
           emptyDir: {}

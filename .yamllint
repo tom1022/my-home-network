@@ -4,11 +4,16 @@ extends: default
 # ansible/collections/ and ansible/roles/rlex.k3s/ are vendored upstream
 # distributions (see .ansible-lint for the same exclusion). artifacts/ holds
 # point-in-time backups of live/removed cluster state, some copied verbatim
-# from Helm chart templates that are not valid standalone YAML.
+# from Helm chart templates that are not valid standalone YAML. gitops/ holds
+# an unmodified upstream CloudNativePG release manifest and Helm charts whose
+# templates/ use Go template syntax, which a plain YAML parser cannot parse.
 ignore: |
   ansible/collections/
   ansible/roles/rlex.k3s/
   .kiro/specs/*/artifacts/
+  gitops/apps/cnpg-operator/cnpg-operator.yaml
+  gitops/apps/*/templates/
+  gitops/apps/*/charts/
   .venv/
 
 rules:

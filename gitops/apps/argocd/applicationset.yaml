@@ -17,14 +17,14 @@ spec:
   goTemplateOptions: ["missingkey=error"]
   generators:
   - git:
-      repoURL: &gitopsAppsRepoURL http://192.168.1.200:3000/giteaadmin/gitops-apps.git
+      repoURL: &gitopsAppsRepoURL https://github.com/tom1022/my-home-network.git
       revision: HEAD
       directories:
-      - path: "apps/*"
+      - path: "gitops/apps/*"
       # apps/base はクラスタスコープの共有リソース (StorageClass 等) の置き場で、
       # 個々の namespace を持つアプリケーションではない。exclude しないと
       # ApplicationSet が "base" という空の Application/namespace を生成してしまう。
-      - path: "apps/base"
+      - path: "gitops/apps/base"
         exclude: true
       # tailscale-operator は統合開発環境からワークスペースへ入る任意経路 (経路 B) で、
       # 必須経路 (ブラウザ) はこれ無しで成立する。operator は OAuth クライアント資格情報が
@@ -33,7 +33,7 @@ spec:
       # クラスタでは永久に埋まらないため、Application 自体を生成しない。
       # 任意経路を使う場合は Infisical に TAILSCALE_OPERATOR_OAUTH_CLIENT_ID /
       # _SECRET を登録した上でこの exclude を外す。
-      - path: "apps/tailscale-operator"
+      - path: "gitops/apps/tailscale-operator"
         exclude: true
   template:
     metadata:

@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# gitops-apps 検証: 全 Kustomize/Helm 定義のレンダリングと、ApplicationSet が
-# apps/* から自動生成する Application 名と、独立した Application マニフェストとの
-# 名前重複を検出する。
-#
-# Gitea Actions は本インスタンスで無効 (app.ini に [actions] 節が無く、runner も
-# 未登録) なため CI では実行できない。pre-commit hook 経由でコミット毎にローカル
-# 実行することで自動化する (.pre-commit-config.yaml 参照)。
+# gitops/apps 検証: 全 Kustomize/Helm 定義のレンダリングと、ApplicationSet が
+# gitops/apps/* から自動生成する Application 名と、独立した Application
+# マニフェストとの名前重複を検出する。CI の manifests ジョブから実行する。
 set -uo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,7 +10,7 @@ cd "$repo_root" || exit 1
 fail=0
 
 echo "== kustomize build =="
-for d in apps/*/; do
+for d in gitops/apps/*/; do
   [ -f "${d}kustomization.yaml" ] || continue
   name="$(basename "$d")"
   if ! out="$(kubectl kustomize "$d" 2>&1)"; then
@@ -30,7 +26,7 @@ for d in apps/*/; do
 done
 
 echo "== helm dependency build + template (Chart.lock に基づき依存を毎回取得) =="
-for d in apps/*/; do
+for d in gitops/apps/*/; do
   [ -f "${d}Chart.yaml" ] || continue
   name="$(basename "$d")"
   # Chart.lock が git 追跡対象でない場合、ローカルに残った生成物は「依存を
@@ -56,13 +52,13 @@ for d in apps/*/; do
 done
 
 echo "== Application 名の重複検出 (ApplicationSet 生成分 vs 独立 Application 定義) =="
-appset_names="$(for d in apps/*/; do basename "$d"; done | sort -u)"
-standalone_files="$(grep -rlP '^kind: Application\r?$' --include='*.yaml' . 2>/dev/null | grep -v '^\./apps/')"
+appset_names="$(for d in gitops/apps/*/; do basename "$d"; done | sort -u)"
+standalone_files="$(grep -rlP '^kind: Application\r?$' --include='*.yaml' . 2>/dev/null | grep -v '^\./gitops/apps/')"
 if [ -n "$standalone_files" ]; then
   standalone_names="$(echo "$standalone_files" | xargs -r -I{} yq -r '.metadata.name' {} | sort -u)"
   dupes="$(comm -12 <(echo "$appset_names") <(echo "$standalone_names"))"
   if [ -n "$dupes" ]; then
-    echo "FAIL: ApplicationSet (apps/*) と独立 Application 定義で名前が重複:"
+    echo "FAIL: ApplicationSet (gitops/apps/*) と独立 Application 定義で名前が重複:"
     echo "$dupes" | sed 's/^/  /'
     fail=1
   fi

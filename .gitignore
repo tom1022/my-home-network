@@ -42,3 +42,13 @@ terraform/.env.example
 
 # stale branchの完全git履歴を含むbundle。平文の秘密が埋まっている可能性があり追跡対象外
 .kiro/specs/iac-hygiene-remediation/artifacts/task-7.3-9.1-secret-sync-and-stale-branches-20260902/branch-bundles/
+
+# helm dependency update が取得する tgz 本体。Chart.lock は追跡し、これだけ除外する。
+gitops/apps/*/charts/
+
+# home-assistant の依存元 (pajikos.github.io/home-assistant-helm-chart) はプレーン HTTP の
+# カスタムドメインで ArgoCD に Repository 登録もないため、Chart.lock を追跡すると
+# ArgoCD の自動 `helm dependency build` が "no repository definition" で失敗し
+# Application が ComparisonError で更新不能になる。依存元が https で確実に解決できる
+# ようになるまで追跡しない。
+gitops/apps/home-assistant/Chart.lock
