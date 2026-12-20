@@ -203,7 +203,6 @@ sequenceDiagram
     participant CF as Cloudflare
     participant LE as Lets Encrypt
 
-    Op->>Unb: host override を適用
     Op->>Inf: トークンと ID を取得
     Op->>Prod: ACME の設定を適用 検証は旧設定のまま
     Op->>Prod: 初回の発行を指示
@@ -213,6 +212,7 @@ sequenceDiagram
     LE-->>Prod: 証明書
     Prod->>CF: TXT を削除
     Prod->>Prod: Web サーバーを再読込
+    Op->>Unb: host override を適用
     Op->>Prod: 名前で検証付き接続を実測
     Op->>Op: 利用側を検証付きに切り替えて再適用
 ```
@@ -317,7 +317,7 @@ MgmtEndpoint:
 - Integration: 適用は opnsense-iac の `stage_unbound.yml` がそのまま行う。
 - Validation: 宅内の端末と tailnet の端末の両方で `dig +short <名前>` が `address` を返すこと。
 - Risks: override を失うと、名前は公開ワイルドカードでトンネルに解決される。証明書の名前が一致しないため TLS は失敗し、管理画面の資格情報は外へ出ない。ただし、名前で接続する経路はすべて止まる。止まるのは PVE から PBS へのバックアップ (vzdump)、自動化、console-pi の控えと Gatus。期限監視は `notAfter` しか見ず、Cloudflare の edge 証明書を読んで成功と判定するため、この状態を検知できない。検知は ExpiryMonitoring の DNS チェックが担う。
-- 前提: PVE 3 ノードと PBS が 192.168.1.1 で名前を引いていること。未実測なので段 0 で確かめ、違えば止めて報告する。
+- 前提: PVE 3 ノードと PBS は 192.168.1.1 で名前を引く (実測: 4 台とも `/etc/resolv.conf` が `nameserver 192.168.1.1`、PVE は `pvesh get /nodes/<node>/dns` も `dns1: 192.168.1.1`)。console-pi は quad100 経由で既存の host override (`argocd.fickledev.com` → 192.168.1.150) を引ける (実測)。
 
 #### Dns01Credential
 
@@ -414,8 +414,9 @@ MgmtEndpoint:
 
 **Implementation Notes**
 - Integration: provider の接続先の切り替え (ClientTrust) は、ui 割当の apply とは別の apply で行う。割当の apply の時点では、旧証明書と `insecure = true` のまま接続する。
-- Validation: 初回の自動更新の後に `terraform plan` が差分なしで終わること。差分が出たら止めて報告する (provider は自動更新後の plan を検証していない)。
-- Risks: 実機の現状 (既存の証明書と authenticator) は未確認。実装の最初に読み取る。
+- Validation: 初回の自動更新の後に `terraform plan` が差分なしで終わること。
+- 実機の現状 (実測): 証明書は iXsystems 既定の自己署名 `truenas_default` (id 1) の 1 枚だけで、`ui_certificate` もこれ。ACME DNS authenticator は 0 件。Terraform の state に証明書と authenticator は無い。したがって import は要らず、新規作成になる。戻しは `ui_certificate` を id 1 に戻す。
+- 自動更新後の plan (provider v1.9.3 のソースで判定): `certificate` は Optional+Computed で RequiresReplace だが、ACME 証明書では設定に書かないため、refresh 後の state と計画値が一致して発火しない。`fingerprint`・`expired` は Computed のみ。`renew_days` は 30 を明示するので計画値が固定される。よって差分は出ない。
 
 #### OpnsenseAcme
 
@@ -482,7 +483,8 @@ MgmtEndpoint:
 - Proxmox の API の接続先は、Terraform と Ansible の両方で `hp-z440.mgmt.fickledev.com` にする。Terraform の現行の例示 (`terraform/.env.example:13`) に揃える。`vault.yml.example` の例示 (n100) は使わない。
 - 名前解決への依存: console-pi の控えと Gatus は、名前で接続するため AdGuard / Unbound に依存する。Caddy だけは upstream を IP のままにして、AdGuard が壊れたときに直す経路を名前解決から切り離す既存の方針を保つ。控えと Gatus は直す経路ではない。また、DNS の障害は ExpiryMonitoring の DNS チェックで区別できる。そのため、この依存を受け入れる。opnsense-iac の戻しは、適用前に機器上で複製した config.xml を使い、console-pi の控えには依存しない。
 - 接続先の名前はすべてリポジトリに書き、Infisical から外す。秘密ではないため。使われなくなった Infisical のキー (`TF_VAR_proxmox_api_url`、`PROXMOX_API_HOST`、`PROXMOX_PBS_FINGERPRINT`) は削除する。削除は本番のシークレットの削除なので、実装時に事前承認を取る。
-- `fingerprint` の削除方法 (`delete=fingerprint` の要否) は、実装時に API で確かめる。
+- `fingerprint` の削除方法 (実測・ソースで確定): `PUT /api2/json/storage/pbs-zfs-pool` に `delete=fingerprint` を送る。`fingerprint` の schema は 32 バイトの 16 進表記の正規表現で、空文字は受け付けない。`proxmox_backup` role は、fingerprint の assert を外し、`community.proxmox.proxmox_storage` には fingerprint を渡さず、既存の同期タスク (GET と比較して PUT) を「GET の結果に fingerprint があれば `delete=fingerprint` を PUT する」に置き換える (`proxmox_storage` は既存ストレージを更新しないため)。
+- fingerprint を外した後の検証: PVE の API 経路 (`PVE::APIClient::LWP`) は固定の指紋が無いとホスト名検証とシステムの信頼ストアで検証する。バックアップの経路 (proxmox-backup-client) の `PBS_FINGERPRINT` は「システムの CA 証明書で検証できない場合にだけ使われる」(PBS 4.2 のドキュメント)。したがって、Let's Encrypt の証明書なら fingerprint 無しで検証が通る。
 
 **Contracts**: State [x]
 
@@ -498,10 +500,10 @@ MgmtEndpoint:
 | Requirements | 2.2, 3.2, 3.3 |
 
 **Responsibilities & Constraints**
-- `host_health_cert_checks` に、`mgmt_endpoints` の各機器を `{name: <キー>, host: <主名>, port: <port>}` で足す (n100、hp-z440、akishima、pbs、truenas の 5 件)。OPNsense は `opnsense-console.mgmt.fickledev.com` を使い、既存の `opnsense-admin` (`192.168.10.1`) を置き換える。`opnsense.mgmt.fickledev.com` (192.168.1.1) は、console-pi からの到達が未実測のため対象にしない。2 つの名前は同じ証明書なので、期限の検査は 1 件で足りる。
+- `host_health_cert_checks` に、`mgmt_endpoints` の各機器を `{name: <キー>, host: <主名>, port: <port>}` で足す (n100、hp-z440、akishima、pbs、truenas の 5 件)。OPNsense は `opnsense-console.mgmt.fickledev.com` を使い、既存の `opnsense-admin` (`192.168.10.1`) を置き換える。`opnsense.mgmt.fickledev.com` (192.168.1.1) は対象にしない。2 つの名前は同じ証明書なので、期限の検査は 1 件で足りる。
 - Gatus に `mgmt-dns` を 1 件足す。既存の `kanidm-ldaps-dns` と同じ形で、`192.168.10.1` に `pbs.mgmt.fickledev.com` の A を問い合わせ、`[BODY] == 192.168.1.202` を条件にする。host override の消失を検知するため。
 - 閾値 14 日・日次・通知経路は既存のまま。製品の更新は残り約 30 日で始まるので、約 16 日の再試行の余地がある。
-- console-pi は quad100 → 192.168.1.1 で名前を引く。DMZ の 8006 / 8007 / 443 への到達は未実測。実装の最初に実測し、届かなければ止めて報告する (規則の追加は opnsense-iac の所有物)。
+- console-pi は quad100 → 192.168.1.1 で名前を引く。console-pi から 192.168.1.1:443、PVE 3 ノードの 8006、PBS の 8007、TrueNAS の 443、192.168.10.1:443 にはすべて届く (実測)。規則の追加は要らない。
 
 **Contracts**: Batch [x]
 
@@ -541,9 +543,9 @@ MgmtEndpoint:
 
 ```mermaid
 graph TB
-    S0[段0 前提の実測 console-pi から DMZ への到達 PVE と PBS の resolver TrueNAS の現状] --> S1[段1 トークン発行 Infisical 登録 host override]
-    S1 --> S2[段2 PVE PBS TrueNAS の ACME と初回発行 利用側は旧設定のまま]
-    S2 --> S3a[段3a opnsense-iac 完了後 IP と旧 PEM のまま ACME の設定と発行]
+    S1[段1 トークン発行 Infisical 登録] --> S2[段2 PVE PBS TrueNAS の ACME と初回発行 利用側は旧設定のまま]
+    S2 --> S3h[段3h opnsense-iac 完了後 host override を適用]
+    S3h --> S3a[段3a IP と旧 PEM のまま OPNsense の ACME の設定と発行]
     S3a --> S3b[段3b 検証を一時無効にし GUI 割当と接続先の名前化 時限の戻しで保護]
     S3b --> S3c[段3c 検証付きで再実行し changed 0 を確認 console-pi の控えを切替]
     S3c --> S4[段4 全機器で名前による検証付き接続を実測]
@@ -551,10 +553,9 @@ graph TB
     S5 --> S6[段6 監視対象の追加 steering 更新]
 ```
 
-- 段 0 で次のどれかが分かった場合は、止めて報告する。
-  - console-pi から DMZ の管理画面ポートに届かない。
-  - PVE 3 ノードか PBS の resolver が 192.168.1.1 でない (`/etc/resolv.conf`、`resolvectl`)。
-- 段 3a の前に opnsense-iac が完了していない場合も、止めて報告する。
+- 前提 (console-pi から DMZ への到達、PVE と PBS の resolver、TrueNAS の現状) は設計段階で実測済み。
+- 段 2 の発行は DNS-01 で、宅内の名前解決に依存しない。段 2 の確認は、IP へ接続して SNI に名前を指定する `openssl s_client -connect <IP>:<port> -servername <名前>` で行う。
+- host override (段 3h) と OPNsense の ACME (段 3a〜3c) は opnsense-iac の適用経路 (反映・時限の戻し) で入る。opnsense-iac の実装が完了していない場合は、段 3h の前で止めて報告する。
 - 段 3b は 1 回限り、`-e opnsense_api_ssl_verify=false` を付けて実行する。この 1 回で、`ssl_certref` の合成、`opnsense_api_host` の名前化、`opnsense_webgui_cert_pem` 由来の `ca_path` の除去を同時に適用する。opnsense-iac の時限の戻しの予約で保護する。旧証明書と新証明書を 1 回の実行で両方は検証できないため、この 1 回だけ検証を外す。
 - 戻し:
   - 段 2: ACME の設定を外す。PVE は `pveproxy-ssl.pem` を消すと `pve-ssl.pem` に戻る。PBS と TrueNAS は旧証明書を残してあるので、割当を戻す。
