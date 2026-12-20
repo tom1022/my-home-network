@@ -108,4 +108,37 @@ opnsense_rc_conf_local: ""
 opnsense_loader_conf_local: ""
 opnsense_mimugmail_repo_conf: ""
 opnsense_unmanaged_ignore: []
-opnsense_verify_checks: []
+# 疎通の確認項目。kind は tcp / https / api / dns / gatus / pf_states / listen (roles/opnsense_verify/templates)。
+# target: tcp は host:port、https・api・gatus は URL、dns は "<サーバー> <名前>"、pf_states は /24、listen は "<プロセス> <udp|tcp> <アドレス:ポート>"。
+# required: false の項目は結果を記録するだけで、失敗にしない。
+# commit.yml の確認 (c) は from が opnsense_console_host、kind が https の項目を使う。
+opnsense_verify_checks:
+  # 管理経路 (preflight の 3 区間)
+  - {name: mgmt-api-port, from: localhost, kind: tcp, target: "{{ opnsense_api_host }}:{{ opnsense_api_port }}"}
+  - {name: mgmt-api-auth, from: localhost, kind: api, target: "https://{{ opnsense_api_host }}:{{ opnsense_api_port }}/api/core/firmware/status"}
+  - {name: mgmt-ssh-port, from: localhost, kind: tcp, target: "{{ ansible_host }}:{{ ansible_port | default(22) }}"}
+  # Console (AdGuard Home 53 -> Unbound 5353 の経路ごと確かめる)
+  - {name: console-dns, from: console-pi, kind: dns, target: 192.168.10.1 www.cloudflare.com}
+  - {name: console-https, from: console-pi, kind: https, target: "https://www.cloudflare.com/"}
+  - {name: console-gatus, from: console-pi, kind: gatus, target: "http://127.0.0.1:8080/api/v1/endpoints/statuses"}
+  # DMZ
+  - {name: dmz-dns, from: n100, kind: dns, target: 192.168.1.1 www.cloudflare.com}
+  - {name: dmz-https, from: n100, kind: https, target: "https://www.cloudflare.com/"}
+  # tailnet <-> DMZ
+  - {name: tailnet-to-dmz, from: vps, kind: tcp, target: "{{ hostvars['n100'].ansible_host }}:22"}
+  - {name: dmz-to-tailnet, from: n100, kind: tcp, target: "{{ hostvars['vps'].ansible_host }}:22"}
+  # 外部公開 (terraform の vps_hosts のうち HTTPS を受けるものと Console の公開名)
+  - {name: public-cloud, from: vps, kind: https, target: "https://cloud.fickledev.com/"}
+  - {name: public-osr, from: vps, kind: https, target: "https://osr.fickledev.com/"}
+  - {name: public-adg, from: vps, kind: https, target: "https://adg.fickledev.com/"}
+  - {name: public-sts, from: vps, kind: https, target: "https://sts.fickledev.com/"}
+  - {name: public-bsz, from: vps, kind: https, target: "https://bsz.fickledev.com/"}
+  - {name: public-ost, from: vps, kind: https, target: "https://ost.fickledev.com/"}
+  - {name: public-cpt, from: vps, kind: https, target: "https://cpt.fickledev.com/"}
+  - {name: public-lnd, from: vps, kind: https, target: "https://lnd.fickledev.com/"}
+  # LAN (igc1) / Private (opt2) / IoT (opt6): 比較の時点で作られた状態と DHCP の待ち受け
+  - {name: states-lan, required: false, from: opnsense, kind: pf_states, target: 192.168.99.0/24}
+  - {name: states-private, required: false, from: opnsense, kind: pf_states, target: 192.168.20.0/24}
+  - {name: states-iot, required: false, from: opnsense, kind: pf_states, target: 192.168.40.0/24}
+  - {name: dhcp-private, from: opnsense, kind: listen, target: "{{ 'dnsmasq' if opnsense_dnsmasq.enabled | default(false) else 'dhcpd' }} udp 192.168.20.1:67"}
+  - {name: dhcp-iot, from: opnsense, kind: listen, target: "{{ 'dnsmasq' if opnsense_dnsmasq.enabled | default(false) else 'dhcpd' }} udp 192.168.40.1:67"}

@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: opnsense_config_backup
+  author: tom1022
+  description: >-
+    Periodic pull of OPNsense config.xml (API) and AdGuardHome.yaml (SSH,
+    restricted key) onto console-pi, 14 generations each.
+  license: MIT
+  min_ansible_version: '2.9'
+
+dependencies: []

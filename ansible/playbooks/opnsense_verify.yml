@@ -1,0 +1,8 @@
+---
+# 疎通の確認だけを行う入口。opnsense_verify_mode=baseline で基準を取り、compare (既定) で基準と比べる。
+# OPNsense には書き込まない。
+- name: Verify connectivity through OPNsense
+  hosts: opnsense
+  gather_facts: false
+  roles:
+    - opnsense_verify

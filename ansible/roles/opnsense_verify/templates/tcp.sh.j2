@@ -1,0 +1,1 @@
+python3 -c 'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 5)' {{ check.target.rsplit(':', 1)[0] }} {{ check.target.rsplit(':', 1)[1] }} 2>/dev/null && echo open || echo closed

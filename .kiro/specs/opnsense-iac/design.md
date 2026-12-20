@@ -365,7 +365,7 @@ sequenceDiagram
 | tailnet → DMZ | vps | `hostvars['n100'].ansible_host` の 22 番への TCP |
 | DMZ → tailnet | n100 | `100.109.6.7:22` への TCP (netstack の罠の方向) |
 | 外部公開 | vps | 公開しているホスト名 (`terraform/cloudflare_dns.tf` の `vps_hosts` と `terraform/cloudflare_zero_trust.tf` の Console の公開名) への HTTPS の応答コード |
-| LAN / Private / IoT | opnsense | `192.168.99.0/24` (lan、igc1)・`192.168.20.0/24` (opt2、VLAN30)・`192.168.40.0/24` (opt6、VLAN40) をそれぞれ送信元とする状態のうち、比較の時点で作られたもの (`pfctl -vss` の `age 時:分:秒` が apply からの経過時間より短いもの。形式は 2026-12-20 の実機で確認) が 1 件以上ある (管理下のホストが無いため。pf の reload は既存の状態を残すので、古い状態は数えない)。基準の取得では直近の時間窓 (同じ秒数) で数える。あわせて dnsmasq のプロセスが動いていて、opt2・opt6 で DHCP を待ち受けている (`sockstat -4l` の 67/udp。既存のリースで通信が続くため、状態の有無だけでは DHCP の停止を見逃す) |
+| LAN / Private / IoT | opnsense | その時点で DHCP を担うデーモン (P2' の前は ISC の `dhcpd`、後は dnsmasq。`opnsense_dnsmasq` の `enabled` で決める) が動いていて、opt2・opt6 で DHCP を待ち受けている (`sockstat -4l` の 67/udp)。`192.168.99.0/24` (lan、igc1)・`192.168.20.0/24` (opt2、VLAN30)・`192.168.40.0/24` (opt6、VLAN40) をそれぞれ送信元とする状態のうち、比較の時点で作られたもの (`pfctl -vss` の `age 時:分:秒` が apply からの経過時間より短いもの) の件数は記録するだけで、0 件でも失敗にしない (LAN には端末が無く、Private・IoT の端末の通信は断続的で、時間窓に通信がある保証が無いため。2026-12-20 の実機で確認)。pf の reload は既存の状態を残すので、古い状態は数えない |
 
 - 名前解決の確認は `192.168.10.1` / `192.168.1.1` の 53 番 (AdGuard Home) へ問い合わせ、AdGuard Home が 5353 番の Unbound へ転送する経路 (クライアント → AdGuard Home 53 → Unbound 5353) ごと確かめる。
 - 基準の取得 (`opnsense_verify_mode: baseline`) は結果を作業機の一時ディレクトリに保存し、比較 (`compare`) は同じ項目が同じ結果であることを確かめる。

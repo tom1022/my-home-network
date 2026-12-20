@@ -1,0 +1,1 @@
+curl -sS -o /dev/null --max-time 15 -w '%{http_code}' '{{ check.target }}' 2>/dev/null; true

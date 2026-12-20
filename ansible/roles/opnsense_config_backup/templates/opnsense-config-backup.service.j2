@@ -1,0 +1,9 @@
+[Unit]
+Description=Pull OPNsense config.xml and AdGuardHome.yaml into {{ opnsense_config_backup_dest_dir }}
+# 失敗の通知は systemd_failure_notify ロールが置く汎用ハンドラへ渡す。
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+EnvironmentFile={{ opnsense_config_backup_credentials_path }}
+ExecStart={{ opnsense_config_backup_script_path }}

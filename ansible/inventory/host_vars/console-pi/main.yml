@@ -26,3 +26,7 @@ beszel_hub_user_password: "{{ lookup('env', 'CONSOLE_BESZEL_HUB_USER_PASSWORD') 
 # console-pi は Raspberry Pi。host_health ロールの under-voltage / throttling
 # 検査 (vcgencmd get_throttled) をこの機体でのみ有効化する。
 host_health_raspberry_pi: true
+
+# 設定の控え用の API 利用者 config-backup のキー (opnsense_config_backup ロールが消費)
+opnsense_config_backup_api_key: "{{ lookup('env', 'OPNSENSE_CONFIG_BACKUP_API_KEY') }}"
+opnsense_config_backup_api_secret: "{{ lookup('env', 'OPNSENSE_CONFIG_BACKUP_API_SECRET') }}"

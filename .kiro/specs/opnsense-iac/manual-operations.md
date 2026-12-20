@@ -69,3 +69,15 @@ OPNsense 内の `/conf/backup/` は各段で自動的に世代が増えるが、
   - `config-backup` のキーで `GET /api/core/backup/download/this` が 200、`GET /api/core/firmware/status` が 403
   - 作業機から `192.168.1.1:2222` に root で鍵の SSH が通る
 - 戻し方: System: Access: Users で各利用者の API キーを削除する。root の Authorized keys から注記 `opnsense-iac` の行を消して保存する。
+
+## 適用経路と控えの導入 (タスク 8)
+
+2026-12-20 に実施。
+
+- console-pi に `web_terminal` (picocom の追加) と `opnsense_config_backup` を適用した。適用で service は起動しない (timer `*-*-* 03:40:00` のみ)。
+- 表示された控え専用の公開鍵 (注記 `opnsense-config-backup`) を、`restrict,command="cat /usr/local/AdGuardHome/AdGuardHome.yaml"` を付けて root の Authorized keys (`config.xml` の `authorizedkeys`) に足した。root の SSH で OPNsense 上の PHP (`OPNsense\Auth\User` のモデルを読み、`authorizedkeys` に 1 行足して検証・保存) から保存し、`configctl auth sync user root` で `/root/.ssh/authorized_keys` に反映した。
+- 確認:
+  - console-pi で `systemctl start opnsense-config-backup.service` を実行すると、`config.xml` と `AdGuardHome.yaml` の世代が `/var/backups/opnsense-config/` に 0600 でできた。同じ内容での 2 回目は世代が増えなかった
+  - 控え専用の鍵では、別のコマンドを指定しても `AdGuardHome.yaml` の内容だけが返り、端末の割り当て (`PTY allocation request failed`) とポート転送 (`administratively prohibited`) は拒まれた
+  - 作業機から `playbooks/opnsense.yml --check --diff` の事前確認が通った
+- 戻し方: root の Authorized keys から注記 `opnsense-config-backup` の行を消して保存し、`configctl auth sync user root` を実行する。console-pi では `opnsense-config-backup.timer` を止める。

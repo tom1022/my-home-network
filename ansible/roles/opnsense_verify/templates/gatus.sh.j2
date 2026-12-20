@@ -1,0 +1,8 @@
+curl -sS --max-time 10 '{{ check.target }}' 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except ValueError:
+    print("error"); sys.exit()
+down = [e["name"] for e in d if not e["results"] or not e["results"][-1]["success"]]
+print("error" if not d else "down:" + ",".join(down) if down else "up")'

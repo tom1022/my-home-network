@@ -1,0 +1,22 @@
+---
+# 入力: check (opnsense_verify_checks の 1 要素)。結果を opnsense_verify_results に足す。
+- name: "Verify | run {{ check.name }}"  # noqa: name[template] command-instead-of-shell
+  ansible.builtin.shell: "{{ lookup('ansible.builtin.template', check.kind ~ '.sh.j2') }}"
+  delegate_to: "{{ check.from }}"
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  no_log: "{{ check.kind == 'api' }}"
+  environment:
+    OPNSENSE_API_KEY: "{{ opnsense_api_key }}"
+    OPNSENSE_API_SECRET: "{{ opnsense_api_secret }}"
+  register: opnsense_verify_out
+
+- name: Verify | record the result  # noqa: name[template]
+  ansible.builtin.set_fact:
+    opnsense_verify_results: >-
+      {{ opnsense_verify_results + [{
+        'name': check.name,
+        'result': (opnsense_verify_out.stdout | default('error')) | trim | default('error', true),
+        'required': check.required | default(true),
+        'expect': check.expect | default(opnsense_verify_default_expect[check.kind])}] }}

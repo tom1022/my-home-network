@@ -139,16 +139,16 @@
   - 完了時、使い捨て VM で check の実行が OPNsense に何も書かず (`/conf/config.xml` のハッシュが変わらない)、適用の 2 回目が `changed=0` で終わる
   - _Requirements: 1.1, 3.3, 3.4_
 
-- [ ] 6. (P) 疎通の確認の role と入口を作る
+- [x] 6. (P) 疎通の確認の role と入口を作る
   - 確認項目 (管理経路、Console、DMZ、tailnet → DMZ、DMZ → tailnet、外部公開、LAN・Private・IoT) を宣言し、基準の取得と比較を行う
-  - LAN・Private・IoT は apply の後に作られた状態 (`pfctl -vss` の `age` で判定) だけを数え、dnsmasq が opt2・opt6 で 67/udp を待ち受けていることも確かめる
+  - LAN・Private・IoT は、その時点で DHCP を担うデーモン (P2' の前は `dhcpd`、後は dnsmasq) が opt2・opt6 で 67/udp を待ち受けていることを確かめ、apply の後に作られた状態 (`pfctl -vss` の `age` で判定) の件数は記録だけする
   - 基準の取得は必須の項目が 1 つでも失敗したら止まり、所要時間を記録する
   - 完了時、本番で基準の取得が全項目成功し、直後の比較が全項目一致する
   - _Requirements: 2.5_
   - _Boundary: opnsense_verify role_
   - _Depends: 2.3_
 
-- [ ] 7. (P) 設定の控えの role を作る
+- [x] 7. (P) 設定の控えの role を作る
   - console-pi で `config.xml` を API から、`AdGuardHome.yaml` を控え専用の鍵の SSH で取り寄せる systemd の service と timer (`*-*-* 03:40:00`) を作り、失敗を既存の通知へ流す
   - XML の検証、直前と同じ内容なら保存しない、14 世代の保持、`/var/backups/opnsense-config/` (0700、ファイルは 0600) を作る。宅外へは置かない
   - 控え専用の鍵を作って公開鍵を表示し、鍵が未登録の間は `AdGuardHome.yaml` の取得だけが登録手順を示して失敗する
@@ -160,7 +160,7 @@
 
 ## Phase 4: 本番への導入
 
-- [ ] 8. 適用経路と控えを本番で動かす (P1)
+- [x] 8. 適用経路と控えを本番で動かす (P1)
   - console-pi に控えの role を適用し、表示された控え専用の公開鍵を root の Authorized keys に `restrict,command="cat /usr/local/AdGuardHome/AdGuardHome.yaml"` を付けて載せ、`configctl auth sync user root` で反映する (手作業の部分は manual-operations に記録)
   - 完了時、即時実行で `config.xml` と `AdGuardHome.yaml` の世代ができ、控え専用の鍵で別のコマンド・端末・ポート転送が拒まれ、作業機から `playbooks/opnsense.yml` の事前確認が通る
   - _Requirements: 1.1, 5.1_

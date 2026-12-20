@@ -1,0 +1,18 @@
+---
+# 項目の required: false は結果を記録するだけで、失敗にも比較にも使わない。
+# baseline: 結果を保存する。必須の項目が 1 つでも失敗したら保存せずに止まる。
+# compare: 保存した基準と同じ結果であることを確かめる。
+opnsense_verify_mode: compare
+# 基準を置く作業機の一時ディレクトリ
+opnsense_verify_dir: /tmp/opnsense-iac-verify
+# pf_states が数える状態の age の上限 (秒)。compare では apply からの経過時間以上を渡す
+opnsense_verify_window: 600
+# 項目の expect を省略したときの期待値 (結果に対する正規表現)
+opnsense_verify_default_expect:
+  tcp: ^open$
+  https: ^[1-5][0-9][0-9]$
+  api: ^200$
+  dns: ^answered$
+  gatus: ^up$
+  pf_states: ^[0-9]+$
+  listen: ^listening$

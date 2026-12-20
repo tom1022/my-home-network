@@ -1,0 +1,91 @@
+---
+- name: Verify | モードと項目を確かめる
+  ansible.builtin.assert:
+    that:
+      - opnsense_verify_mode in ['baseline', 'compare']
+      - opnsense_verify_checks | length > 0
+      - opnsense_verify_checks | map(attribute='kind') | difference(opnsense_verify_default_expect.keys() | list) == []
+      - opnsense_verify_checks | map(attribute='name') | unique | length == opnsense_verify_checks | length
+    quiet: true
+
+- name: Verify | 基準の置き場を作る
+  ansible.builtin.file:
+    path: "{{ opnsense_verify_dir }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  check_mode: false
+
+- name: Verify | 管理 API の確認用に Web GUI の証明書を書く
+  when: opnsense_api_ssl_verify | bool and (opnsense_verify_checks | selectattr('kind', 'eq', 'api') | list | length > 0)
+  delegate_to: localhost
+  check_mode: false
+  ansible.builtin.copy:
+    content: "{{ opnsense_webgui_cert_pem }}"
+    dest: "{{ opnsense_verify_dir }}/webgui.pem"
+    mode: "0600"
+
+- name: Verify | 開始時刻を記録する
+  ansible.builtin.set_fact:
+    opnsense_verify_started: "{{ now().timestamp() }}"
+    opnsense_verify_results: []
+
+- name: Verify | 項目を実行する
+  ansible.builtin.include_tasks: check.yml
+  loop: "{{ opnsense_verify_checks }}"
+  loop_control:
+    loop_var: check
+    label: "{{ check.name }}"
+
+- name: Verify | 基準を読む
+  when: opnsense_verify_mode == 'compare'
+  block:
+    - name: Verify | 基準のファイルを読む
+      ansible.builtin.slurp:
+        src: "{{ opnsense_verify_dir }}/baseline.json"
+      delegate_to: localhost
+      check_mode: false
+      register: opnsense_verify_baseline_raw
+    - name: Verify | 基準を取り出す
+      ansible.builtin.set_fact:
+        opnsense_verify_baseline: "{{ opnsense_verify_baseline_raw.content | b64decode | from_json }}"
+
+- name: Verify | 結果を判定する
+  ansible.builtin.set_fact:
+    opnsense_verify_failed: >-
+      {%- set ns = namespace(f=[]) -%}
+      {%- for r in opnsense_verify_results -%}
+      {%- set base = (opnsense_verify_baseline.results | default({})).get(r.name) -%}
+      {%- if not r.required -%}
+      {%- elif not (r.result is match(r.expect)) -%}
+      {%- set ns.f = ns.f + [r.name ~ ': 結果 ' ~ r.result ~ ' が期待 ' ~ r.expect ~ ' に合わない'] -%}
+      {%- elif opnsense_verify_mode == 'compare' and base != r.result -%}
+      {%- set ns.f = ns.f + [r.name ~ ': 結果 ' ~ r.result ~ ' が基準 ' ~ base ~ ' と違う'] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.f | to_json }}
+    opnsense_verify_seconds: "{{ (now().timestamp() - opnsense_verify_started | float) | round(1) }}"
+
+- name: Verify | 結果と所要時間を表示する
+  ansible.builtin.debug:
+    msg: >-
+      {{ ['mode=' ~ opnsense_verify_mode ~ ' 所要時間(秒)=' ~ opnsense_verify_seconds]
+         + (opnsense_verify_results | map(attribute='name') | zip(opnsense_verify_results | map(attribute='result'))
+            | map('join', ' = ') | list) }}
+
+- name: Verify | 失敗した項目があれば止まる
+  ansible.builtin.fail:
+    msg: "疎通の確認に失敗した ({{ opnsense_verify_mode }}): {{ opnsense_verify_failed | from_json | join(' / ') }}"
+  when: (opnsense_verify_failed | from_json) | length > 0
+
+- name: Verify | 基準を保存する
+  ansible.builtin.copy:
+    content: >-
+      {{ {'seconds': opnsense_verify_seconds | float, 'window': opnsense_verify_window,
+          'results': dict(opnsense_verify_results | map(attribute='name') | zip(opnsense_verify_results | map(attribute='result')))}
+         | to_nice_json }}
+    dest: "{{ opnsense_verify_dir }}/baseline.json"
+    mode: "0600"
+  delegate_to: localhost
+  check_mode: false
+  when: opnsense_verify_mode == 'baseline'

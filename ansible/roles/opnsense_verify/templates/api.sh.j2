@@ -1,0 +1,2 @@
+# 秘匿値を引数に出さないため curl の設定を標準入力で渡す
+printf 'user = "%s:%s"\n' "$OPNSENSE_API_KEY" "$OPNSENSE_API_SECRET" | curl -sS -K - -o /dev/null --max-time 15 -w '%{http_code}' {{ ('--cacert ' ~ opnsense_verify_dir ~ '/webgui.pem') if opnsense_api_ssl_verify | bool else '-k' }} '{{ check.target }}' 2>/dev/null; true

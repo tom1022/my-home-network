@@ -1,0 +1,71 @@
+#!/bin/bash
+# {{ ansible_managed }}
+#
+# OPNsense の config.xml (API) と AdGuardHome.yaml (控え専用鍵の SSH) を取り寄せ、
+# 直前の世代と同じ内容なら保存せず、{{ opnsense_config_backup_retain_generations }} 世代を保持する。
+# 資格情報 (OPNSENSE_CONFIG_BACKUP_API_KEY / _SECRET) は EnvironmentFile から渡る。
+set -euo pipefail
+umask 077
+
+dest_dir="{{ opnsense_config_backup_dest_dir }}"
+host="{{ opnsense_config_backup_host }}"
+retain="{{ opnsense_config_backup_retain_generations }}"
+ts="$(date -u +%Y%m%dT%H%M%SZ)"
+tmp="$(mktemp "${dest_dir}/.partial.XXXXXX")"
+trap 'rm -f "${tmp}"' EXIT
+
+# 直前の世代と同じなら捨て、違えば置いて古い世代を削除する。削除は新しい世代を
+# 置いた後だけなので、失敗した回は何も消さない。
+store() {
+  local prefix="$1" ext="$2" latest
+  latest="$(ls -1 "${dest_dir}/${prefix}"-*."${ext}" 2>/dev/null | sort | tail -n 1 || true)"
+  if [ -n "${latest}" ] && cmp -s "${tmp}" "${latest}"; then
+    echo "opnsense-config-backup: ${prefix} unchanged (${latest})"
+    return
+  fi
+  local final="${dest_dir}/${prefix}-${ts}.${ext}"
+  mv "${tmp}" "${final}"
+  chmod 0600 "${final}"
+  echo "opnsense-config-backup: stored ${final}"
+  ls -1 "${dest_dir}/${prefix}"-*."${ext}" | sort | head -n "-${retain}" | while read -r old; do
+    rm -f -- "${old}"
+  done
+}
+
+rc=0
+
+# 資格情報は -K で標準入力から渡し、引数 (ps) に載せない。
+if printf 'user = "%s:%s"\n' "${OPNSENSE_CONFIG_BACKUP_API_KEY}" "${OPNSENSE_CONFIG_BACKUP_API_SECRET}" \
+    | curl --silent --show-error --fail --config - \
+        --max-time 60 \
+        --cacert "{{ opnsense_config_backup_cert_path }}" \
+        --output "${tmp}" \
+        "https://${host}:{{ opnsense_config_backup_api_port }}/api/core/backup/download/this" \
+  && python3 -c 'import sys, xml.etree.ElementTree as ET; sys.exit(0 if ET.parse(sys.argv[1]).getroot().tag == "opnsense" else 1)' "${tmp}"; then
+  store config xml
+else
+  echo "opnsense-config-backup: config.xml fetch or validation failed" >&2
+  rc=1
+fi
+
+rm -f "${tmp}"
+tmp="$(mktemp "${dest_dir}/.partial.XXXXXX")"
+
+# command= 付きの鍵なので、ここで渡すコマンドは無視され AdGuardHome.yaml が返る。
+if ssh -i "{{ opnsense_config_backup_ssh_key_path }}" \
+    -p "{{ opnsense_config_backup_ssh_port }}" \
+    -o UserKnownHostsFile="{{ opnsense_config_backup_known_hosts_path }}" \
+    -o StrictHostKeyChecking=accept-new \
+    -o IdentitiesOnly=yes \
+    -o BatchMode=yes \
+    -o ConnectTimeout=10 \
+    "root@${host}" cat > "${tmp}" && [ -s "${tmp}" ]; then
+  store AdGuardHome yaml
+else
+  echo "opnsense-config-backup: AdGuardHome.yaml fetch failed. If the key is not registered yet, add" >&2
+  echo "  restrict,command=\"cat /usr/local/AdGuardHome/AdGuardHome.yaml\" $(cat "{{ opnsense_config_backup_ssh_key_path }}.pub")" >&2
+  echo "to root's Authorized keys in the OPNsense Web UI, then run 'configctl auth sync user root'." >&2
+  rc=1
+fi
+
+exit "${rc}"

@@ -1,0 +1,5 @@
+# 件数を出す。/24 の接頭辞で送信元を判定する。NAT の状態は括弧内が実の送信元
+pfctl -vss 2>/dev/null | awk -v p='{{ check.target.split('/')[0].rsplit('.', 1)[0] }}.' -v w={{ opnsense_verify_window }} '
+/^[^ ]/ { s = $3; if ($4 == "<-") s = $5; else if ($4 ~ /^\(/) s = substr($4, 2); ok = (index(s, p) == 1); next }
+ok && /^ +age / { split($2, a, /[:,]/); if (a[1] * 3600 + a[2] * 60 + a[3] < w) n++ }
+END { print n + 0 }'

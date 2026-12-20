@@ -1,0 +1,91 @@
+---
+- name: Ensure the API credentials are provided
+  ansible.builtin.assert:
+    that:
+      - opnsense_config_backup_api_key | trim | length > 0
+      - opnsense_config_backup_api_secret | trim | length > 0
+    fail_msg: >-
+      opnsense_config_backup_api_key / _secret are empty. Supply them via
+      Infisical (OPNSENSE_CONFIG_BACKUP_API_KEY / _SECRET) and run through
+      `infisical run`.
+
+- name: Ensure the destination and config directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+    - "{{ opnsense_config_backup_dest_dir }}"
+    - "{{ opnsense_config_backup_conf_dir }}"
+
+- name: Ensure the Web GUI certificate used to verify the API is installed
+  ansible.builtin.copy:
+    content: "{{ opnsense_webgui_cert_pem }}"
+    dest: "{{ opnsense_config_backup_cert_path }}"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Ensure the credentials environment file is present
+  ansible.builtin.copy:
+    content: |
+      OPNSENSE_CONFIG_BACKUP_API_KEY={{ opnsense_config_backup_api_key }}
+      OPNSENSE_CONFIG_BACKUP_API_SECRET={{ opnsense_config_backup_api_secret }}
+    dest: "{{ opnsense_config_backup_credentials_path }}"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+
+- name: Ensure the dedicated SSH key for AdGuardHome.yaml exists
+  ansible.builtin.command:
+    cmd: ssh-keygen -q -t ed25519 -N "" -C opnsense-config-backup -f {{ opnsense_config_backup_ssh_key_path }}
+    creates: "{{ opnsense_config_backup_ssh_key_path }}"
+
+- name: Read the public key
+  ansible.builtin.slurp:
+    src: "{{ opnsense_config_backup_ssh_key_path }}.pub"
+  register: opnsense_config_backup_pubkey
+
+- name: Show the public key to register in OPNsense root's Authorized keys
+  ansible.builtin.debug:
+    msg: >-
+      restrict,command="cat /usr/local/AdGuardHome/AdGuardHome.yaml"
+      {{ opnsense_config_backup_pubkey.content | b64decode | trim }}
+
+- name: Ensure the backup script is installed
+  ansible.builtin.template:
+    src: opnsense-config-backup.sh.j2
+    dest: "{{ opnsense_config_backup_script_path }}"
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Ensure the systemd service unit is installed
+  ansible.builtin.template:
+    src: opnsense-config-backup.service.j2
+    dest: "/etc/systemd/system/{{ opnsense_config_backup_service_name }}.service"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd daemon
+
+- name: Ensure the systemd timer unit is installed
+  ansible.builtin.template:
+    src: opnsense-config-backup.timer.j2
+    dest: "/etc/systemd/system/{{ opnsense_config_backup_service_name }}.timer"
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd daemon
+    - Restart opnsense-config-backup timer
+
+- name: Ensure the timer is enabled and started
+  ansible.builtin.systemd:
+    name: "{{ opnsense_config_backup_service_name }}.timer"
+    enabled: true
+    state: started
+    daemon_reload: true

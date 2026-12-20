@@ -21,6 +21,11 @@
       asset). Extend web_terminal_ttyd_url/web_terminal_ttyd_checksum if
       another architecture needs support.
 
+- name: Ensure picocom is installed for the serial console
+  ansible.builtin.apt:
+    name: picocom
+    state: present
+
 - name: Ensure at least one web terminal target is declared
   ansible.builtin.assert:
     that:

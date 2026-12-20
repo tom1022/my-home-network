@@ -1,0 +1,9 @@
+---
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart opnsense-config-backup timer
+  ansible.builtin.systemd:
+    name: "{{ opnsense_config_backup_service_name }}.timer"
+    state: restarted

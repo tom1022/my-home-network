@@ -1,0 +1,4 @@
+# target: <プロセス名> <udp|tcp> <アドレス:ポート>。ワイルドカードでの待ち受けも可
+sockstat -4l | awk -v c='{{ check.target.split()[0] }}' -v pr='{{ check.target.split()[1] }}4' -v a='{{ check.target.split()[2] }}' -v w='*:{{ check.target.split()[2].rsplit(':', 1)[1] }}' '
+$2 == c && $5 == pr && ($6 == a || $6 == w) { f = 1 }
+END { print (f) ? "listening" : "none" }'
