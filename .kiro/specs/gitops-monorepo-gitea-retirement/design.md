@@ -221,7 +221,7 @@ flowchart TD
 - **CI**: `manifests` ジョブが全アプリをレンダリングして成功すること。意図的に壊したアプリ名(ローカルの一時ブランチ)で失敗し、アプリ名を出すこと
 - **切り替え**: 切り替え前後の `kubectl get applications -n argocd` の名前・namespace・syncPolicy・Sync / Health の差が無いこと。全 Application の source が GitHub であること。`argocd` namespace に `secret-type=repository` の Secret が無いこと
 - **退避**: 保管先から clone した全 ref のハッシュが Gitea と一致すること
-- **撤去**: `terraform plan`(両ワークスペース)が差分なし。`ansible-playbook --check`(site.yml)が差分なし。`check_host_address_drift.py` と pytest が成功。撤去 playbook の 2 回目の実行が変更なし。`gitea.fickledev.com` が名前解決できないこと
+- **撤去**: `terraform plan`(両ワークスペース)が差分なし。`ansible-playbook --check`(site.yml)が差分なし。`check_host_address_drift.py` と pytest が成功。撤去 playbook の 2 回目の実行が変更なし。`gitea.fickledev.com` 専用の DNS レコードとトンネルの ingress が無く、アクセスがトンネル末尾の `http_status:404` になること(devplatform 用のワイルドカード `*.fickledev.com` があるため、名前自体は解決される)
 
 ## Security Considerations
 - Gitea の 2 リポジトリは現在、`https://gitea.fickledev.com/` から匿名で閲覧・clone できる。旧履歴は既に外部から読めた前提で扱う(ローテーションは対象外)

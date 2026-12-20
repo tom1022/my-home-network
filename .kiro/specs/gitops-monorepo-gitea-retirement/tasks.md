@@ -103,10 +103,10 @@
   - _Requirements: 7.6, 7.10_
   - _Boundary: 監視とバックアップの宣言_
 
-- [ ] 5.3 Terraform から Gitea の DNS・トンネル経路・LXC 200 を撤去する
+- [x] 5.3 Terraform から Gitea の DNS・トンネル経路・LXC 200 を撤去する
   - `terraform/` から gitea のコンテナ定義・bind mount・DNS レコード・トンネルの ingress を削除する
   - plan を示してユーザーの確認を取ってから apply する
-  - 完了状態: Proxmox に LXC 200 が無く、`gitea.fickledev.com` が名前解決できず、`terraform/` の plan が差分なし
+  - 完了状態: Proxmox に LXC 200 が無く、`gitea.fickledev.com` 専用の DNS レコードとトンネルの ingress が無くアクセスが 404 になり、`terraform/` の plan が差分なし
   - _Depends: 4.2_
   - _Requirements: 7.1, 7.2, 7.4, 7.10_
 
@@ -145,6 +145,6 @@
   - `terraform/` と `terraform-kanidm/` の plan が差分なし、`site.yml` の `--check` が差分なし
   - CI の全ジョブと `secret-scan` が成功
   - 全 Application が GitHub から同期され、切り替え前の記録と同じ Sync / Health
-  - `gitea.fickledev.com` が名前解決できず、`192.168.1.200` が応答しない
+  - `gitea.fickledev.com` へのアクセスがトンネルの 404 になり、`192.168.1.200` が応答しない
   - 完了状態: 上記がすべて成り立つことの実測結果がある
   - _Requirements: 4.4, 4.6, 7.2, 7.3, 7.4, 7.6, 7.8_
