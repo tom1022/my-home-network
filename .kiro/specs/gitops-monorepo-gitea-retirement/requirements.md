@@ -30,11 +30,12 @@ k3s クラスタ上のワークロードは、自宅 Gitea(LXC 200)の `giteaadm
 **Objective:** As a ホームラボ運用者, I want gitops-apps の現行ファイルを履歴なしで my-home-network に取り込みたい, so that 旧履歴に含まれる秘密情報を GitHub の公開履歴に持ち込まずにリポジトリを 1 つにできる
 
 #### Acceptance Criteria
-1. When 取り込みを実行したとき, the 取り込み作業 shall `gitops-apps` の `origin` 既定ブランチの 1 つのコミットが持つ追跡ファイルを、1 コミットで `my-home-network` に追加する
+1. When 取り込みを実行したとき, the 取り込み作業 shall `gitops-apps` の `origin` 既定ブランチの 1 つのコミットが持つ追跡ファイルのうち、設計の取り込み対応表が取り込むと定めたものを、1 コミットで `my-home-network` に追加する
 2. The 取り込みコミット shall 取り込み元のリポジトリ URL とコミットハッシュをコミットメッセージに記録する
 3. The 取り込みコミット shall `gitops-apps` のコミット履歴を `my-home-network` の履歴に含めない
 4. If 取り込み後に `gitops-apps` の既定ブランチが取り込み元コミットより進んでいたとき, the 取り込み作業 shall 同期元の切り替えに進まず、差分を取り込み直してから再開する
 5. If `gitops-apps` の追跡ファイルが `my-home-network` の既存パスと衝突するとき, the 取り込み作業 shall どちらかを上書きせず、衝突したパスを列挙して停止する
+6. If `gitops-apps` に取り込み対応表のどの行にも当たらない追跡ファイルがあるとき, the 取り込み作業 shall 取り込まずに停止し、そのパスを列挙する
 
 ### Requirement 2: 公開リポジトリとしての安全性
 **Objective:** As a ホームラボ運用者, I want 取り込んだ内容が公開されても問題ないことを push 前に確かめたい, so that 秘密情報を GitHub の公開履歴に残さない
@@ -110,7 +111,7 @@ k3s クラスタ上のワークロードは、自宅 Gitea(LXC 200)の `giteaadm
 7. When 撤去が完了したとき, the Infisical `prod` shall Gitea のためだけに存在するキーを持たない
 8. When 撤去が完了したとき, the 実機 shall Gitea 用 NFS 共有のデータ・Proxmox ノード上のマウント・PBS 上の gitea DB ダンプのタイマーを残さない
 9. If Gitea のために存在すると見なした資源(MariaDB、NFS 共有、シークレット等)を Gitea 以外が使っていたとき, the 撤去作業 shall その資源を削除せず、利用者を報告して停止する
-10. The 撤去作業 shall 実機の変更を IaC の宣言の変更と適用を通じて行い、宣言に無い手作業の削除を残さない
+10. The 撤去作業 shall Infisical のキー削除を除き、実機の変更を IaC の宣言の変更と適用を通じて行い、宣言に無い手作業の削除を残さない
 
 ### Requirement 9: 参照と文書の更新
 **Objective:** As a ホームラボ運用者, I want 現行の仕様として読まれる文書とコメントが新しい構成を指すようにしたい, so that Gitea や別リポジトリ前提の記述で判断を誤らない
