@@ -11,7 +11,7 @@ opnsense_plugins:
   - {name: os-c-icap}
   - {name: os-clamav}
   - {name: os-ddclient}
-  - {name: os-isc-dhcp}
+  - {name: os-isc-dhcp, state: absent}
   - {name: os-node_exporter}
   - {name: os-sensei}
   - {name: os-sensei-agent}
@@ -43,10 +43,39 @@ opnsense_aliases:
     type: network
     content: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
     description: ""
-opnsense_filter_rules: []
+opnsense_filter_rules:
+  - {"sequence": 1, "action": "pass", "interface": ["lan"], "source_net": "lan", "log": false, "description": "Default allow LAN to any rule"}
+  - {"sequence": 2, "action": "pass", "interface": ["lan"], "protocol": "TCP", "source_net": "lan", "destination_net": "127.0.0.1", "destination_port": "3128", "log": false, "enabled": false, "description": "トラフィックをプロキシにリダイレクト"}
+  - {"sequence": 3, "action": "pass", "interface": ["opt1"], "ip_protocol": "inet46", "protocol": "UDP", "destination_net": "opt1", "destination_port": "51820", "log": false, "description": "PPPoE pass any→PPPoE net:51820 UDP"}
+  - {"sequence": 4, "action": "pass", "interface": ["opt2"], "ip_protocol": "inet46", "protocol": "TCP/UDP", "source_net": "opt2", "destination_net": "(self)", "destination_port": "53", "log": false, "description": "Private pass Private net→self:53 TCP/UDP"}
+  - {"sequence": 5, "action": "block", "interface": ["opt2"], "ip_protocol": "inet46", "source_net": "opt2", "destination_net": "(self)", "log": false, "description": "Private block Private net→self"}
+  - {"sequence": 6, "action": "pass", "interface": ["opt2"], "source_net": "opt2", "destination_net": "opt4", "log": false, "description": "Private pass Private net→DMZ net (IPv4)"}
+  - {"sequence": 7, "action": "pass", "interface": ["opt2"], "ip_protocol": "inet46", "source_net": "opt2", "destination_invert": true, "destination_net": "RFC1918", "log": false, "description": "Private pass Private net→!RFC1918"}
+  - {"sequence": 8, "action": "block", "interface": ["opt2"], "ip_protocol": "inet46", "source_net": "opt2", "log": false, "description": "Private block Private net→any"}
+  - {"sequence": 9, "action": "pass", "interface": ["opt3"], "ip_protocol": "inet46", "source_net": "opt3", "log": false, "description": "Console pass Console net→any"}
+  - {"sequence": 10, "action": "block", "interface": ["opt4"], "ip_protocol": "inet46", "source_net": "opt4", "destination_net": "opt3,opt2", "log": false, "description": "DMZ block DMZ net→Console net,Private net"}
+  - {"sequence": 11, "action": "pass", "interface": ["opt4"], "ip_protocol": "inet46", "protocol": "UDP", "source_net": "opt4", "destination_net": "(self)", "destination_port": "53", "log": false, "description": "DMZ pass DMZ net→self:53 UDP"}
+  - {"sequence": 12, "action": "pass", "interface": ["opt4"], "ip_protocol": "inet46", "protocol": "UDP", "source_net": "opt4", "destination_net": "(self)", "destination_port": "123", "log": false, "description": "DMZ pass DMZ net→self:123 UDP"}
+  - {"sequence": 13, "action": "block", "interface": ["opt4"], "ip_protocol": "inet46", "source_net": "opt4", "destination_net": "(self)", "log": false, "description": "DMZ block DMZ net→self"}
+  - {"sequence": 14, "action": "pass", "interface": ["opt4"], "ip_protocol": "inet46", "source_net": "opt4", "destination_invert": true, "destination_net": "RFC1918", "log": false, "description": "Default allow LAN IPv6 to any rule"}
+  - {"sequence": 15, "action": "block", "interface": ["opt4"], "ip_protocol": "inet46", "source_net": "opt4", "log": false, "description": "DMZ block DMZ net→any (IPv6 default の block 側)"}
+  - {"sequence": 16, "action": "pass", "interface": ["opt4"], "source_net": "opt4", "gateway": "Tailscale", "log": false, "description": "DMZ pass DMZ net→any via Tailscale gw (IPv4)"}
+  - {"sequence": 17, "action": "pass", "interface": ["opt5"], "ip_protocol": "inet46", "log": false, "description": "LAGG pass any→any"}
+  - {"sequence": 18, "action": "block", "interface": ["opt6"], "ip_protocol": "inet46", "source_net": "opt6", "destination_net": "opt3,opt2", "log": false, "description": "IoT block IoT net→Console net,Private net"}
+  - {"sequence": 19, "action": "pass", "interface": ["opt6"], "ip_protocol": "inet46", "protocol": "UDP", "source_net": "opt6", "destination_net": "(self)", "destination_port": "53", "log": false, "description": "IoT pass IoT net→self:53 UDP"}
+  - {"sequence": 20, "action": "pass", "interface": ["opt6"], "ip_protocol": "inet46", "protocol": "UDP", "source_net": "opt6", "destination_net": "(self)", "destination_port": "123", "log": false, "description": "IoT pass IoT net→self:123 UDP"}
+  - {"sequence": 21, "action": "block", "interface": ["opt6"], "ip_protocol": "inet46", "source_net": "opt4", "destination_net": "(self)", "log": false, "description": "IoT block DMZ net→self"}
+  - {"sequence": 22, "action": "pass", "interface": ["opt6"], "ip_protocol": "inet46", "source_net": "opt6", "destination_invert": true, "destination_net": "RFC1918", "log": false, "description": "IoT pass IoT net→!RFC1918"}
+  - {"sequence": 23, "action": "block", "interface": ["opt6"], "ip_protocol": "inet46", "source_net": "opt6", "log": false, "description": "IoT block IoT net→any"}
+  - {"sequence": 24, "action": "pass", "interface": ["opt7"], "ip_protocol": "inet46", "source_net": "opt7", "destination_net": "opt4", "log": false, "description": "Tailscale pass Tailscale net→DMZ net"}
+  - {"sequence": 25, "action": "pass", "interface": ["opt7"], "direction": "out", "ip_protocol": "inet46", "source_net": "opt3ip,opt4ip,opt2", "destination_net": "opt7", "log": false, "description": "Tailscale out pass Console addr,DMZ addr,Private net→Tailscale net"}
+  - {"sequence": 26, "action": "block", "interface": ["opt7"], "ip_protocol": "inet46", "source_net": "opt7", "destination_net": "opt3,opt2", "log": false, "description": "Tailscale block Tailscale net→Console net,Private net"}
+  - {"sequence": 27, "action": "pass", "interface": ["opt7"], "protocol": "UDP", "source_net": "opt7", "destination_net": "(self)", "destination_port": "53", "log": false, "description": "Tailscale pass Tailscale net→self:53 UDP (IPv4)"}
+  - {"sequence": 28, "action": "pass", "interface": ["opt7"], "source_net": "100.64.0.0/10", "destination_net": "192.168.1.0/24", "log": false, "description": "Tailscale pass 100.64.0.0/10→192.168.1.0/24 (IPv4)"}
+  - {"sequence": 29, "action": "block", "interface": ["opt7"], "ip_protocol": "inet46", "source_net": "opt7", "destination_net": "(self)", "log": false, "description": "Tailscale block Tailscale net→self"}
 opnsense_dnat_rules: []
-
-opnsense_snat_rules: []
+opnsense_snat_rules:
+  - {sequence: 1, interface: opt1, ip_protocol: inet, protocol: UDP, source_net: any, destination_net: any, static_port: true, log: false, description: "PPPoE outbound NAT any→any UDP (static port, IPv4)"}
 # 5353 番の Unbound の設定。クライアントには 53 番の AdGuard Home を経て届く。
 opnsense_unbound_host_overrides:
   - {hostname: kd, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
@@ -110,10 +139,46 @@ opnsense_hostwatch:
   expire4_interval: ""
   expire6_interval: ""
   interface: ""
-opnsense_dnsmasq: {}
-opnsense_dhcp_ranges: []
-opnsense_dhcp_options: []
-opnsense_isc_dhcp_disabled_interfaces: []
+# 実機の ISC DHCP の opt2・opt6 の値。opt2 の ISC の範囲は 192.168.20.1 から始まり自身のアドレスと重なるため 192.168.20.2 から。
+# dhcp_authoritative: 移行前の ISC dhcpd は authoritative。偽だと dnsmasq は自分のリースに無い端末の更新要求 (REQUEST) に応答せず、端末が更新できない。
+# 説明が空の範囲は dnsmasq に残っていた未使用の 192.168.30.0/24 の範囲 (宣言の範囲と照合されないため明示して消す)。
+opnsense_dnsmasq:
+  enabled: true
+  interfaces: [Private, IoT]
+  port: 0
+  strictbind: false
+  dnssec: false
+  resolve_etc_hosts: true
+  log_queries: false
+  dhcpfirst: false
+  strict_order: false
+  domain_needed: false
+  forward_private_reverse: true
+  resolv_system: true
+  ident: false
+  regdhcp: false
+  regdhcpstatic: false
+  regdhcpdomain: ""
+  add_mac: ""
+  add_subnet: false
+  strip_subnet: false
+  dhcp_disable_interfaces: []
+  dhcp_fqdn: true
+  dhcp_local: true
+  dhcp_authoritative: true
+  dhcp_default_fw_rules: true
+  dhcp_enable_ra: false
+  dhcp_hasync: true
+opnsense_dhcp_ranges:
+  - {description: "", state: absent}
+  - {description: Private DHCP, interface: Private, start_addr: 192.168.20.2, end_addr: 192.168.20.254}
+  - {description: IoT DHCP, interface: IoT, start_addr: 192.168.40.3, end_addr: 192.168.40.254}
+opnsense_dhcp_options:
+  - {description: Private ゲートウェイ, interface: Private, option: 3, value: 192.168.20.1}
+  - {description: Private DNS サーバー, interface: Private, option: 6, value: 192.168.20.1}
+  - {description: IoT ゲートウェイ, interface: IoT, option: 3, value: 192.168.40.1}
+  - {description: IoT DNS サーバー, interface: IoT, option: 6, value: 192.168.40.1}
+opnsense_isc_dhcp_disabled_interfaces: [opt2, opt6]
 # 真偽値の false は「要素なし」と扱われるので、実機が "0" の項目は 0 で書く。
 opnsense_system:
   hostname: OPNsense

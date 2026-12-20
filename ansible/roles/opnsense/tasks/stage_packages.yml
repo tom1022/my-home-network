@@ -29,7 +29,8 @@
   oxlorg.opnsense.package:
     name: ["{{ item.name }}"]
     action: "{{ 'remove' if (item.state | default('present')) == 'absent' else 'install' }}"
-  args: "{{ opnsense_stage_conn }}"
+  # /api/core/firmware/info は実機で 10 秒を超えることがあり、モジュールの既定の待ち時間では失敗する。
+  args: "{{ opnsense_stage_conn | combine({'api_timeout': 120}) }}"
   delegate_to: localhost
   loop: "{{ opnsense_plugins }}"
   loop_control:

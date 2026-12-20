@@ -76,7 +76,7 @@
       ansible.builtin.set_fact:
         opnsense_ts: "{{ opnsense_ts | combine({'rearm1': now().timestamp()}) }}"
 
-    - name: commit | 反映する (alias・rule・NAT・Unbound・dnsmasq のうち変更のあった対象)
+    - name: commit | 反映する (alias・rule・NAT・Unbound のうち変更のあった対象)
       oxlorg.opnsense.reload:
         target: "{{ item.target }}"
       args: "{{ opnsense_stage_conn }}"
@@ -87,7 +87,6 @@
         - {target: nat_destination, run: "{{ opnsense_changed_nat_destination | default(false) }}"}
         - {target: nat_source, run: "{{ opnsense_changed_nat_source | default(false) }}"}
         - {target: unbound, run: "{{ (opnsense_changed_unbound | default(false)) or (opnsense_changed_unbound_general | default(false)) }}"}
-        - {target: dnsmasq, run: "{{ opnsense_changed_dnsmasq | default(false) }}"}
       loop_control:
         label: "{{ item.target }}"
       when: item.run | bool
@@ -116,6 +115,25 @@
         file: apply_system.yml
       vars:
         opnsense_system_defer_restarts: "{{ opnsense_commit_detach }}"
+
+    # dnsmasq の DHCP は ISC の dhcpd と 67/udp を取り合う。dhcpd は 3a で止まるので、その後に反映する。
+    # 空かない (止まっていない) まま進めると dnsmasq が起動に失敗するので、ここで失敗にして予約の戻しに任せる。
+    - name: commit | 67/udp を dhcpd が手放すのを待つ
+      ansible.builtin.command: /bin/pgrep -x dhcpd
+      register: opnsense_dhcpd_free
+      until: opnsense_dhcpd_free.rc == 1
+      failed_when: opnsense_dhcpd_free.rc == 0
+      retries: 10
+      delay: 2
+      changed_when: false
+      when: opnsense_changed_dnsmasq | default(false) | bool
+
+    - name: commit | 変更した dnsmasq を反映する
+      oxlorg.opnsense.reload:
+        target: dnsmasq
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      when: opnsense_changed_dnsmasq | default(false) | bool
 
     - name: commit | 時刻を記録する (手順 3a の終わり)
       ansible.builtin.set_fact:

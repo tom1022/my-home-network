@@ -160,8 +160,10 @@ function plan(array $diff): array
     if (isset($g['ntp'])) {
         $now[] = 'service restart ntpd';
     }
+    // dhcpd が全インタフェースで無効だと dhcpd サービスが登録されず、`dhcpd restart` は何もしない (停止もしない)。
+    // `plugins configure dhcp` は無効のとき pid ファイルで dhcpd を止める。
     if (isset($g['dhcpd'])) {
-        $now[] = 'dhcpd restart';
+        $now[] = 'plugins configure dhcp';
     }
     return [array_keys($g), array_values(array_unique($now)), $deferred];
 }

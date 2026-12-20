@@ -177,7 +177,7 @@
   - 完了時、本番で pf の規則と NAT の正規化比較が一致し、疎通の確認の比較が全項目一致し、legacy 形式の規則が 0 件、`iac` に `page-all` が無い。経過を `manual-operations.md` に記録する
   - _Requirements: 2.3, 2.4, 2.5_
 
-- [ ] 10. Private・IoT の DHCP を dnsmasq へ切り替える (P2')
+- [x] 10. Private・IoT の DHCP を dnsmasq へ切り替える (P2')
   - 実機の ISC DHCP の opt2・opt6 の値から範囲 (opt2 は `192.168.20.2` から) とオプションを宣言に書き、dnsmasq に残っている説明の空の範囲を `state: absent` で明示する
   - 複写を残す指定で適用し、疎通の確認で Private・IoT の DHCP を確かめる。失敗したら複写から戻す。成功したら複写を消し、別の実行で `os-isc-dhcp` を `state: absent` にして外す
   - 完了時、opt2・opt6 で dnsmasq が 67/udp を待ち受けて dhcpd が動いておらず、両セグメントの端末がリースを更新でき、`os-isc-dhcp` が導入されていない

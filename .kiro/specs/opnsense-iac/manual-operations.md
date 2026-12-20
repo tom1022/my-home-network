@@ -96,3 +96,15 @@ OPNsense 内の `/conf/backup/` は各段で自動的に世代が増えるが、
   - `config.xml` の `<filter>` の `<rule>` と `<nat><outbound><rule>` が 0 件
   - `iac` に `page-all` なし (API で読み直し)
 - 戻し方: 取り込み前の複写は成功時には消える。console-pi の `/var/backups/opnsense-config/` の移行前の世代を Web UI の System: Configuration: Backups で復元する。
+
+## Private・IoT の DHCP の dnsmasq への切り替え (タスク 10)
+
+2026-12-20 に実施。`playbooks/opnsense.yml` を複写を残す指定 (`opnsense_keep_preapply=true`) で適用し、確認の後に複写を消して、別の実行で `os-isc-dhcp` を外した。
+
+- 範囲 (実機の ISC DHCP の値): Private (opt2) は `192.168.20.2`〜`192.168.20.254` (ISC は `192.168.20.1` から。自身のアドレスと重なるため `.2` から)、IoT (opt6) は `192.168.40.3`〜`192.168.40.254`。オプションは各セグメントでゲートウェイ (3) と DNS サーバー (6) にそのセグメントの OPNsense のアドレス。静的割当は無い。dnsmasq に残っていた説明の空の範囲 (`192.168.30.2`〜`192.168.30.254`) は `state: absent` で消した。リース時間は dnsmasq の既定 86400 秒。
+- 1 回目の適用は失敗し、複写から戻した。dnsmasq が `failed to bind DHCP server socket: Address already in use` で起動に失敗し、dhcpd が動き続けた。原因は 2 つ: (1) dnsmasq の反映 (手順 3) が ISC の無効化 (手順 3a) より前で、dhcpd が 67/udp を握っていた。(2) 全インタフェースで ISC を無効にすると dhcpd サービスが登録されず、`configctl dhcpd restart` は何もしない。戻した後、`config.xml` が複写と一致し dhcpd が動いていることを確かめた。
+- 修正: ISC の無効化の後続処理を `configctl plugins configure dhcp` (無効のとき pid ファイルで dhcpd を止める) に変え、dnsmasq の反映を手順 3a の後へ移して dhcpd が止まったことを確かめてから反映する。使い捨て VM で、適用で dnsmasq が 67/udp を待ち受け dhcpd が止まること、2 回目 `changed=0` を確かめた。
+- 2 回目の適用 (本番): dnsmasq が 67/udp を待ち受け dhcpd が止まり、`opnsense_verify.yml` の `dhcp-private`・`dhcp-iot` が `listening` になった。
+- リース更新の確認: 移行直後、Private の端末が更新要求 (REQUEST) を送り続けたが応答が無かった。dnsmasq は `dhcp_authoritative: false` だと自分のリースに無い端末の更新に応答しない (ISC dhcpd は authoritative)。`dhcp_authoritative: true` を宣言して適用した後、端末が同じアドレスでリースを取り直した (dnsmasq のリースファイルに Private の端末のリースが出た)。IoT は端末が無いため、リースの実測はしていない。
+- `os-isc-dhcp` は別の実行で `state: absent` にして外した。外れたこと (`pkg info -e os-isc-dhcp` が非 0)、dhcpd が動いていないこと、dnsmasq が 67/udp で動き続けることを確かめた。
+- 戻し方: dnsmasq を戻すときは console-pi の `/var/backups/opnsense-config/` の移行前の世代 (`config.xml`) を Web UI の System: Configuration: Backups で復元し、`os-isc-dhcp` を System: Firmware: Plugins で入れ直して DHCP: ISC DHCPv4 の Private・IoT を有効にする。
