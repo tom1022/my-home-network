@@ -201,6 +201,32 @@
     proxmox_backup_api_call: "{{ proxmox_backup_pbs_fingerprint_sync_result }}"
     proxmox_backup_api_call_context: Ensure PBS storage fingerprint matches the configured value
 
+# community.proxmox.proxmox_storage does not update the nodes of an existing storage.
+- name: Ensure PBS storage nodes match the configured list
+  ansible.builtin.uri:
+    url: "https://{{ proxmox_backup_api_host }}:8006/api2/json/storage/{{ proxmox_backup_pbs_storage_name }}"
+    method: PUT
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_backup_api_token_identifier }}={{ proxmox_backup_api_token_secret }}"
+    body_format: form-urlencoded
+    body:
+      nodes: "{{ proxmox_backup_pbs_storage_nodes | join(',') }}"
+    validate_certs: "{{ proxmox_backup_api_validate_certs }}"
+    status_code: 200
+  register: proxmox_backup_pbs_nodes_sync_result
+  when: >-
+    (proxmox_backup_pbs_storage_config.json.data.nodes | default('')).split(',') | reject('equalto', '') | sort
+    != proxmox_backup_pbs_storage_nodes | sort
+  changed_when: true
+  failed_when: false
+  no_log: "{{ proxmox_backup_sensitive_no_log | bool }}"
+
+- name: "Report API failure: Ensure PBS storage nodes match the configured list"
+  ansible.builtin.include_tasks: report_api_failure.yml
+  vars:
+    proxmox_backup_api_call: "{{ proxmox_backup_pbs_nodes_sync_result }}"
+    proxmox_backup_api_call_context: Ensure PBS storage nodes match the configured list
+
 # PVE stores the PBS bind password separately from storage.cfg (/etc/pve/priv/storage/*.pw) and
 # never returns it via GET, so drift can't be detected by comparing config fields like disable/
 # fingerprint above. Instead probe whether PVE can actually authenticate to the datastore right

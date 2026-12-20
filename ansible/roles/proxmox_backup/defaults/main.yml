@@ -45,8 +45,9 @@ proxmox_backup_pbs_fingerprint: "{{ proxmox_pbs_fingerprint }}"
 proxmox_backup_pbs_storage_nodes:
   - n100
   - hp-z440
+  - akishima
 
-# /storage config/status calls this role makes (disable/fingerprint/password sync, storage
+# /storage config/status calls this role makes (disable/fingerprint/password/nodes sync, storage
 # status probe) only ever need Datastore.Allocate (config read/write) and Datastore.Audit
 # (status read); PVEDatastoreAdmin's extra Datastore.AllocateSpace/AllocateTemplate govern
 # creating disk images/templates on the storage, which this role never does via the API (the
