@@ -1,0 +1,29 @@
+---
+# home-assistant / garage と同様、公開ホスト名 (Cloudflare トンネルの ingress) を
+# 持たない LAN 限定公開。forward auth が保護する対象自体が LAN 限定サービスであるため
+# (design.md ServiceAuthIntegration)、判定ワークロードもそれに合わせる。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: oauth2-proxy
+  namespace: oauth2-proxy
+  annotations:
+    kubernetes.io/ingress.class: traefik
+    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - forwardauth.fickledev.com
+      secretName: tls-fickledev-com
+  rules:
+    - host: forwardauth.fickledev.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: oauth2-proxy
+                port:
+                  number: 4180

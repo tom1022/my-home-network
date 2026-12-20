@@ -1,0 +1,40 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+components:
+  - ../../components/infisical-common
+
+resources:
+  - infisical-secrets.yaml
+  - namespace.yaml
+  - storage.yaml
+  - backup-storage.yaml
+  - database.yaml
+  - redis.yaml
+  - networkpolicy.yaml
+  - php-apache-config.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingressroute.yaml
+  - backup-cronjob.yaml
+  - initial-offsite-backup-job.yaml
+  - home-repo-init-job.yaml
+  - mail-provisioning-job.yaml
+
+configMapGenerator:
+  - name: nextcloud-scripts
+    files:
+      - scripts/configure.sh
+      - scripts/reassign-account.sh
+  - name: nextcloud-backup-scripts
+    files:
+      - scripts/backup-1-maintenance-on.sh
+      - scripts/backup-2-pg-dump.sh
+      - scripts/backup-3-restic-home.sh
+      - scripts/backup-4-maintenance-off.sh
+      - scripts/backup-5-offsite.sh
+      - scripts/home-disk.sh
+      - scripts/home-repo-init.sh
+
+generatorOptions:
+  disableNameSuffixHash: true

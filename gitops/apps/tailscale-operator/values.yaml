@@ -1,0 +1,46 @@
+---
+# 統合開発環境からワークスペースへ入る任意経路の単一到達点 (要件 4.7)。tailnet 上の
+# デバイス登録はこの Connector 1 台だけで、ワークスペースを何個払い出しても増えず、
+# 破棄しても登録が残らない (4.4/4.5)。必須経路 (ブラウザ) はこれに一切依存しない。
+subnetRouter:
+  # Connector が tailnet へ広告する経路。ワークスペース Pod へ直接 SSH するため、
+  # k3s の Pod CIDR のみを広告する。Service CIDR は必須経路が Traefik 経由で足りるため
+  # 広告しない。
+  advertiseRoutes:
+    - 10.42.0.0/16
+  # tailnet 上のデバイス名。固定なので接続先が払い出しごとに変わらない。
+  hostname: fickledev-k8s
+  # 経路の自動承認を ACL 側で行うためのタグ。OAuth クライアントがこのタグの
+  # owner である必要がある (Tailscale 側の設定)。
+  tags:
+    - tag:k8s
+
+# operator の OAuth クライアント資格情報 (14.4/14.5)。値は Infisical にのみ置き、
+# サブチャートの oauth.clientId/clientSecret は空のままにして、ここで同期する
+# operator-oauth Secret を operator に読ませる。
+infisical:
+  oauthSecretName: operator-oauth
+  projectId: "59f7eabf-94e5-49d0-85ed-975dfdf27f11"
+  environmentSlug: prod
+  secretPath: "/"
+  authRef:
+    name: infisical-machine-identity
+    namespace: infisical-operator
+
+tailscale-operator:
+  # 空のままにすることでサブチャートの Secret 生成をスキップさせ、Infisical が同期する
+  # 同名 Secret (operator-oauth) を operator がマウントする。
+  oauth:
+    clientId: ""
+    clientSecret: ""
+  installCRDs: true
+  operatorConfig:
+    hostname: fickledev-k8s-operator
+    resources:
+      requests:
+        cpu: "10m"
+        memory: "64Mi"
+      limits:
+        memory: "128Mi"
+  proxyConfig:
+    defaultTags: "tag:k8s"

@@ -1,0 +1,20 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mailbox-data
+  namespace: mailbox
+  annotations:
+    # 要件5.7: 蓄積したメールを保持する唯一のボリューム。同期は削除を伴う設定で
+    # 運用されるため (ApplicationSet の automated.prune)、定義がgitから一時的に
+    # 外れてもPVは消えない。Prune=falseがsync時のプルーニング対象から外し、
+    # Delete=falseはApplication自体が削除される経路も塞ぐ (garage/minecraft-bedrock
+    # /postgresの実データPVCと同じ組み合わせ)。
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 10Gi

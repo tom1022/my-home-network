@@ -1,0 +1,123 @@
+---
+# forward auth の判定を担うワークロード (要件 26.35)。Kanidm は OIDC のみを提供し
+# forward auth の終端そのものは提供しないため、Traefik forwardAuth middleware の
+# 転送先としてこのワークロードを置く (middleware 自体の追加はタスク 26.10 の管轄)。
+#
+# oauth2-proxy (github.com/oauth2-proxy/oauth2-proxy) は Kanidm・Traefik いずれの
+# 上流公式提供物でもないサードパーティ実装。供給元 https://github.com/oauth2-proxy/oauth2-proxy、
+# バージョン v7.15.4、イメージはダイジェスト固定 (要件 26.9 の記録方針)。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-proxy
+  namespace: oauth2-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: oauth2-proxy
+  template:
+    metadata:
+      labels:
+        app: oauth2-proxy
+      annotations:
+        # クライアントシークレット/クッキーシークレット (Secret) が変わった際に
+        # Pod を再起動する。reloader (apps/reloader) が既にクラスタに導入済み。
+        reloader.stakater.com/auto: "true"
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy@sha256:b1b2021fe8f4004573e8d690dec6c7bb29cc44364572cf8510a05bf3a0ae2ded
+          args:
+            - --provider=oidc
+            # Kanidm は OAuth2 クライアントごとに異なる issuer URL を発行する
+            # (公式ドキュメント "Kanidm uses client-specific Issuer URLs" 実測はタスク
+            # 26.8 記録を参照)。このクライアント (forward-auth) 専用の issuer を指定する。
+            - --oidc-issuer-url=https://kanidm.fickledev.com/oauth2/openid/forward-auth
+            - --client-id=forward-auth
+            - --client-secret-file=/etc/oauth2-proxy/secrets/client-secret
+            - --cookie-secret-file=/etc/oauth2-proxy/secrets/cookie-secret
+            - --redirect-url=https://forwardauth.fickledev.com/oauth2/callback
+            - --email-domain=*
+            # Kanidm は mail 属性が未設定のアカウントでは ID トークンに email claim を
+            # 含めない (person にメールアドレスの設定が必須ではないため)。この環境の
+            # 既存アカウント (tochi 含む) は mail 属性を持たないため、既定の
+            # --oidc-email-claim=email のままだと oauth2-proxy がセッションを作成できない
+            # ("neither the id_token nor the profileURL set an email"、実機で確認)。
+            # 全アカウントに保証される preferred_username (SPN 形式、Kanidm 側の実装)
+            # を代わりに使う。
+            - --oidc-email-claim=preferred_username
+            - --insecure-oidc-allow-unverified-email
+            - --http-address=0.0.0.0:4180
+            - --reverse-proxy
+            # Kanidm の discovery は PKCE (S256) をサポートすると広告している。confidential
+            # クライアントでも有効化できる (必須なのは public クライアントのみ、
+            # kanidm_oauth2_basic には無効化属性がなく既定で有効)。
+            - --code-challenge-method=S256
+            # apps/argocd/applicationset.yaml の local-whitelist middleware と同じ CIDR
+            # 集合を転送元として信頼する (Traefik のみが --reverse-proxy 経由のヘッダを
+            # 設定できる想定)。
+            - --trusted-proxy-ip=192.168.0.0/16
+            - --trusted-proxy-ip=172.16.0.0/12
+            - --trusted-proxy-ip=10.0.0.0/8
+            - --trusted-proxy-ip=10.42.0.0/16
+            - --trusted-proxy-ip=127.0.0.1/32
+            # Traefik の forwardAuth middleware は /oauth2/auth を叩き、認証済みなら
+            # 202 とともに X-Auth-Request-* ヘッダを返す。upstream は forwardAuth 経路では
+            # 使われないため static な 202 応答で足りる。
+            - --upstream=static://202
+            - --set-xauthrequest
+            - --skip-provider-button
+            # 発行するセッション Cookie を forwardauth.fickledev.com 単独ではなく
+            # *.fickledev.com 全体に持ち越す (保護対象の各ホストが別サブドメインのため)。
+            - --cookie-domain=.fickledev.com
+            # appDirector.GetRedirect が組み立てる絶対 URL の rd (ログイン後の戻り先) は
+            # allowedDomains (whitelist-domain, 既定は空 = 全拒否) を通らないと "/" に
+            # 落ちる。落ちると個々の保護対象ホストではなく forwardauth.fickledev.com 自身の
+            # "/" に戻ってしまう (oauth2-proxy 本体ソース pkg/app/redirect で確認)。
+            - --whitelist-domain=.fickledev.com
+            # Bearer JWT を持つ要求は OIDC のログインフローを経ずに判定を通す。この設定は
+            # インスタンス全体に効くため、ホスト名への限定は Traefik 側で行う:
+            # Authorization を判定ワークロードへ渡す middleware は
+            # apps/oauth2-proxy/bearer-forward-auth-middleware.yaml だけで、他ホストが使う
+            # 共通の forward-auth は authRequestHeaders を Cookie に絞って Authorization を
+            # 渡さない (apps/common/middlewares.yaml)。
+            - --skip-jwt-bearer-tokens
+            # Kanidm はクライアントごとに issuer URL を発行するため、Terminal Gateway 用
+            # クライアント (devplatform-gateway) の issuer と audience の対を明示する。
+            # audience は apps/devplatform/values.yaml の gateway.oidc.audience と一致する。
+            - --extra-jwt-issuers=https://kanidm.fickledev.com/oauth2/openid/devplatform-gateway=devplatform-gateway
+            # 既定 (true) では検証に失敗した Bearer JWT がログインリダイレクトへ落ちる。
+            # API 面の非対話クライアントにログイン画面を返さないため拒否に倒す。
+            - --bearer-token-login-fallback=false
+          ports:
+            - name: http
+              containerPort: 4180
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+          # 実測値 (kubectl top, 2026-09-03): 0-1m/12Mi。メモリは requests==limits、
+          # CPU は requests のみ (要件 10.1)。
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "64Mi"
+            limits:
+              memory: "64Mi"
+          volumeMounts:
+            - name: secrets
+              mountPath: /etc/oauth2-proxy/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: secrets
+          secret:
+            secretName: oauth2-proxy-secrets
+        - name: tmp
+          emptyDir: {}

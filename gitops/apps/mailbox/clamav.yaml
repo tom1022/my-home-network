@@ -1,0 +1,131 @@
+---
+# シグネチャ DB。永続化しないと Pod 再作成のたびに 168 MiB を再取得し、その間 clamd は
+# 起動を完了しない (DB が無いと待受を開始しない)。実データではないので mailbox-data の
+# Prune=false,Delete=false は付けない (消えても再取得で回復する)。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: clamav-db
+  namespace: mailbox
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+# ClamAV は upstream が最低 3 GiB / 推奨 4 GiB を要求する。VPS (物理 1.92 GiB) では
+# clamd の VmHWM が物理メモリを超えていたため、メモリに余裕のある k3s 側へ置き、
+# rspamd (VPS) から tailnet 越しに TCP で使う。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clamav
+  namespace: mailbox
+spec:
+  replicas: 1
+  strategy:
+    # RWO PVC を旧新 Pod が同時にマウントできない (dovecot と同じ理由)。
+    type: Recreate
+  selector:
+    matchLabels:
+      app: clamav
+  template:
+    metadata:
+      labels:
+        app: clamav
+    spec:
+      nodeSelector:
+        # mailbox-data の PV nodeAffinity で k3s-agent-minipc に固定されている dovecot と
+        # ノードを分ける。z440 は available 13.6 GiB でメモリ要求が最も空いている。
+        kubernetes.io/hostname: k3s-agent-z440
+      containers:
+        - name: clamav
+          # ダイジェスト固定 (タグ 1.5.4_base のマニフェストリストと一致)。_base は
+          # シグネチャ DB を同梱しない版。同梱版の DB は /var/lib/clamav にあり PVC の
+          # マウントで隠れるため、同梱しても初回 freshclam は避けられない。
+          image: docker.io/clamav/clamav@sha256:c6fc61da368cee0df3d78a79855fee4e76db7988d9dbbc434f5e1d1d24867b8a
+          ports:
+            - name: clamd
+              containerPort: 3310
+          # 環境変数を与えない。イメージ既定で clamd は TCPSocket 3310 を待ち受け、
+          # /init が DB 不在時に freshclam を前景で 1 回走らせてから freshclam デーモン
+          # (FRESHCLAM_CHECKS 既定 1 = 1 日 1 回、NotifyClamd 経由で clamd にリロードを
+          # 通知) と clamd を起動する。別 CronJob は立てない (RWO PVC を別 Pod から
+          # 掴めず、リロード通知経路も自作になる)。
+          securityContext:
+            # /init は root で動く必要がある (マウントされた DB ボリュームの
+            # chown -R clamav と /run/clamav の作成)。clamd 自身は clamd.conf の
+            # `User clamav` で降格するため SETUID/SETGID を残す。
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            # 定常 1 GiB (署名 3,628,040 件の展開) + ConcurrentDatabaseReload (既定 yes)
+            # によるリロード中の二重確保 + スキャン作業領域。
+            requests:
+              memory: "1536Mi"
+              cpu: "100m"
+            limits:
+              memory: "3Gi"
+          readinessProbe:
+            # 初回の DB 取得 (168 MiB) が終わるまで clamd は待受を開始しない。その間
+            # Service の Endpoint から外れたままになり、rspamd 側は CLAM_VIRUS_FAIL
+            # (重み 0 = fail-open) として素通りさせる。livenessProbe は付けない
+            # (DB リロード中の一時的な無応答で再起動させると取得をやり直す)。
+            tcpSocket:
+              port: clamd
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          volumeMounts:
+            - name: db
+              mountPath: /var/lib/clamav
+      volumes:
+        - name: db
+          persistentVolumeClaim:
+            claimName: clamav-db
+---
+# externalTrafficPolicy: Local により Pod が載っているノード (k3s-agent-z440,
+# 192.168.1.152) のみが NodePort に応答し、NetworkPolicy が中継ノードに SNAT されて
+# いない本来の送信元 IP を見て判定できる (dovecot / kanidm の公開と同じ形)。
+apiVersion: v1
+kind: Service
+metadata:
+  name: clamav
+  namespace: mailbox
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  selector:
+    app: clamav
+  ports:
+    - name: clamd
+      port: 3310
+      targetPort: clamd
+      nodePort: 30310
+---
+# clamd は認証機構を持たないため、到達できる相手を絞るこの NetworkPolicy が唯一の防御。
+# 許可は tailnet CGNAT レンジ (100.64.0.0/10) のみ。クラスタ内に利用者はいないので
+# Pod CIDR (10.42.0.0/16) は許可しない。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clamav-tailnet-only
+  namespace: mailbox
+spec:
+  podSelector:
+    matchLabels:
+      app: clamav
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: clamd
+      from:
+        - ipBlock:
+            cidr: 100.64.0.0/10

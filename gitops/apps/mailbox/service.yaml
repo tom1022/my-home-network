@@ -1,0 +1,26 @@
+---
+# 要件5.2/4.7: 配送の受け口(lmtps)と取得の終端(imaps)をtailnetからのみ
+# 到達可能にする。kanidmのldaps公開(apps/kanidm/service.yaml)と同じ構成:
+# externalTrafficPolicy: LocalはPVのnodeAffinityで固定されるPod配置先
+# (k3s-agent-minipc)のみがNodePortに応答する状態にし、NetworkPolicy側が
+# 中継ノードにSNATされていない本来の送信元IPを見て判定できるようにする。
+# 平文imap(31143)はNodePortに出さない(内部診断用途のみ残す)。
+apiVersion: v1
+kind: Service
+metadata:
+  name: dovecot
+  namespace: mailbox
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  selector:
+    app: dovecot
+  ports:
+    - name: imaps
+      port: 993
+      targetPort: imaps
+      nodePort: 30993
+    - name: lmtp
+      port: 24
+      targetPort: lmtp
+      nodePort: 30024

@@ -1,0 +1,33 @@
+---
+cert-manager:
+  installCRDs: true
+  # startupapicheck は Helm post-install hook (Job + 専用 RBAC) で webhook 到達性を
+  # 検証する。ArgoCD の Replace sync option 下では hook の
+  # before-hook-creation 削除が効かず、RBAC の再作成が "already exists" で
+  # 永続的に失敗し続けるため無効化する。到達性はロールアウト後にこちらで
+  # Deployment Ready / Certificate Ready を確認する運用で代替する。
+  startupapicheck:
+    enabled: false
+
+  # 実測値 (kubectl top, 2026-09-03): controller 1-2m/40Mi, cainjector 1-2m/36Mi,
+  # webhook 1m/20Mi。メモリは requests==limits、CPU は requests のみ (要件 10.1)。
+  resources:
+    requests:
+      cpu: "20m"
+      memory: "128Mi"
+    limits:
+      memory: "128Mi"
+  webhook:
+    resources:
+      requests:
+        cpu: "10m"
+        memory: "64Mi"
+      limits:
+        memory: "64Mi"
+  cainjector:
+    resources:
+      requests:
+        cpu: "20m"
+        memory: "128Mi"
+      limits:
+        memory: "128Mi"

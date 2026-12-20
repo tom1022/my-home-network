@@ -1,0 +1,44 @@
+---
+# forwardAuth (/oauth2/auth) は判定専用エンドポイントで、未認証でも 401 を返すのみで
+# リダイレクトしない。oauth2-proxy 公式ドキュメント (Traefik integration guide) の
+# 推奨パターンに倣い、errors middleware で forwardAuth の 401/403 を捕捉し、
+# /oauth2/sign_in へ内部リクエストする形でログイン開始点へ誘導する
+# (apps/common/middlewares.yaml の forward-auth-chain から参照される)。
+#
+# 同じ namespace (oauth2-proxy) に置く: errors middleware の service 参照は
+# Traefik provider の allowCrossNamespace (このクラスタでは無効) に縛られ、
+# forwardAuth の address のような素の URL 指定とは異なり Service を別 namespace
+# から直接参照できない (実機ログ "load balancer service oauth2-proxy/oauth2-proxy
+# is not in the parent resource namespace argocd" で確認)。
+#
+# --skip-provider-button (deployment.yaml) により、oauth2-proxy の SignIn ハンドラは
+# /oauth2/sign_in を叩かれた時点で即 doOAuthStart を呼び、Kanidm の認可エンドポイント
+# への絶対 URL Location を返す (oauth2-proxy 本体ソース oauthproxy.go の SignIn 実装で
+# 確認)。そのため保護対象ホスト自身に /oauth2/ の経路を追加で公開する必要はない
+# (公式ドキュメントの例が個々のホストにも /oauth2/ PathPrefix ルータを置いているのは、
+# SignIn がページ本文中の相対リンクを返す既定動作向けであり、この設定では発生しない)。
+#
+# query の rd={url} は Traefik 自身が req.Host + TLS 有無から組み立てる保護対象ホストの
+# 絶対 URL (Traefik 本体ソース pkg/middlewares/customerrors で確認)。oauth2-proxy 側は
+# --whitelist-domain=.fickledev.com (deployment.yaml) が無いと絶対 URL の rd を拒否して
+# "/" に落とし、forwardauth.fickledev.com 自身の "/" へ誤誘導する。
+#
+# statusRewrites の 401->302: skip-provider-button 適用下では /oauth2/sign_in は
+# 元から 302 を返すため実質 no-op だが、Traefik 公式ドキュメントに明記された既知の
+# 挙動 (statusRewrites が無いとブラウザが自動追従せず "Found." リンク表示に留まる
+# 場合がある) を避けるため明示する。
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: forward-auth-error-redirect
+  namespace: oauth2-proxy
+spec:
+  errors:
+    status:
+      - "401-403"
+    statusRewrites:
+      "401": 302
+    query: "/oauth2/sign_in?rd={url}"
+    service:
+      name: oauth2-proxy
+      port: 4180

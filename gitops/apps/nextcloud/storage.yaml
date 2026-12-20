@@ -1,0 +1,53 @@
+---
+# 専用ディスク全体 (/var/lib/nextcloud) を 1 つの静的 PV で渡す。ディスク内は
+# html/ (/var/www/html)・data/ (/media/hdd0)・dump/ (退避の CronJob) に分け、
+# 各コンテナは subPath で使い分ける。
+# hostPath はスケジューラにノードを伝えないため、PV の nodeAffinity と、これを使う
+# 全 Pod の nodeSelector の両方で k3s-agent-z440 に固定する。
+# Garage と同じ理由で、動的プロビジョニングの local-path (Delete) ではなく Retain の静的 PV にする。
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nextcloud-pv
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  # 名目値。実容量は xfs の 1000G で、容量を強制する層は無い。
+  capacity:
+    storage: 900Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /var/lib/nextcloud
+    type: Directory
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - k3s-agent-z440
+  claimRef:
+    name: nextcloud-pvc
+    namespace: nextcloud
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nextcloud-pvc
+  namespace: nextcloud
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Filesystem
+  storageClassName: ""
+  volumeName: nextcloud-pv
+  resources:
+    requests:
+      storage: 900Gi

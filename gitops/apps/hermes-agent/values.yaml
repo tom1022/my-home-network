@@ -1,0 +1,104 @@
+---
+# 上流 NousResearch/hermes-agent の公式イメージ (Docker Hub)。日付ベースの release タグが
+# そのままイメージタグになる。latest / main は main への push ごとに動くため参照しない
+# (18.16)。digest は manifest list (OCI image index) のものを指す。ノードの
+# アーキテクチャに応じた実体へ解決されるので amd64/arm64 混在クラスタでもこの 1 行で足りる。
+image:
+  repository: "nousresearch/hermes-agent"
+  tag: "v2026.8.31"
+  digest: "sha256:64923faeae267792bf9bf87fe3b4c4869e35004e360c7df01730ad801b74d524"
+
+# 制御プレーンと同じノードへ固定する。ワークスペースの操作は kube-apiserver 経由で
+# 行うためレイテンシ上の必然性は無いが、恒常稼働コンポーネントの配置ノードを明示する
+# 要件 (15.8) に従い、既存の devplatform と同じノードを既定にする。
+nodeSelector:
+  kubernetes.io/hostname: k3s-agent-z440
+
+# 5GB 超のイメージと Playwright ブラウザを抱えるため、既存の制御プレーン
+# (requests 20m/64Mi) より一桁大きい配分を既定にする。上限は実測後に調整する前提。
+resources:
+  requests:
+    cpu: "100m"
+    memory: "1Gi"
+  limits:
+    memory: "3Gi"
+
+# 上流に SIGTERM 受信後に終了しない未修正の不具合が複数あり、更新のたびに猶予満了まで
+# 待たされる (design.md S-5)。猶予を短く取って強制終了を前提とし、待ち時間の方を抑える。
+# 永続データの整合性は SQLite の WAL と、起動時の疎通確認で担保する。
+terminationGracePeriodSeconds: 30
+
+# 会話履歴・セッション・メモリ・スキルの全てが単一ディレクトリ /opt/data に集約される
+# (18.6)。SQLite の WAL ファイルを含むため RWO で足り、複製もしない。
+persistence:
+  name: hermes-agent-data
+  storageClass: local-path
+  size: 20Gi
+
+# 推論バックエンド (6.12/18.5)。Anthropic API に直接接続する。API キーは従量課金で、
+# Claude Code のサブスクリプション枠とは別。baseUrl は inference-probe の疎通確認にだけ
+# 使い、実際の接続先は上流の anthropic プロバイダが決める。
+inference:
+  provider: anthropic
+  model: claude-sonnet-5-5
+  baseUrl: "https://api.anthropic.com"
+  # 任意のパスへの HTTP 応答が返るかだけを起動時に確かめる (18.15)。
+  probePath: "/v1/models"
+
+# チャット連携 (18.8)。Discord は WebSocket Gateway での outbound 接続のみで成立し、
+# 公開 URL もインバウンドポートも要らないため、18.9 を構成ではなく機構で満たせる。
+chat:
+  platform: discord
+  # 許可リスト (14.11)。空のまま配備すると上流が全メッセージを拒否する。実際に使うには
+  # Discord のユーザー ID を入れる必要があり、「未設定なら誰も通らない」が既定として残る。
+  allowedUsers: []
+  allowedChannels: []
+
+# 管理用インターフェース。ダッシュボードは有効で、ダッシュボード自身の OIDC で認証する
+# (前段の forward auth とは別。上流はプロキシヘッダ認証に非対応)。API server は無効の
+# まま、認証なしで到達可能な状態を作らない (14.10)。上流は非 loopback bind かつ認証
+# 未設定の場合に起動時点で落ちる。
+admin:
+  dashboard:
+    enabled: true
+    host: hermes.fickledev.com
+    publicUrl: https://hermes.fickledev.com
+    oidc:
+      issuer: https://kanidm.fickledev.com/oauth2/openid/hermes-dashboard
+      clientId: hermes-dashboard
+  apiServer:
+    enabled: false
+
+# コーディング環境操作能力 (19.1-19.6)。これを false にすると、スキル・ワークスペース
+# 操作用の資格情報・kubectl の配布がまとめて消え、常駐とチャット応答だけが残る (19.4)。
+# 能力の付与・取り外しはこのフラグと skills/ ディレクトリだけが変更元になる (19.3)。
+codingSkills:
+  enabled: true
+  # Role/RoleBinding を置く先。devplatform chart の workspaceNamespace と一致させる。
+  # ここ以外の namespace へは一切権限を与えない (14.2)。
+  workspaceNamespace: devplatform-workspaces
+  serviceAccountName: hermes-agent-workspace-operator
+  # Pull Request の作成・参照・統合に使う Gitea の API。ワークスペースへ払い出す Git の
+  # 資格情報はリポジトリのブランチにしか届かず、PR の操作はできないため別に要る。
+  # ベース URL は秘匿情報ではないので値をここに置き、トークンだけを Infisical から取る。
+  # 既定は git remote (git@192.168.1.200) と同じホスト。Gitea をホスト名付きの HTTPS で
+  # 公開している配備先ではそちらへ差し替える。
+  gitea:
+    baseUrl: "http://192.168.1.200"
+  # 上流イメージに kubectl が同梱されないため、初期化コンテナでバイナリだけを取り出して
+  # 共有する。apps/garage の setup-job・devplatform の退避資格情報 Job と同じイメージを
+  # 使い回す。Bitnami の無料枠はバージョン別タグを配布しないためダイジェストで固定する。
+  # kubectl は前後 1 マイナーのスキューを許容し、ここで使うのは CRUD と exec だけなので
+  # k3s 側のバージョン更新でこの digest を追随させる必要はない。
+  kubectlImage: bitnami/kubectl@sha256:e0fcb25c485a8ad0665d0dd4b4a67cefb6baee32b0e3b19f54f1b468c49c1ed5
+
+infisical:
+  projectId: "59f7eabf-94e5-49d0-85ed-975dfdf27f11"
+  environmentSlug: prod
+  secretPath: "/"
+  authRef:
+    name: infisical-machine-identity
+    namespace: infisical-operator
+  # 推論バックエンドの API キーは Infisical の ANTHROPIC_API_KEY を参照する。
+  # Secret は namespace をまたいでマウントできないため、この namespace にも同期する。
+  secretName: hermes-agent-credentials

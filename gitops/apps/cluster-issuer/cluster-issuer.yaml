@@ -1,0 +1,20 @@
+---
+# cloudflare-api-token-secret は本 Application 内の InfisicalStaticSecret
+# (infisical-cloudflare-api-token-secret.yaml) が供給する。cert-manager の
+# --cluster-resource-namespace 既定値に依存するため namespace は cert-manager 固定。
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    email: admin@fickledev.com
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-api-token-secret
+              key: api-token

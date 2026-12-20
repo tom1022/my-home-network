@@ -1,0 +1,3 @@
+---
+secrets-operator:
+  hostAPI: https://app.infisical.com/api

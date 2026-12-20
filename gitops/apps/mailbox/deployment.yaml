@@ -1,0 +1,141 @@
+---
+# 単一レプリカ。メールボックスはMaildir形式で単一ノードのPVC(ReadWriteOnce)に
+# 直接置き、複数複製による同時書き込みは行わない (design.md MailboxBackendの
+# Concurrency strategyおよび要件5.5を参照)。RollingUpdateは同一PVCへの旧新Pod
+# 同時マウントを起こしうるためRecreateを使う (kanidmと同じ理由)。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dovecot
+  namespace: mailbox
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: dovecot
+  template:
+    metadata:
+      labels:
+        app: dovecot
+      annotations:
+        # 証明書更新でSecretが変わった際にPodを再起動し、手動操作なしで
+        # 新しい証明書をimaps/lmtpsへ反映する (kanidmと同じreloader前提)。
+        reloader.stakater.com/auto: "true"
+    spec:
+      # 要件3.5/5.3: KanidmのClusterIP (kanidm.kanidm.svc) はkanidmが提示する
+      # 証明書のSAN (kanidm.fickledev.com / ldaps.kanidm.fickledev.com) に
+      # 含まれないため直結すると証明書検証が失敗する。ldaps.kanidm.fickledev.comを
+      # ClusterIPへ解決させるCoreDNSのカスタム上書き (apps/coredns-custom/) と
+      # 組み合わせ、検証を有効にしたままクラスタ内で完結させる。hostAliases
+      # (Pod単位の/etc/hosts) はDovecotの内部LDAPクライアントが参照しないため
+      # 使わない (実機でinternal auth failureを確認済み)。
+      securityContext:
+        # イメージはvmail (uid/gid 1000) の非numeric USER指定 (Dockerfile上)
+        # でビルドされており、kubeletのrunAsNonRoot検証は数値UIDを静的に
+        # 確認できないコンテナを起動前に拒否する (CreateContainerConfigError)。
+        # runAsUser/runAsGroupを数値で明示して解消する。/etc/group上でvmailは
+        # ssl-cert (gid 101) の補助グループに属し (baked-inのTLS鍵の読み取りに
+        # 必要)、Docker実行時のUSER指令はinitgroups(3)経由でこれを自動付与するが
+        # k8sのrunAsUser指定はそれを行わないため、supplementalGroupsで明示する。
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        supplementalGroups: [101]
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dovecot
+          # ダイジェスト固定 (タグ2.4.5のマニフェストリストと同一。公式イメージ、
+          # dovecot/dovecot)。
+          image: docker.io/dovecot/dovecot@sha256:6b9904b24238f93539a54e409a0b93afe19fe03775844102a17b45a79e2d4ff5
+          ports:
+            - name: imap
+              containerPort: 31143
+            - name: imaps
+              containerPort: 31993
+            - name: lmtp
+              containerPort: 31024
+          env:
+            - name: MASTER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mailbox-master-secret
+                  key: MASTER_PASSWORD
+          securityContext:
+            # Dovecotのimap-login/anvilはログイン用の空chroot監獄
+            # (/run/dovecot/login等) にchroot(2)する設計で、これにはSYS_CHROOTが
+            # 要る。allowPrivilegeEscalation:falseにするとexec時のファイル
+            # capability付与 (no_new_privs) が働かなくなりchroot(2)がEPERMになる
+            # ことを実機で確認したため、この1コンテナに限りfalseにできない。
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["SYS_CHROOT"]
+            # readOnlyRootFilesystemはkanidmと同様に付けるが、Dovecotは
+            # state_dir(/run/dovecot)とワークファイル(/tmp)への書き込みを要するため
+            # 両方をemptyDirとして分離してマウントする (メール本体の書き込みは
+            # /srv/vmail配下のPVCに限定される)。
+            readOnlyRootFilesystem: true
+          # 実測値 (kubectl top, 2026-09-03): 1m/14Mi。メモリは requests==limits、
+          # CPU は requests のみ (要件 10.1)。
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "64Mi"
+            limits:
+              memory: "64Mi"
+          volumeMounts:
+            - name: vmail
+              mountPath: /srv/vmail
+            - name: config
+              mountPath: /etc/dovecot/conf.d
+              readOnly: true
+            - name: tls
+              # ConfigMapの10-mailbox.confのssl_serverがcert_file/key_fileとして
+              # このパス配下のtls.crt/tls.keyを参照する。
+              mountPath: /etc/dovecot/ssl
+              readOnly: true
+            - name: ldap-conf
+              # 要件3.4/4.10: libldapが直接読むOpenLDAP標準の設定ファイル
+              # (環境変数LDAPTLS_CACERTはDovecotのプロセスモデルでは効かないことを
+              # 実機で確認済み)。config(conf.d)側と同じConfigMapに同居させると
+              # Dovecotがconf.d配下の*.confとして誤って読み込みFatalになる
+              # (実機で確認済み)ため、items指定で別ボリュームとして切り出す。
+              mountPath: /etc/ldap
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+      volumes:
+        - name: vmail
+          persistentVolumeClaim:
+            claimName: mailbox-data
+        - name: config
+          configMap:
+            name: mailbox-config
+            # ldap.confを除外する (このディレクトリはDovecotの!include conf.d/*.confの
+            # 対象であり、OpenLDAP形式のldap.confを混ぜるとFatalになる)。
+            items:
+              - key: 10-mailbox.conf
+                path: 10-mailbox.conf
+        - name: ldap-conf
+          configMap:
+            name: mailbox-config
+            items:
+              - key: ldap.conf
+                path: ldap.conf
+        - name: tls
+          # cert-manager (namespace cert-manager) が発行するワイルドカード証明書を
+          # Reflectorでこの名前空間へ複製したSecret (apps/cluster-issuer/wildcard-certificate.yaml
+          # のreflection-auto-namespacesにmailboxを追加済み)。このnamespace専用の
+          # Certificateは発行しない (kanidmと異なりLDAPS同等の別名を要さないため)。
+          secret:
+            secretName: tls-fickledev-com
+        - name: tmp
+          emptyDir: {}
+        - name: run
+          emptyDir: {}

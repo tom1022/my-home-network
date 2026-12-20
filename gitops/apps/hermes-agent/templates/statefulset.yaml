@@ -1,0 +1,341 @@
+# 常駐エージェント本体 (18.1)。Deployment ではなく StatefulSet なのは、更新時に新旧の
+# Pod が一瞬でも同居してはならないため。永続データの実体は SQLite (WAL) で、上流も
+# 「同じデータディレクトリへ 2 つの gateway を向けてはならない」と明示している。
+# StatefulSet の RollingUpdate は同一 ordinal を停止し切ってから起動し直すので、
+# Deployment の maxSurge=0/maxUnavailable=1 と違い「停止後に起動」が機構として保証される
+# (18.2/18.3)。
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hermes-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: hermes-agent
+spec:
+  replicas: 1
+  serviceName: hermes-agent
+  # 1 レプリカなので並び順の意味は無いが、将来 replicas を増やす誤操作をしても
+  # 同時起動にならない OrderedReady を明示しておく。
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: hermes-agent
+  template:
+    metadata:
+      labels:
+        app: hermes-agent
+      annotations:
+        # config.yaml を変えたときに Pod を作り直させる。初期化コンテナでの複製は
+        # 起動時にしか走らないため、これが無いと ConfigMap の更新が反映されない。
+        checksum/config: {{ include (print $.Template.BasePath "/config-configmap.yaml") . | sha256sum }}
+        {{- if .Values.codingSkills.enabled }}
+        # スキルの索引は起動時に作られる。ConfigMap の更新はマウント先へ反映されても
+        # 索引には載らないため、内容が変わったら作り直させる。
+        checksum/skills: {{ include (print $.Template.BasePath "/skills-configmap.yaml") . | sha256sum }}
+        {{- end }}
+    spec:
+      {{- $image := printf "%s:%s%s" .Values.image.repository .Values.image.tag (ternary (printf "@%s" .Values.image.digest) "" (ne .Values.image.digest "")) }}
+      {{- if .Values.codingSkills.enabled }}
+      # kubectl は in-cluster の既定パス (/var/run/secrets/kubernetes.io/serviceaccount) を
+      # 自分で読むため、既定の automount に任せるのが最も部品が少ない。projected token は
+      # 期限付きで自動更新されるので、静的な Secret を作る必要も無い。
+      serviceAccountName: {{ .Values.codingSkills.serviceAccountName }}
+      automountServiceAccountToken: true
+      {{- else }}
+      # 能力を外したら kube の資格情報を一切持たせない。既定 SA のトークンも mount しない
+      # ことで、外した状態で何かを操作できる余地を残さない (14.3/19.4)。
+      automountServiceAccountToken: false
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        # 上流イメージは UID/GID 10000 の hermes で動く。PVC の所有権をそこへ合わせないと
+        # /opt/data へ書けない。
+        runAsUser: 10000
+        runAsGroup: 10000
+        fsGroup: 10000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # 永続データを読めない状態で受付を始めない (18.12)。猶予満了後の強制終了を前提に
+        # している以上 (S-5)、次の起動で state.db が開けることを先に確かめる必要がある。
+        # config-sync が /opt/data へ書くより前に置くのは、壊れたボリュームへ書き込んでから
+        # 気づくのでは確認の意味が無いため。
+        #
+        # 本体と同じイメージで走らせる。上流は WAL リセットの不具合を避けるために SQLite を
+        # 差し替えており、python3 はその差し替え後のライブラリへリンクしている。別イメージの
+        # sqlite3 CLI では、本体が実際に使う実装と違うもので judge することになる。
+        - name: data-integrity
+          image: {{ $image | quote }}
+          command: ["python3", "-c"]
+          args:
+            - |
+              import os, sqlite3, sys
+
+              home = os.environ.get("HERMES_HOME", "/opt/data")
+
+              # os.access はマウントオプション由来の読み取り専用を取りこぼすことがあるため、
+              # 実際に書いて確かめる。
+              probe = os.path.join(home, ".integrity-probe")
+              try:
+                  with open(probe, "w"):
+                      pass
+                  os.remove(probe)
+              except OSError as e:
+                  sys.exit(f"{home} へ書き込めない: {e}")
+
+              db = os.path.join(home, "state.db")
+              if not os.path.exists(db):
+                  # 初回起動。上流が起動時に作る。
+                  sys.exit(0)
+
+              # 読み書きで開く。WAL の回復は上流も起動時に通る正常な経路で、ここで先に
+              # 通しても状態は変わらない。逆に読み取り専用で開くと -shm を作れず、
+              # 健全なデータベースを壊れていると誤判定しうる。
+              try:
+                  conn = sqlite3.connect(db)
+                  # integrity_check ではなく quick_check。索引と表の突き合わせを省くぶん
+                  # 起動を待たせず、ファイルが読めるかという問いには十分答える。
+                  result = conn.execute("PRAGMA quick_check").fetchone()[0]
+                  conn.close()
+              except sqlite3.Error as e:
+                  sys.exit(f"{db} を開けない: {e}")
+
+              if result != "ok":
+                  sys.exit(f"{db} が壊れている: {result}")
+          env:
+            - name: HERMES_HOME
+              value: /opt/data
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
+        # ConfigMap を PVC 上の唯一の読み取り位置へ複製する。
+        - name: config-sync
+          image: {{ $image | quote }}
+          command: ["cp", "/config/config.yaml", "/opt/data/config.yaml"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
+            - name: config
+              mountPath: /config
+              readOnly: true
+        # 推論バックエンドへ到達できない状態で受付を始めない (18.15)。接続・DNS・TLS の
+        # 失敗だけを落とす対象にし、応答の HTTP ステータスは見ない。API キーを
+        # 付けずに叩くため、認証エラーの 401 で起動を止めてしまうのを避ける。
+        #
+        # ponytail: 起動時の一度きり。稼働中にバックエンドが落ちた場合は捕まえられない。
+        # 継続的に見る必要が出たら、周期実行から $HERMES_HOME/.drain_request.json を
+        # 書いて受付だけ止める形が upgrade path。
+        - name: inference-probe
+          image: {{ $image | quote }}
+          command:
+            - curl
+            - "-sS"
+            - "--max-time"
+            - "10"
+            - "-o"
+            - "/dev/null"
+            - "{{ .Values.inference.baseUrl }}{{ .Values.inference.probePath }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+        {{- if .Values.codingSkills.enabled }}
+        # 上流イメージに kubectl は入っていない。5GB 超のイメージを派生させるより、
+        # 既にこのリポジトリで使っている kubectl イメージからバイナリだけを取り出す方が
+        # 追随するものが少ない。
+        - name: kubectl-install
+          image: {{ .Values.codingSkills.kubectlImage | quote }}
+          command: ["/bin/sh", "-c"]
+          # イメージ内の配置が変わっても壊れないよう PATH から引く。
+          args: ["cp \"$(command -v kubectl)\" /opt/kubectl/kubectl"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: kubectl
+              mountPath: /opt/kubectl
+        {{- end }}
+      containers:
+        - name: hermes
+          image: {{ $image | quote }}
+          # command を指定するとイメージの ENTRYPOINT (/opt/hermes/docker/entrypoint-dispatch.sh)
+          # を丸ごと上書きしてしまい、"gateway" は PATH 上の実バイナリではなくこの
+          # dispatcher が解釈するサブコマンドなので直接 exec すると失敗する。args で渡す。
+          args: ["gateway", "run"]
+          env:
+            - name: HERMES_HOME
+              value: /opt/data
+            # s6-overlay は root 起動でしか /run の所有権を整えられず、その後 hermes
+            # プロセス自身をこの UID/GID へ setuid/setgid で降格する。降格先が PVC の
+            # 所有権 (10000:10000) と一致していないと /opt/data へ書けなくなる。
+            - name: HERMES_UID
+              value: "10000"
+            - name: HERMES_GID
+              value: "10000"
+            {{- if .Values.codingSkills.enabled }}
+            # PATH へ足すには上流イメージの PATH をここに書き写す必要があり、イメージ更新の
+            # たびに黙って壊れる。スキル側から絶対パスで呼べるようにこれを渡す。
+            - name: KUBECTL
+              value: /opt/kubectl/kubectl
+            - name: DEVPLATFORM_WORKSPACE_NAMESPACE
+              value: {{ .Values.codingSkills.workspaceNamespace | quote }}
+            # Pull Request の作成・参照・統合だけに使う。git push はワークスペースが持つ
+            # ブランチ限定の資格情報で行うため、こちらに Git の書き込み権限は要らない。
+            - name: GITEA_BASE_URL
+              value: {{ .Values.codingSkills.gitea.baseUrl | quote }}
+            - name: GITEA_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infisical.secretName }}
+                  key: gitea-token
+            {{- end }}
+            # 推論バックエンド (6.12/18.5)。上流の anthropic プロバイダが読む。
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infisical.secretName }}
+                  key: inference-api-key
+            {{- if eq .Values.chat.platform "slack" }}
+            # Socket Mode は WebSocket を outbound に張るだけで成立し、受信ポートも
+            # 公開 URL も要らない (18.9)。スラッシュコマンドも同じ接続で届く (12.1)。
+            - name: SLACK_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infisical.secretName }}
+                  key: slack-bot-token
+            - name: SLACK_APP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infisical.secretName }}
+                  key: slack-app-token
+            {{- with .Values.chat.allowedUsers }}
+            - name: SLACK_ALLOWED_USERS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with .Values.chat.allowedChannels }}
+            - name: SLACK_ALLOWED_CHANNELS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- else if eq .Values.chat.platform "discord" }}
+            - name: DISCORD_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infisical.secretName }}
+                  key: discord-bot-token
+            {{- with .Values.chat.allowedUsers }}
+            - name: DISCORD_ALLOWED_USERS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with .Values.chat.allowedChannels }}
+            - name: DISCORD_ALLOWED_CHANNELS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- else }}
+            {{- fail "chat.platform must be slack or discord" }}
+            {{- end }}
+            # 許可リストを空のまま配備すると上流が全件を拒否する。その既定を壊す
+            # *_ALLOW_ALL_USERS 系は、有効・無効を問わずここへ出さない (14.11)。
+            {{- if .Values.admin.dashboard.enabled }}
+            - name: HERMES_DASHBOARD
+              value: "1"
+            - name: HERMES_DASHBOARD_OIDC_ISSUER
+              value: {{ .Values.admin.dashboard.oidc.issuer | quote }}
+            - name: HERMES_DASHBOARD_OIDC_CLIENT_ID
+              value: {{ .Values.admin.dashboard.oidc.clientId | quote }}
+            - name: HERMES_DASHBOARD_PUBLIC_URL
+              value: {{ .Values.admin.dashboard.publicUrl | quote }}
+            {{- end }}
+            {{- if .Values.admin.apiServer.enabled }}
+            - name: API_SERVER_ENABLED
+              value: "true"
+            - name: API_SERVER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infisical.secretName }}
+                  key: api-server-key
+            {{- end }}
+          securityContext:
+            # 上流は s6-overlay の /init を root で起動し、/run の chown を済ませてから
+            # s6-setuidgid で HERMES_UID/HERMES_GID へ降格する設計 (公式 docker.md)。
+            # Pod 側で runAsUser を非 root に固定すると降格そのものが失敗して起動しない
+            # ("/run belongs to uid 0 ... lacking the privileges to fix it") ため、
+            # このコンテナだけ Pod 既定 (securityContext.runAsUser: 10000) を上書きして
+            # root 起動を許す。境界は namespace/seccomp 側で持たせ、capabilities は
+            # 降格に要る最小限だけ残す。
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER"]
+            # s6-overlay が PID 1 として /run 配下へ supervise 用のディレクトリを掘るため、
+            # ルートを読み取り専用にすると起動しない。書き込み可能な状態は /opt/data に
+            # 集約されており、ルート側に残すのは s6 の実行時領域だけになる。
+          {{- if .Values.admin.dashboard.enabled }}
+          # 受信ポートはダッシュボード有効時の 9119 だけ。Ingress 経由で forward auth と
+          # ダッシュボード自身の OIDC の二段で守る。チャット連携は送信方向の接続のみで
+          # 成り立つため、ダッシュボードを無効にすればこの Pod へ到達する経路は無くなる (18.9)。
+          ports:
+            - name: dashboard
+              containerPort: 9119
+              protocol: TCP
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
+            {{- if .Values.codingSkills.enabled }}
+            - name: kubectl
+              mountPath: /opt/kubectl
+              readOnly: true
+            {{- range $path, $_ := .Files.Glob "skills/*/SKILL.md" }}
+            {{- $skill := base (dir $path) }}
+            # 上流は external dir を書き込み保護境界として扱わず、書ければエージェント自身が
+            # スキルを書き換えると明言している。read-only マウントが「マニフェストを唯一の
+            # 変更元とする」(19.3) を成り立たせている実体。
+            - name: skill-{{ $skill }}
+              mountPath: /opt/skills/devplatform/{{ $skill }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.name }}
+        - name: config
+          configMap:
+            name: hermes-agent-config
+        {{- if .Values.codingSkills.enabled }}
+        - name: kubectl
+          emptyDir: {}
+        {{- range $path, $_ := .Files.Glob "skills/*/SKILL.md" }}
+        {{- $skill := base (dir $path) }}
+        - name: skill-{{ $skill }}
+          configMap:
+            name: hermes-agent-skill-{{ $skill }}
+        {{- end }}
+        {{- end }}

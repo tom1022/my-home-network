@@ -1,0 +1,67 @@
+{{- if .Values.capacityCheck.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "garage.name" . }}-capacity-check
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "garage.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.capacityCheck.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.capacityCheck.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.capacityCheck.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            {{- include "garage.labels" . | nindent 12 }}
+        spec:
+          restartPolicy: OnFailure
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: capacity-check
+              image: "{{ .Values.capacityCheck.image.repository }}:{{ .Values.capacityCheck.image.tag }}"
+              command: ["/bin/sh", "-c"]
+              # metadata_dir/data_dir はいずれも thin LV / sparse zvol 上にあり、PVC の
+              # storage 要求値は下位の記憶装置に強制されない (要件 28.14)。実際の空き容量を
+              # 直接 df で見て、閾値超過時に Job を失敗させることで検知可能な状態にする。
+              args:
+                - |
+                  set -e
+                  threshold={{ .Values.capacityCheck.thresholdPercent }}
+                  status=0
+                  for path in /var/lib/garage/meta /var/lib/garage/data; do
+                    usage=$(df -P "$path" | awk 'NR==2 { gsub("%","",$5); print $5 }')
+                    echo "${path}: ${usage}% used (threshold ${threshold}%)"
+                    if [ "$usage" -ge "$threshold" ]; then
+                      echo "WARNING: ${path} usage ${usage}% >= ${threshold}%"
+                      status=1
+                    fi
+                  done
+                  exit $status
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              resources:
+                {{- toYaml .Values.capacityCheck.resources | nindent 16 }}
+              volumeMounts:
+                - name: metadata
+                  mountPath: /var/lib/garage/meta
+                  readOnly: true
+                - name: data
+                  mountPath: /var/lib/garage/data
+                  readOnly: true
+          volumes:
+            - name: metadata
+              persistentVolumeClaim:
+                claimName: garage-metadata-pvc
+            - name: data
+              persistentVolumeClaim:
+                claimName: garage-data-pvc
+{{- end }}

@@ -1,0 +1,25 @@
+---
+# Terminal Gateway の /api/ ホスト名 (devworkspaces.fickledev.com) 専用の forward auth。
+# 共通の forward-auth (apps/common/middlewares.yaml) との違いは Authorization を判定
+# ワークロードへ渡すことだけで、oauth2-proxy 側の --skip-jwt-bearer-tokens が効くのは
+# この経路に限られる。Bearer JWT の素通しをこのホスト名に閉じ込めているのはこの分割で、
+# oauth2-proxy 自体にホスト単位の認可設定は無い。
+#
+# 判定ワークロードの応答をそのまま返す (error-redirect を重ねない) ため、欠落・不正・
+# 期限切れトークンはログイン画面へのリダイレクトではなく拒否として返る。トークンを持つ
+# 非対話クライアントに HTML のログイン画面を返さないための構成。
+#
+# Cookie は渡さない: /api/ の認可は Bearer のみで成立させ、ブラウザのセッション Cookie が
+# 意図せず API 面の認可に流用されないようにする。
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: forward-auth-bearer
+  namespace: oauth2-proxy
+spec:
+  forwardAuth:
+    address: http://oauth2-proxy.oauth2-proxy.svc.cluster.local:4180/oauth2/auth
+    authRequestHeaders:
+      - Authorization
+    authResponseHeaders:
+      - X-Auth-Request-Preferred-Username

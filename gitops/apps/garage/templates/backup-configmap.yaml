@@ -1,0 +1,42 @@
+{{- if .Values.backup.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "garage.name" . }}-backup-script
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "garage.labels" . | nindent 4 }}
+data:
+  backup.sh: |
+    #!/bin/sh
+    set -e
+    DATE=$(date +%Y%m%d%H%M)
+    BACKUP_DIR="/tmp/garage-backup"
+    BACKUP_FILE="${BACKUP_DIR}/garage-data-${DATE}.tar.gz"
+
+    mkdir -p ${BACKUP_DIR}
+
+    echo "--- Starting Garage backup at $(date) ---"
+    
+    # Check if rclone config exists
+    if [ ! -f /etc/rclone/rclone.conf ]; then
+      echo "Error: rclone config not found at /etc/rclone/rclone.conf"
+      exit 1
+    fi
+
+    echo "Compressing Garage data from /var/lib/garage..."
+    # --exclude は必要に応じて追加してください
+    tar -czf ${BACKUP_FILE} -C /var/lib/garage .
+
+    echo "Uploading backup to remote: {{ .Values.backup.remotePath }}"
+    # --progress を追加して進捗を表示 (ログに残る)
+    rclone --config /etc/rclone/rclone.conf copy ${BACKUP_FILE} {{ .Values.backup.remotePath }} --progress
+
+    echo "Cleaning up remote backups older than {{ .Values.backup.retentionDays }}..."
+    rclone --config /etc/rclone/rclone.conf delete {{ .Values.backup.remotePath }} --min-age {{ .Values.backup.retentionDays }}
+
+    echo "Cleaning up local temporary files..."
+    rm -rf ${BACKUP_DIR}
+
+    echo "--- Backup completed successfully at $(date) ---"
+{{- end }}

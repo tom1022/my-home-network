@@ -1,0 +1,213 @@
+---
+# 段の順序と失敗時の扱いは scripts/backup-*.sh。1〜4 は失敗しても 0 で終え、
+# 保守モードの解除 (段 4) を必ず走らせる。段 5 (本体のコンテナ) が結果を非 0 で返す。
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nextcloud-backup
+  namespace: nextcloud
+spec:
+  # 仮の時刻 (PBS の 04:30 と重ねない)。
+  schedule: "0 3 * * *"
+  timeZone: Asia/Tokyo
+  suspend: false
+  concurrencyPolicy: Forbid
+  # 遅れて日中に始めない。
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/hostname: k3s-agent-z440
+          initContainers:
+            # restic の公式イメージは rclone を含まない。
+            - name: copy-rclone
+              image: rclone/rclone:1.66.0@sha256:a693c46a6b8b7585f77ffb439b5727cb192f0b865f3da66efbc049e6ef1c5c4c
+              command: ["cp", "/usr/local/bin/rclone", "/tools/rclone"]
+              volumeMounts:
+                - name: tools
+                  mountPath: /tools
+            # html/ のコードと同じ版でなければ occ が動かないため、Deployment のイメージと揃える。
+            - name: maintenance-on
+              image: nextcloud:35.0.2-apache@sha256:d88929dc8386420b8963f86cabb667fdaf733eef9dcf8fc98e226801a32c023c
+              command: ["/bin/sh", "/scripts/backup-1-maintenance-on.sh"]
+              securityContext:
+                runAsUser: 33
+                runAsGroup: 33
+              env: &ncenv
+                - name: NC_secret
+                  valueFrom:
+                    secretKeyRef:
+                      name: nextcloud-secrets
+                      key: NEXTCLOUD_SECRET
+                - name: NC_passwordsalt
+                  valueFrom:
+                    secretKeyRef:
+                      name: nextcloud-secrets
+                      key: NEXTCLOUD_PASSWORDSALT
+                - name: NC_dbpassword
+                  valueFrom:
+                    secretKeyRef:
+                      name: nextcloud-secrets
+                      key: NEXTCLOUD_DB_PASSWORD
+              volumeMounts: &ncmounts
+                - name: storage
+                  subPath: html
+                  mountPath: /var/www/html
+                - name: storage
+                  subPath: data
+                  mountPath: /media/hdd0
+                - name: scripts
+                  mountPath: /scripts
+                - name: state
+                  mountPath: /state
+              # 仮値。
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 256Mi
+                limits:
+                  memory: 512Mi
+            - name: pg-dump
+              image: ghcr.io/cloudnative-pg/postgresql:17.11-system-trixie
+              command: ["/bin/sh", "/scripts/backup-2-pg-dump.sh"]
+              # dump/ は root 所有の hostPath 配下。
+              securityContext:
+                runAsUser: 0
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: nextcloud-db-credentials
+                      key: password
+              volumeMounts:
+                - name: storage
+                  subPath: dump
+                  mountPath: /dump
+                - name: scripts
+                  mountPath: /scripts
+                - name: state
+                  mountPath: /state
+              # 仮値。
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 512Mi
+            - name: restic-home
+              image: restic/restic:0.19.1@sha256:9940e6c7421ab3a21ee9fdc4e91596d04c792b600d31b102696c75cbf3ac4481
+              command: ["/bin/sh", "/scripts/backup-3-restic-home.sh"]
+              securityContext:
+                runAsUser: 0
+              env:
+                # false の間は宅内への取得と宅外への copy を行わない。
+                - name: HOME_REPO_READY
+                  value: "true"
+                - name: RESTIC_CACHE_DIR
+                  value: /state/restic-cache
+              volumeMounts:
+                - name: storage
+                  subPath: html
+                  mountPath: /var/www/html
+                  readOnly: true
+                - name: storage
+                  subPath: data
+                  mountPath: /media/hdd0
+                  readOnly: true
+                - name: storage
+                  subPath: dump
+                  mountPath: /dump
+                  readOnly: true
+                - name: home-backup
+                  mountPath: /backup
+                - name: scripts
+                  mountPath: /scripts
+                - name: state
+                  mountPath: /state
+              # 仮値。
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 512Mi
+                limits:
+                  memory: 2Gi
+            - name: maintenance-off
+              image: nextcloud:35.0.2-apache@sha256:d88929dc8386420b8963f86cabb667fdaf733eef9dcf8fc98e226801a32c023c
+              command: ["/bin/sh", "/scripts/backup-4-maintenance-off.sh"]
+              securityContext:
+                runAsUser: 33
+                runAsGroup: 33
+              env: *ncenv
+              volumeMounts: *ncmounts
+              # 仮値。
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 256Mi
+                limits:
+                  memory: 512Mi
+          containers:
+            - name: offsite
+              image: restic/restic:0.19.1@sha256:9940e6c7421ab3a21ee9fdc4e91596d04c792b600d31b102696c75cbf3ac4481
+              command: ["/bin/sh", "/scripts/backup-5-offsite.sh"]
+              env:
+                - name: HOME_REPO_READY
+                  value: "true"
+                - name: RESTIC_CACHE_DIR
+                  value: /state/restic-cache
+                - name: OFFSITE_RESTIC_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: nextcloud-backup-secrets
+                      key: RESTIC_PASSWORD
+                # 4 TB の 85% (仮)。
+                - name: OFFSITE_LIMIT_BYTES
+                  value: "3400000000000"
+              volumeMounts:
+                - name: home-backup
+                  mountPath: /backup
+                - name: rclone-config
+                  mountPath: /etc/rclone
+                  readOnly: true
+                - name: tools
+                  mountPath: /tools
+                - name: scripts
+                  mountPath: /scripts
+                - name: state
+                  mountPath: /state
+              # 仮値。
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 512Mi
+                limits:
+                  memory: 2Gi
+          volumes:
+            - name: storage
+              persistentVolumeClaim:
+                claimName: nextcloud-pvc
+            # subPath にしない: 未マウントだと kubelet が rootfs 上に subPath を作って Pod が起動してしまう。
+            # ディスクが載っているかは scripts/home-disk.sh が各段で確かめる。
+            - name: home-backup
+              persistentVolumeClaim:
+                claimName: nextcloud-backup-pvc
+            - name: rclone-config
+              secret:
+                secretName: nextcloud-backup-secrets
+                items:
+                  - key: rclone.conf
+                    path: rclone.conf
+            - name: scripts
+              configMap:
+                name: nextcloud-backup-scripts
+                defaultMode: 0755
+            - name: state
+              emptyDir: {}
+            - name: tools
+              emptyDir: {}

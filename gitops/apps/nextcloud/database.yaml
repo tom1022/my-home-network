@@ -1,0 +1,39 @@
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: nextcloud-db
+  namespace: nextcloud
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  instances: 1
+  # オペレーターの既定は 18。Nextcloud の変換先は 17 に固定する。
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.11-system-trixie
+
+  # requests は実測の定常値 (550Mi) の約 1.4 倍。limits は shared_buffers と変換直後の page cache の余裕。
+  resources:
+    requests:
+      cpu: 50m
+      memory: 768Mi
+    limits:
+      memory: 1Gi
+
+  storage:
+    # 仮値。local-path は容量を強制しない。
+    size: 10Gi
+    storageClass: local-path
+
+  affinity:
+    nodeSelector:
+      kubernetes.io/hostname: k3s-agent-z440
+
+  # backup: は意図的に設定しない。退避は BackupJob の pg_dump だけで行う。
+
+  bootstrap:
+    initdb:
+      database: nextcloud
+      owner: nextcloud
+      # CNPG の乱数ではなく Infisical 由来の値を使い、作り直しても config.php と食い違わせない。
+      secret:
+        name: nextcloud-db-credentials

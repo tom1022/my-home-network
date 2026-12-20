@@ -1,0 +1,22 @@
+---
+# 任意経路 (統合開発環境) の到達点。Pod CIDR を tailnet へ広告する subnet router を
+# 1 台だけ立て、開発者の手元からワークスペース Pod の sshd へ直接届かせる (4.7)。
+# ワークスペースごとのデバイス登録は行わないため、払い出し・破棄を繰り返しても
+# tailnet 上の登録数はこの 1 台のまま変わらない (4.4/4.5)。
+apiVersion: tailscale.com/v1alpha1
+kind: Connector
+metadata:
+  name: devplatform-subnet-router
+  labels:
+    app.kubernetes.io/name: devplatform-subnet-router
+spec:
+  hostname: {{ .Values.subnetRouter.hostname }}
+  tags:
+{{- range .Values.subnetRouter.tags }}
+    - {{ . | quote }}
+{{- end }}
+  subnetRouter:
+    advertiseRoutes:
+{{- range .Values.subnetRouter.advertiseRoutes }}
+      - {{ . | quote }}
+{{- end }}

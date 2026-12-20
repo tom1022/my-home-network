@@ -1,0 +1,27 @@
+# 上流は config.yaml を $HERMES_HOME/config.yaml でしか読まず、別パスを指す設定を持たない。
+# HERMES_HOME はセッションもメモリもスキルも抱える単一ディレクトリなので PVC 側に固定
+# するほかなく、この ConfigMap を直接そこへマウントできない。StatefulSet の初期化で
+# PVC 上へ複製し、マニフェストを唯一の変更元に保つ (17.1/19.3)。上流は起動時に
+# config.yaml へスキーマ移行を書き戻し、エージェント自身も設定を編集しうるが、
+# 複製が毎回の起動で走るためリポジトリ側の内容が常に勝つ。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hermes-agent-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: hermes-agent
+data:
+  config.yaml: |
+    # 推論バックエンド (6.12/18.5)。API キーは env ANTHROPIC_API_KEY で渡す。
+    model:
+      provider: {{ .Values.inference.provider }}
+      default: {{ .Values.inference.model | quote }}
+    {{- if .Values.codingSkills.enabled }}
+    # 外部スキルの走査根。上流はここを $HERMES_HOME/skills と同じ
+    # <dir>/<category>/<skill>/SKILL.md として辿るため、マウント先は
+    # /opt/skills/devplatform/<skill>/SKILL.md になる。
+    skills:
+      external_dirs:
+        - /opt/skills
+    {{- end }}

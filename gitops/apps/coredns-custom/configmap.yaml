@@ -1,0 +1,36 @@
+---
+# 要件3.5/5.3: k3s標準のCoreDNSカスタム拡張点 (Corefileのimport /etc/coredns/custom/*.override、
+# coredns Deploymentがconfigmap/coredns-customを名前決め打ちでoptionalマウント済み)。
+# ldaps.kanidm.fickledev.comをKanidmのClusterIPへクラスタ全体で解決させる。
+#
+# 経緯: mailbox/deployment.yamlのPodにhostAliasesを足す案を先に試したが、
+# Dovecotの内部LDAPクライアント(非同期dns-client、glibcのgetaddrinfo/nsswitchを
+# 経由しない)は/etc/hostsを見ず、doveadm auth testがinternal auth failure /
+# temp_failで失敗した(getent hosts・openssl s_clientはhostAliasesだけで解決できて
+# いたため、問題はPod単位の名前解決ではなくDovecot固有のリゾルバだった)。CoreDNS側で
+# 実際のDNS応答として解決させることで、リゾルバの実装によらず解決するようにする。
+#
+# KanidmのSAN (kanidm.fickledev.com / ldaps.kanidm.fickledev.com) と一致するホスト名を
+# クラスタ内アドレスへ静的に固定する点は、VPS側のvps_static_dns_overrides
+# (iac-hygiene-remediation) と同じ発想をk8sネイティブな手段で再現したもの。
+#
+# .override (メインのServer Block内へimport) ではなく .server (トップレベルへ
+# 独立したServer Blockとしてimport) を使う。メインのCorefileは既に
+# `hosts /etc/coredns/NodeHosts {...}` を持ち、同一Server Block内でhostsプラグインを
+# 2重に使うと "this plugin can only be used once per Server Block" でreloadそのものが
+# 失敗する (実機で確認済み、reload失敗時は直前の設定のまま無言で動き続けるため
+# 検知しにくい)。ゾーン専用の独立したServer Blockに分離することで回避する。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  mailbox.server: |
+    ldaps.kanidm.fickledev.com:53 {
+      hosts {
+        10.43.86.123 ldaps.kanidm.fickledev.com
+        fallthrough
+      }
+      forward . /etc/resolv.conf
+    }

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "garage.name" . }}-dashboard
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ include "garage.name" . }}-dashboard
+spec:
+  selector:
+    app: {{ include "garage.name" . }}-dashboard
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+  type: ClusterIP

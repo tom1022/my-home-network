@@ -1,0 +1,43 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "garage.name" . }}-setup
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      serviceAccountName: {{ include "garage.name" . }}-setup-sa
+      containers:
+        - name: setup
+          # Bitnami の無料枠は latest のみ配布しバージョン別タグを持たない (kubectl v1.37.0 相当)。
+          # タグでの固定ができないためダイジェストで固定する。
+          image: bitnami/kubectl@sha256:e0fcb25c485a8ad0665d0dd4b4a67cefb6baee32b0e3b19f54f1b468c49c1ed5
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "Waiting for Garage server pod to be ready..."
+              kubectl wait -n {{ .Release.Namespace }} pod -l app={{ include "garage.name" . }} --for=condition=Ready --timeout=120s
+              echo "Garage server pod is ready!"
+              
+              GARAGE_POD=$(kubectl get pods -n {{ .Release.Namespace }} -l app={{ include "garage.name" . }} -o name | head -n 1)
+              
+              echo "Checking and initializing cluster layout..."
+              NODE_ID=$(kubectl exec -n {{ .Release.Namespace }} $GARAGE_POD -- /garage -c /etc/garage.toml status | grep 'NO ROLE ASSIGNED' | awk '{print $1}')
+              if [ -n "$NODE_ID" ]; then
+                echo "Assigning role to node $NODE_ID..."
+                kubectl exec -n {{ .Release.Namespace }} $GARAGE_POD -- /garage -c /etc/garage.toml layout assign $NODE_ID -z dc1 -c 10G -t default || true
+                kubectl exec -n {{ .Release.Namespace }} $GARAGE_POD -- /garage -c /etc/garage.toml layout apply --version 1 || true
+              fi
+
+              echo "Creating initial buckets on $GARAGE_POD..."
+              {{- range .Values.buckets }}
+              kubectl exec -n {{ $.Release.Namespace }} $GARAGE_POD -- /garage -c /etc/garage.toml bucket create {{ .name }} || echo "bucket {{ .name }} already exists"
+              {{- end }}
+
+              echo "Setup complete."
+      restartPolicy: OnFailure
+  backoffLimit: 3

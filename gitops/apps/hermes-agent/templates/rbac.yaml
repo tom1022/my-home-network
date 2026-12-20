@@ -1,0 +1,64 @@
+{{- if .Values.codingSkills.enabled }}
+---
+# ワークスペース操作専用の ServiceAccount (14.1)。Pod がこれを mount するため
+# Release.Namespace に置き、権限は下の Role でワークスペース専用 namespace に束縛する。
+# devplatform 側の devplatform-workspace-operator を共用しないのは、Secret 全般や
+# StatefulSet/IngressRoute の書き換えまで持つ制御プレーン用の権限であり、Hermes Agent に
+# 必要な範囲を超えるため (14.2)。
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.codingSkills.serviceAccountName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: hermes-agent
+---
+# ClusterRole を作らず namespace 束縛の Role だけを与える (14.2)。付与するのは
+# 「依頼をワークスペースへ引き渡し、セッションの状態を見る」ために要る動詞に限る。
+# 実体 (StatefulSet/PVC/Secret/IngressRoute) の生成は制御プレーンの仕事なので含めない。
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Values.codingSkills.serviceAccountName }}
+  namespace: {{ .Values.codingSkills.workspaceNamespace }}
+  labels:
+    app.kubernetes.io/name: hermes-agent
+rules:
+  - apiGroups: ["devplatform.fickledev.com"]
+    resources: ["workspaces"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["devplatform.fickledev.com"]
+    resources: ["workspaces/status", "workspacetemplates"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["devplatform.fickledev.com"]
+    resources: ["taskrequests"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["devplatform.fickledev.com"]
+    resources: ["taskrequests/status"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list"]
+  # セッションへは Pod 内で実行するコマンド経由でしか到達しない。Hermes Agent の
+  # namespace は NetworkPolicy 上ワークスペースの 8787 番へ到達できず、この動詞が
+  # 6.9/19.7 を満たす唯一の経路になる。
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Values.codingSkills.serviceAccountName }}
+  namespace: {{ .Values.codingSkills.workspaceNamespace }}
+  labels:
+    app.kubernetes.io/name: hermes-agent
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.codingSkills.serviceAccountName }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: {{ .Values.codingSkills.serviceAccountName }}
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}

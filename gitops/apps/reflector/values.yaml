@@ -1,0 +1,10 @@
+---
+reflector:
+  # 実測値 (kubectl top, 2026-09-03): 1m/94-113Mi (増加傾向あり)。メモリは
+  # requests==limits、CPU は requests のみ (要件 10.1)。
+  resources:
+    requests:
+      cpu: "20m"
+      memory: "256Mi"
+    limits:
+      memory: "256Mi"

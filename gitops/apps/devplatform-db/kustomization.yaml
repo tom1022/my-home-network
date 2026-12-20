@@ -1,0 +1,17 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - cluster.yaml
+configMapGenerator:
+  # Workspace Controller (task 2.2/2.5) が新規データベース作成前にこの上限値と
+  # 使用中ストレージ量を比較し、上限到達時は作成を拒否する。判定ロジック自体は
+  # Controller 側の責務であり、ここでは参照点となる値の置き場所のみを用意する。
+  # 値は cluster.yaml の spec.storage.size 以下になるよう運用者が配備時に設定する。
+  - name: devplatform-db-quota
+    namespace: devplatform-db
+    literals:
+      - TOTAL_STORAGE_LIMIT_BYTES=53687091200 # 50Gi (デフォルト、運用者が上書きする)
+generatorOptions:
+  disableNameSuffixHash: true

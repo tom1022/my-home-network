@@ -1,0 +1,131 @@
+# 宅外の最初の世代。保守モードには触れない (Live のまま取る)。
+# Job は不変で、ttlSecondsAfterFinished を付けると selfHeal が消えた Job を作り直して再実行する。
+# 失敗したら名前の連番を進める。完了後に宣言から消す。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nextcloud-backup-initial-2
+  namespace: nextcloud
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: k3s-agent-z440
+      initContainers:
+        - name: copy-rclone
+          image: rclone/rclone:1.66.0@sha256:a693c46a6b8b7585f77ffb439b5727cb192f0b865f3da66efbc049e6ef1c5c4c
+          command: ["cp", "/usr/local/bin/rclone", "/tools/rclone"]
+          volumeMounts:
+            - name: tools
+              mountPath: /tools
+        - name: pg-dump
+          image: ghcr.io/cloudnative-pg/postgresql:17.11-system-trixie
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              pg_dump -h nextcloud-db-rw -U nextcloud -d nextcloud -Fc -f /dump/nextcloud.dump.tmp
+              mv /dump/nextcloud.dump.tmp /dump/nextcloud.dump
+          securityContext:
+            runAsUser: 0
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-db-credentials
+                  key: password
+          volumeMounts:
+            - name: storage
+              subPath: dump
+              mountPath: /dump
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+        - name: offsite-init
+          image: restic/restic:0.19.1@sha256:9940e6c7421ab3a21ee9fdc4e91596d04c792b600d31b102696c75cbf3ac4481
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              export PATH=/tools:$PATH
+              restic -r rclone:gdrive:backup/nextcloud cat config >/dev/null || restic -r rclone:gdrive:backup/nextcloud init
+          env: &resticenv
+            - name: RCLONE_CONFIG
+              value: /etc/rclone/rclone.conf
+            - name: RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT
+              value: "true"
+            - name: RESTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-backup-secrets
+                  key: RESTIC_PASSWORD
+            - name: RESTIC_CACHE_DIR
+              value: /state/restic-cache
+          volumeMounts: &resticmounts
+            - name: rclone-config
+              mountPath: /etc/rclone
+              readOnly: true
+            - name: tools
+              mountPath: /tools
+            - name: state
+              mountPath: /state
+      containers:
+        - name: backup
+          image: restic/restic:0.19.1@sha256:9940e6c7421ab3a21ee9fdc4e91596d04c792b600d31b102696c75cbf3ac4481
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              export PATH=/tools:$PATH
+              restic -r rclone:gdrive:backup/nextcloud backup \
+                --host nextcloud \
+                --exclude '/media/hdd0/appdata_*/preview' \
+                /media/hdd0 /var/www/html/config /var/www/html/custom_apps /var/www/html/themes /dump
+          securityContext:
+            runAsUser: 0
+          env: *resticenv
+          volumeMounts:
+            - name: storage
+              subPath: html
+              mountPath: /var/www/html
+              readOnly: true
+            - name: storage
+              subPath: data
+              mountPath: /media/hdd0
+              readOnly: true
+            - name: storage
+              subPath: dump
+              mountPath: /dump
+              readOnly: true
+            - name: rclone-config
+              mountPath: /etc/rclone
+              readOnly: true
+            - name: tools
+              mountPath: /tools
+            - name: state
+              mountPath: /state
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: storage
+          persistentVolumeClaim:
+            claimName: nextcloud-pvc
+        - name: rclone-config
+          secret:
+            secretName: nextcloud-backup-secrets
+            items:
+              - key: rclone.conf
+                path: rclone.conf
+        - name: state
+          emptyDir: {}
+        - name: tools
+          emptyDir: {}

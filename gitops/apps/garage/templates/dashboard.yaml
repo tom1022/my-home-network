@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "garage.name" . }}-dashboard
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ include "garage.name" . }}-dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "garage.name" . }}-dashboard
+  template:
+    metadata:
+      labels:
+        app: {{ include "garage.name" . }}-dashboard
+    spec:
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: dashboard
+          image: "{{ .Values.dashboard.image.repository }}:{{ .Values.dashboard.image.tag }}"
+          ports:
+            - containerPort: {{ .Values.dashboard.port }}
+              name: http
+          env:
+            # PORT がないと garage-webui は既定の 3909 で待ち受け、
+            # containerPort/Service/Ingress が前提とする値とズレて疎通不能になる。
+            - name: PORT
+              value: {{ .Values.dashboard.port | quote }}
+            - name: GARAGE_ADMIN_API_ENDPOINT
+              value: "http://{{ include "garage.name" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.adminPort }}"
+            - name: GARAGE_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: admin-token
+          volumeMounts:
+            - name: config
+              mountPath: /etc/garage.toml
+              subPath: garage.toml
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            {{- toYaml .Values.dashboard.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.dashboard.resources | nindent 12 }}
+      volumes:
+        - name: config
+          secret:
+            secretName: {{ .Values.secretName }}

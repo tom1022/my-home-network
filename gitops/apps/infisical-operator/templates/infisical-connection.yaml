@@ -1,0 +1,9 @@
+apiVersion: secrets.infisical.com/v1beta1
+kind: InfisicalConnection
+metadata:
+  name: infisical
+  namespace: {{ .Release.Namespace }}
+spec:
+  # Infisical Cloud のベースドメイン。operator が内部で /api/v4/... を付与するため、
+  # ここに /api を含めると二重になり secrets-operator の v4 API が 404 を返す（実機検証済み）。
+  address: https://app.infisical.com

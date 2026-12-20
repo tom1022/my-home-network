@@ -1,0 +1,17 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: code-server-home
+  namespace: code-server
+  annotations:
+    # 作業ツリーと設定を保持する唯一のボリューム。ApplicationSet の automated.prune や
+    # Application 削除で消えないよう、他の実データ PVC と同じ組み合わせで保護する。
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 20Gi

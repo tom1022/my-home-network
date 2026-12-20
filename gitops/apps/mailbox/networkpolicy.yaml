@@ -1,0 +1,30 @@
+---
+# NetworkPolicyをdovecot Podに適用するとIngressが既定denyに切り替わる。
+# portはPodの実ポート(NetworkPolicyPortはPodのnamed portを直接参照できる。
+# service.yamlのnodePort番号ではなくcontainerPortのname/番号で判定される)を
+# 名前で指定する。imaps(31993)とlmtp(31024)を、tailnet CGNATレンジ
+# (100.64.0.0/10)とクラスタ内Pod CIDR(10.42.0.0/16、5.3のクラスタ内LDAPS
+# bind等)からのみ許可する。kanidm-ldaps-tailnet-only
+# (apps/kanidm/networkpolicy.yaml) と同じ形。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mailbox-tailnet-only
+  namespace: mailbox
+spec:
+  podSelector:
+    matchLabels:
+      app: dovecot
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: imaps
+        - protocol: TCP
+          port: lmtp
+      from:
+        - ipBlock:
+            cidr: 100.64.0.0/10
+        - ipBlock:
+            cidr: 10.42.0.0/16

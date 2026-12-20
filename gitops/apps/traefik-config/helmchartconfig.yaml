@@ -1,0 +1,47 @@
+---
+# namespace は ApplicationSet の規則 ({{path.basename}} = traefik-config) に従わせず、
+# k3s が同梱 chart に値を重ねる kube-system 固定とする (cluster-issuer と同じ事情)。
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    logs:
+      access:
+        enabled: true
+    ports:
+      # cloud.fickledev.com 専用。VPS の HAProxy が PROXY protocol v2 付きで
+      # tailnet 経由で届ける接続だけを受ける。既存の web / websecure には触れない。
+      nextcloud:
+        port: 8444
+        exposedPort: 8444
+        # 既定の LoadBalancer Service には出さず、additionalServices.nextcloud
+        # (traefik-nextcloud) だけに出す。
+        expose:
+          default: false
+          nextcloud: true
+        nodePort: 30443
+        protocol: TCP
+        tls:
+          enabled: true
+        proxyProtocol:
+          trustedIPs:
+            - 100.109.6.7/32
+        # 利用者のアドレスは PROXY protocol で得る。外から届いた X-Forwarded-* は信頼しない。
+        forwardedHeaders:
+          trustedIPs: []
+        # 0 は無制限。大きなファイルの転送中に切れないよう、既定値と同じ値を明示する。
+        transport:
+          respondingTimeouts:
+            readTimeout: 0
+            writeTimeout: 0
+            idleTimeout: 180s
+    service:
+      additionalServices:
+        nextcloud:
+          type: NodePort
+          spec:
+            # Traefik の Pod が載るノードだけが応答し、送信元アドレスを保つ。
+            externalTrafficPolicy: Local

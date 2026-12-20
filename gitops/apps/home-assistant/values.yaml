@@ -1,0 +1,115 @@
+---
+home-assistant:
+  replicaCount: 1
+
+  service:
+    type: LoadBalancer
+
+  ingress:
+    enabled: true
+    hosts:
+      - host: &haHostname ha.fickledev.com
+        paths:
+          - path: /
+            pathType: Prefix
+    annotations:
+      kubernetes.io/ingress.class: "traefik"
+      traefik.ingress.kubernetes.io/router.middlewares: "argocd-forward-auth-chain@kubernetescrd"
+    tls:
+      - hosts:
+          - *haHostname
+        secretName: tls-fickledev-com
+
+  # コンパニオンアプリは /api 配下 (REST・/api/websocket・/api/webhook/<id>) を HA 自身が
+  # 発行した長期アクセストークンで直接叩き、oauth2-proxy のセッションクッキーを持たない
+  # (ブラウザの OIDC リダイレクトを経由しない)。forward-auth-chain を適用すると
+  # 401/リダイレクトで疎通が壊れるため、この経路だけ既存の local-whitelist のみに留める
+  # (要件 26.26: 適用除外を定義として持つ)。ブラウザ経由の初回ログイン (webview) は "/" 側の
+  # forward-auth-chain を通過できるので、HA 内蔵認証との二重化は "/" 側で成立する。
+  additionalIngresses:
+    - name: companion-app
+      annotations:
+        kubernetes.io/ingress.class: "traefik"
+        traefik.ingress.kubernetes.io/router.middlewares: "argocd-local-whitelist@kubernetescrd"
+      tls:
+        - hosts:
+            - *haHostname
+          secretName: tls-fickledev-com
+      rules:
+        - host: *haHostname
+          paths:
+            - path: /api
+              pathType: Prefix
+
+  persistence:
+    enabled: true
+    accessMode: ReadWriteOnce
+    size: 10Gi
+
+  # 実測値 (kubectl top, 2026-09-03): 1-3m/667-668Mi。連携統合の追加でメモリ使用量が
+  # 増える余地が大きいため他ワークロードより広めの余裕を取る。メモリは
+  # requests==limits、CPU は requests のみ (要件 10.1)。
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "1024Mi"
+    limits:
+      memory: "1024Mi"
+
+  # volumeClaimTemplates は StatefulSet 作成後に変更できない (K8s API が拒否する)。
+  # 保護アノテーションは StatefulSet 本体の annotations に付与し、そちらを Git からの削除・
+  # Application 削除の対象として保護する。
+  statefulSetAnnotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+
+  configuration:
+    enabled: true
+    trusted_proxies:
+      - 10.0.0.0/8
+      - 10.42.0.0/16
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 127.0.0.0/8
+    # チャート既定値 (mikefarah/yq:4) はメジャー固定の可変タグのため上書きする。
+    initContainer:
+      image: mikefarah/yq:4.53.6@sha256:cfc4eee658595834ef304eadb0c3ea721f3b7cb6404ad8b7cb909cc5b5145b23
+
+  # コンテナはイメージ内で root (uid=0/gid=0) 固定で動作するため runAsNonRoot は付与しない。
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
+
+  # readOnlyRootFilesystem は付与しない: go2rtc のソケットや uv のロックファイルなど
+  # /config 以外 (/tmp) にも書き込みが確認されている。
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+  # resources は付与しない: 既に配置済みならほぼ即終了するワンショットで、Pod の QoS は
+  # 後続の home-assistant コンテナの requests により BestEffort から外れる。
+  # チャートが実際に参照するキーは initContainers (extraInitContainers は typo で無効)。
+  # PVC 上の /config/custom_components/hacs が既に存在する場合はスキップする: HACS は
+  # 手動導入分がここに永続化済みであり、Pod 再作成のたびに走る init を無条件展開にすると
+  # 導入済み設定を破壊しうる。イメージは latest ではなくダイジェスト固定。
+  initContainers:
+    - name: install-hacs
+      image: alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+      command:
+        - /bin/sh
+        - -ec
+        - |
+          if [ -f /config/custom_components/hacs/manifest.json ]; then
+            exit 0
+          fi
+          apk add --no-cache curl unzip >/dev/null
+          mkdir -p /config/custom_components/hacs
+          curl -fsSL -o /tmp/hacs.zip https://github.com/hacs/integration/releases/download/2.0.5/hacs.zip
+          # release tag だけでは配布物の再現性を保証しないため、内容ハッシュで固定する。
+          echo "97be6b824a4f38e683728cc6dd72367f6b8bad0a43428b1b3b987a3087adf413  /tmp/hacs.zip" | sha256sum -c -
+          unzip -oq /tmp/hacs.zip -d /config/custom_components/hacs
+          rm -f /tmp/hacs.zip
+      volumeMounts:
+        - name: home-assistant
+          mountPath: /config

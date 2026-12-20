@@ -1,0 +1,21 @@
+---
+# Redis は認証を持たないため、同じ namespace の Pod からの接続だけを許す。
+# DB (CNPG) には掛けない: オペレーターが cnpg-system から TCP 8000 で各インスタンスに
+# 届く必要があり、ingress の既定拒否に切り替わると管理が止まる。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nextcloud-redis-namespace-only
+  namespace: nextcloud
+spec:
+  podSelector:
+    matchLabels:
+      app: nextcloud-redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: redis

@@ -1,0 +1,134 @@
+---
+replicaCount: 1
+# infisical-secret.yaml と infisical-backup-secret.yaml の InfisicalStaticSecret が共有する
+# projectId / environmentSlug / secretPath / infisicalAuthRef の単一の定義箇所。
+infisical:
+  projectId: "59f7eabf-94e5-49d0-85ed-975dfdf27f11"
+  environmentSlug: prod
+  secretPath: "/"
+  authRef:
+    name: infisical-machine-identity
+    namespace: infisical-operator
+image:
+  repository: dxflrs/garage
+  tag: "v2.2.0"
+  pullPolicy: IfNotPresent
+secretName: garage-secrets
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  readOnlyRootFilesystem: true
+# 実測値 (kubectl top, 2026-09-03): 1m/27Mi。メモリは requests==limits、
+# CPU は requests のみ (要件 10.1)。
+resources:
+  requests:
+    cpu: "20m"
+    memory: "128Mi"
+  limits:
+    memory: "128Mi"
+pvc:
+  enabled: true
+  name: garage-pvc
+  storageClass: local-path
+  size: 10Gi
+service:
+  type: ClusterIP
+  s3Port: 3900
+  rpcPort: 3901
+  adminPort: 3903
+dashboard:
+  enabled: true
+  image:
+    repository: khairul169/garage-webui
+    tag: "1.1.0@sha256:17c793551873155065bf9a022dabcde874de808a1f26e648d4b82e168806439c"
+  port: 8080
+  # garage-webui (FROM scratch, USER 指定なし) は root で動くため runAsNonRoot は付与しない。
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+  # 実測値 (kubectl top, 2026-09-03): 1m/8Mi。メモリは requests==limits、
+  # CPU は requests のみ (要件 10.1)。
+  resources:
+    requests:
+      cpu: "10m"
+      memory: "32Mi"
+    limits:
+      memory: "32Mi"
+# metadata_dir/data_dir 用の静的 PV (templates/pv-storage.yaml) は
+# k3s-agent-z440 のディスクを hostPath で直接指す。local ボリュームと違い
+# hostPath はスケジューラに node 制約を伝えないため、ここで明示的に固定する。
+nodeSelector:
+  kubernetes.io/hostname: k3s-agent-z440
+
+buckets:
+  - name: default-bucket
+  # ワークスペースの作業内容の退避先。apps/devplatform の
+  # workspaceTemplate.evacuation.bucket と一致させる。
+  - name: workspace
+
+# metadata_dir/data_dir はいずれも実容量に対する要求を下位の記憶装置 (thin LV /
+# sparse zvol) に強制しない構成 (PVC の storage 要求値は名目値)。そのため枯渇を
+# 検知する手段を別に持つ必要があり、定期的に df を実行して閾値超過時に Job を
+# 失敗させる (kubectl get jobs / CronJob の実行履歴で検知できる)。
+capacityCheck:
+  enabled: true
+  schedule: "0 * * * *"
+  image:
+    repository: busybox
+    tag: "1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
+  thresholdPercent: 85
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  resources:
+    requests:
+      cpu: "5m"
+      memory: "16Mi"
+    limits:
+      memory: "16Mi"
+
+backup:
+  enabled: true
+  schedule: "0 */4 * * *"
+  image:
+    repository: rclone/rclone
+    tag: "1.66.0@sha256:a693c46a6b8b7585f77ffb439b5727cb192f0b865f3da66efbc049e6ef1c5c4c"
+  secretName: garage-backup-secrets
+  encryptionPasswordSecretKey: "encryption-password"
+  rcloneConfigSecretKey: "rclone.conf"
+  remotePath: "gdrive:backup/garage"
+  retentionDays: "2d"
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  ttlSecondsAfterFinished: 86400
+  # 実測値 (kubectl top, 2026-09-03、CronJob からの手動 Job 実行による実測):
+  # tar+gzip 圧縮時に CPU が短時間 1 コア超までバーストし、以降の rclone
+  # アップロード中は 30-40m/44-60Mi で安定。CPU に上限を設けない方針
+  # (要件 10.1) のためバースト自体はスロットリングされない。
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      memory: "128Mi"
+# この Ingress は dashboard (UI) のみを指す (templates/ingress.yaml のバックエンドは
+# garage-dashboard 固定)。S3 API (port 3900) は Ingress を持たず ClusterIP のみで
+# 到達可能 (garage.garage.svc.cluster.local:3900、postgres の CNPG バックアップ等が
+# クラスタ内から直接使う) なため、forward-auth-chain を追加しても署名検証には影響しない
+# (要件 26.24: S3 API パスを forward auth の適用対象に含めない)。
+ingress:
+  enabled: true
+  host: garage.fickledev.com
+  className: traefik
+  entryPoints:
+    - web
+    - websecure
+  tls:
+    enabled: true
+    secretName: tls-fickledev-com
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: argocd-forward-auth-chain@kubernetescrd,garage-garage-headers@kubernetescrd

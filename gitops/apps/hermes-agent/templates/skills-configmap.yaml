@@ -1,0 +1,21 @@
+{{- if .Values.codingSkills.enabled }}
+{{- /*
+skills/<skill-name>/SKILL.md を 1 つ置くだけで能力が 1 つ増える形にしてある。ConfigMap の
+キーはスラッシュを含められないため 1 スキル 1 ConfigMap とし、マウント先のディレクトリ名で
+スキルを名乗らせる (上流はスキルの同一性をディレクトリ名で決める)。
+*/}}
+{{- range $path, $_ := .Files.Glob "skills/*/SKILL.md" }}
+{{- $skill := base (dir $path) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hermes-agent-skill-{{ $skill }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: hermes-agent
+data:
+  SKILL.md: |
+{{ $.Files.Get $path | indent 4 }}
+{{- end }}
+{{- end }}

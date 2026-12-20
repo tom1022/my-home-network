@@ -1,0 +1,6 @@
+dependencies:
+- name: reflector
+  repository: https://emberstack.github.io/helm-charts
+  version: 7.1.262
+digest: sha256:cdeae9d4e2b9d23254568deaf45ef36490037c262e3f69846eae348c905decb9
+generated: "2026-09-02T15:13:45.98446197+09:00"

@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "garage.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ include "garage.name" . }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: {{ include "garage.name" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "garage.name" . }}
+    spec:
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: garage
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Image dxos/garage usually has garage in the path.
+          # We provide the config file path explicitly.
+          command: ["/garage", "server"]
+          ports:
+            - containerPort: {{ .Values.service.s3Port }}
+              name: s3
+            - containerPort: {{ .Values.service.rpcPort }}
+              name: rpc
+            - containerPort: {{ .Values.service.adminPort }}
+              name: admin
+          volumeMounts:
+            - name: metadata
+              mountPath: /var/lib/garage/meta
+            - name: data
+              mountPath: /var/lib/garage/data
+            - name: config
+              mountPath: /etc/garage.toml
+              subPath: garage.toml
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: admin
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: admin
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: metadata
+          persistentVolumeClaim:
+            claimName: garage-metadata-pvc
+        - name: data
+          persistentVolumeClaim:
+            claimName: garage-data-pvc
+        - name: config
+          secret:
+            secretName: {{ .Values.secretName }}
+            # Secret volumes default to 0644 (world-readable), which garage.toml's inline
+            # rpc_secret/admin_token would fail Garage's own permission check on. The
+            # container runs as root, so 0400 keeps the file readable without needing
+            # GARAGE_ALLOW_WORLD_READABLE_SECRETS to bypass that check.
+            defaultMode: 0400

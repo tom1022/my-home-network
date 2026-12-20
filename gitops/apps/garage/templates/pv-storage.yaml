@@ -1,0 +1,91 @@
+---
+# Garage の metadata_dir / data_dir を別々の記憶装置に分離するための静的 PV。
+# node は k3s-agent-z440 (VM 152) に固定。パスは ansible/roles/storage_disk が
+# 用意する xfs マウントポイントと対応する (metadata: local-lvm/SSD 上の追加ディスク、
+# data: zfs-pool/HDD 上の追加ディスク)。
+#
+# local-path の動的プロビジョニングではなくこの静的 PV を選んだ理由: local-path-provisioner
+# は reclaimPolicy を強制的に Delete にし、対応する PVC が消えると即座に実体を rm -rf する
+# (garage-pvc の teardown が既にこの挙動)。静的 PV なら reclaimPolicy を個別に Retain にでき、
+# 定義 (PVC) が失われても実体は残る。nodePathMap も検討したが、node 単位でしかパスを切り替え
+# られず、同一 node 上で用途ごとに異なるディスクへ振り分けることはできないため採らなかった。
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: garage-metadata-pv
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  capacity:
+    storage: 50Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /var/lib/garage-metadata
+    type: Directory
+  claimRef:
+    name: garage-metadata-pvc
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: garage-data-pv
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  capacity:
+    storage: 200Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /var/lib/garage-data
+    type: Directory
+  claimRef:
+    name: garage-data-pvc
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: garage-metadata-pvc
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ include "garage.name" . }}
+  annotations:
+    # garage-pvc と同様、CNPG バックアップの保存先の一部であるため削除保護の対象 (要件 14.8)。
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Filesystem
+  storageClassName: ""
+  volumeName: garage-metadata-pv
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: garage-data-pvc
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ include "garage.name" . }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Filesystem
+  storageClassName: ""
+  volumeName: garage-data-pv
+  resources:
+    requests:
+      storage: 200Gi

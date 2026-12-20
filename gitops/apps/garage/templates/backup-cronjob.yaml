@@ -1,0 +1,73 @@
+{{- if .Values.backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "garage.name" . }}-backup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "garage.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.backup.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.backup.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: {{ .Values.backup.ttlSecondsAfterFinished }}
+      template:
+        metadata:
+          labels:
+            {{- include "garage.labels" . | nindent 12 }}
+        spec:
+          restartPolicy: OnFailure
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: backup
+              image: "{{ .Values.backup.image.repository }}:{{ .Values.backup.image.tag }}"
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "/scripts/backup.sh"]
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              volumeMounts:
+                - name: metadata
+                  mountPath: /var/lib/garage/meta
+                  readOnly: true
+                - name: data
+                  mountPath: /var/lib/garage/data
+                  readOnly: true
+                - name: scripts
+                  mountPath: /scripts
+                - name: rclone-config
+                  mountPath: /etc/rclone
+                  readOnly: true
+                # readOnlyRootFilesystem 下で backup.sh が BACKUP_DIR=/tmp/garage-backup に
+                # 書き込むための書き込み可能領域。
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: metadata
+              persistentVolumeClaim:
+                claimName: garage-metadata-pvc
+            - name: data
+              persistentVolumeClaim:
+                claimName: garage-data-pvc
+            - name: scripts
+              configMap:
+                name: {{ include "garage.name" . }}-backup-script
+                defaultMode: 0755
+            - name: rclone-config
+              secret:
+                secretName: {{ .Values.backup.secretName }}
+                items:
+                  - key: {{ .Values.backup.rcloneConfigSecretKey }}
+                    path: rclone.conf
+            - name: tmp
+              emptyDir: {}
+{{- end }}

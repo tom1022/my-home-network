@@ -1,0 +1,10 @@
+apiVersion: v2
+name: devplatform
+description: Autonomous parallel dev platform control plane and shared terminal gateway
+type: application
+version: 0.1.0
+appVersion: "0.1.11"
+dependencies:
+  - name: devplatform
+    version: 0.1.11
+    repository: https://tom1022.github.io/parallel-workspace-server/

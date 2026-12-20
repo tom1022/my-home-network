@@ -1,0 +1,19 @@
+{{- if .Values.pvc.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Values.pvc.name }}
+  labels:
+    app.kubernetes.io/name: {{ include "garage.name" . }}
+  annotations:
+    # CNPG (postgres アプリ) のバックアップ成果物を保持する唯一のオブジェクトストレージであり、
+    # 「クラスタ内の永続データは復旧対象ではない」の例外として削除保護の対象に含める (要件 14.8)。
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.pvc.size }}
+  storageClassName: {{ .Values.pvc.storageClass }}
+{{- end }}

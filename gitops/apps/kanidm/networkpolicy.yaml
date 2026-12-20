@@ -1,0 +1,32 @@
+---
+# NetworkPolicy を kanidm Pod に適用すると Ingress が既定 deny に切り替わり、ここで明示しない
+# ポートもまとめてブロックされる。https (8443) は cloudflared 経由の OIDC/UI トラフィックが
+# 既存で無制限アクセスに依存しているため、無条件許可のルールを別途置いて壊さないようにしている。
+#
+# ldaps (3636) は tailnet CGNAT レンジ (100.64.0.0/10) とクラスタ内 Pod CIDR (10.42.0.0/16)
+# からのみ許可する。externalTrafficPolicy: Local (service.yaml) と組み合わせることで、NodePort
+# 経由でも送信元 IP が SNAT されずそのまま Pod に届く前提が成立し、tailnet を経由しない DMZ
+# ローカルの接続元 (他の k3s ノード自身の LAN アドレス等) はこのフィルタで拒否される。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kanidm-ldaps-tailnet-only
+  namespace: kanidm
+spec:
+  podSelector:
+    matchLabels:
+      app: kanidm
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8443
+    - ports:
+        - protocol: TCP
+          port: 3636
+      from:
+        - ipBlock:
+            cidr: 100.64.0.0/10
+        - ipBlock:
+            cidr: 10.42.0.0/16

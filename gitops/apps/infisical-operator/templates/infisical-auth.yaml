@@ -1,0 +1,21 @@
+apiVersion: secrets.infisical.com/v1beta1
+kind: InfisicalAuth
+metadata:
+  name: infisical-machine-identity
+  namespace: {{ .Release.Namespace }}
+spec:
+  infisicalConnectionRef:
+    name: infisical
+    namespace: {{ .Release.Namespace }}
+  method: universal
+  universal:
+    # Secret "infisical-machine-identity" はブートストラップ時に手動投入する（README.md 参照）。
+    # Git には値を含まない。
+    clientIdRef:
+      name: infisical-machine-identity
+      namespace: {{ .Release.Namespace }}
+      key: clientId
+    clientSecretRef:
+      name: infisical-machine-identity
+      namespace: {{ .Release.Namespace }}
+      key: clientSecret

@@ -1,0 +1,103 @@
+---
+# ApplicationSet の namespace 規約 (destination namespace = ディレクトリ名 = common) には従わない。
+# Traefik の cross-namespace middleware 参照は `<namespace>-<name>@kubernetescrd` で対象の実際の
+# namespace を指定する必要があり、home-assistant・kubernetes-dashboard の Ingress が
+# `argocd-local-whitelist@kubernetescrd` として既に参照している。namespace を変更すると
+# 参照元の Ingress アノテーションを同時に更新しない限り解決できなくなる。
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: local-whitelist
+  namespace: argocd
+spec:
+  ipWhiteList:
+    sourceRange:
+      - 192.168.0.0/16
+      - 172.16.0.0/12
+      - 10.0.0.0/8
+      - 10.42.0.0/16
+      - 127.0.0.1/32
+---
+# forward auth (タスク 26.9 の oauth2-proxy) より前段で、上流が偽装しうる利用者識別
+# ヘッダを落とす (要件 26.28)。customRequestHeaders は値を空文字にすると Traefik が
+# ヘッダそのものを削除する仕様で、これを個々のヘッダ名について行う。名前は
+# ワイルドカードに対応しないため列挙が必須。
+#
+# 列挙対象: --set-xauthrequest (apps/oauth2-proxy/deployment.yaml) が発行しうる
+# X-Auth-Request-* 一式 (User/Email/Preferred-Username は実測済み、Groups/
+# Access-Token は関連フラグを追加した場合に発行されうるため予防的に含める) と、
+# oauth2-proxy が判定に用いる legacy ヘッダ Gap-Auth。
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-auth-headers
+  namespace: argocd
+spec:
+  headers:
+    customRequestHeaders:
+      X-Auth-Request-User: ""
+      X-Auth-Request-Email: ""
+      X-Auth-Request-Preferred-Username: ""
+      X-Auth-Request-Groups: ""
+      X-Auth-Request-Access-Token: ""
+      Gap-Auth: ""
+---
+# forward auth の判定ワークロード (タスク 26.9, apps/oauth2-proxy) への転送。
+# authResponseHeaders は認証済み応答からコピーして返すヘッダで、Kanidm 側の
+# groups claim が SPN 形式であるため下流のヘッダ認証 (タスク 26.12 で使用予定) は
+# X-Auth-Request-Preferred-Username (SPN 形式の識別子) のみを参照する前提。
+#
+# authRequestHeaders で判定ワークロードへ渡すヘッダを Cookie だけに絞る。oauth2-proxy は
+# --skip-jwt-bearer-tokens を有効にしており (apps/oauth2-proxy/deployment.yaml)、この設定は
+# インスタンス全体に効くため、Authorization: Bearer を渡すとどのホストでも JWT だけで
+# 判定を通過できてしまう。ここで落とすことで、素通しは Authorization を明示的に渡す
+# forward-auth-bearer (apps/oauth2-proxy/bearer-forward-auth-middleware.yaml) を参照する
+# ホストだけに限定される。転送先への実リクエストからヘッダを削るわけではないため、
+# Authorization を使う下流 (garage の S3 署名等) の挙動は変わらない。X-Forwarded-* は
+# Traefik がこの絞り込みの後に自ら設定するため列挙不要 (Traefik 本体 auth/forward.go の
+# writeHeader は filterForwardRequestHeaders の後で X-Forwarded-* を Set する)。
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: forward-auth
+  namespace: argocd
+spec:
+  forwardAuth:
+    address: http://oauth2-proxy.oauth2-proxy.svc.cluster.local:4180/oauth2/auth
+    authRequestHeaders:
+      - Cookie
+    authResponseHeaders:
+      - X-Auth-Request-Preferred-Username
+---
+# forward auth を適用する各サービス (タスク 26.11/26.12) が参照する単一のチェーン。
+# 順序が要件の中心: ヘッダ除去が最後だと上流が偽装した X-Auth-Request-* がそのまま
+# forwardAuth より先の段を通り抜けうる (要件 26.28 は判定より前の除去を求める)。
+# 接続元アドレス制限は既存 middleware (local-whitelist) をそのまま流用し、
+# forwardAuth より前に置いてクラスタ外からの認証試行そのものを遮断する。
+# error-redirect (apps/oauth2-proxy/error-redirect-middleware.yaml) は forwardAuth の
+# 直前に置く: forwardAuth 自身が返す 401 だけを捕捉したいためで、local-whitelist より
+# 前に置くと接続元遮断の 403 までログイン画面へのリダイレクトに化けてしまう
+# (Traefik の chain は前方の middleware ほど外側に位置し、内側 (自分より後ろ) の
+# エラーだけを捕捉する)。error-redirect 自身は namespace oauth2-proxy に置いてある:
+# errors middleware の service 参照は Traefik provider の allowCrossNamespace
+# (このクラスタでは無効) に縛られ、forwardAuth の address のような素の URL 指定とは
+# 異なり Service を別 namespace から直接参照できない (実機ログ "load balancer
+# service oauth2-proxy/oauth2-proxy is not in the parent resource namespace argocd"
+# で確認、Middleware の namespace を service と揃えることで回避)。
+#
+# Chain 内の参照は Chain 自身の namespace (argocd) ではなく、Chain を使う側の
+# Ingress の namespace を起点に解決される (Traefik の実装、実機の router.go エラー
+# "middleware ... does not exist" で確認済み)。argocd 以外の namespace から使う前提
+# のため、既存の local-whitelist と同様に <namespace>-<name>@kubernetescrd で明示する。
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: forward-auth-chain
+  namespace: argocd
+spec:
+  chain:
+    middlewares:
+      - name: argocd-strip-auth-headers@kubernetescrd
+      - name: argocd-local-whitelist@kubernetescrd
+      - name: oauth2-proxy-forward-auth-error-redirect@kubernetescrd
+      - name: argocd-forward-auth@kubernetescrd

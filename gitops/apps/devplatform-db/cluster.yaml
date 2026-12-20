@@ -1,0 +1,39 @@
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: devplatform-db-cluster
+  namespace: devplatform-db
+  annotations:
+    # 全ワークスペースの Database/DatabaseRole を保持する唯一のインスタンス。
+    # postgres-cluster (本番) と同じく ApplicationSet の automated.prune 対象外とする。
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # devplatform 停止中のため休止する。PVC は残るので再開時はこの行を消せば復帰する。
+    cnpg.io/hibernation: "on"
+spec:
+  instances: 1
+  # superuserSecret は指定しない。CNPG が bootstrap 時に
+  # devplatform-db-cluster-superuser をランダム生成する。ブランチ専用データベースへの
+  # 接続は CNPG が DatabaseRole ごとに発行するクライアント証明書で行われ
+  # (controller の database_reconciler.go)、superuser の資格情報を消費する
+  # ワークロードは存在しないため、配備時の手作業を要求しない。
+  enableSuperuserAccess: true
+
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "512Mi"
+    limits:
+      memory: "512Mi"
+
+  storage:
+    # devplatform-db-quota の TOTAL_STORAGE_LIMIT_BYTES と揃えて運用者が設定する。
+    size: 50Gi
+    storageClass: local-path
+
+  # 本番 (apps/postgres) の backup: セクションは意図的に設定しない。
+  # バックアップ先 (Garage) を共有しないことで、要件 8.4 (本番バックアップ対象外) を満たす。
+
+  bootstrap:
+    initdb:
+      database: postgres

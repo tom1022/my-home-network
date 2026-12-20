@@ -1,0 +1,147 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nextcloud
+  namespace: nextcloud
+spec:
+  replicas: 1
+  # 同じディスクを新旧の Pod が同時に掴まないようにする。
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: nextcloud
+  template:
+    metadata:
+      labels:
+        app: nextcloud
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k3s-agent-z440
+      containers:
+        - name: app
+          image: nextcloud:35.0.2-apache@sha256:d88929dc8386420b8963f86cabb667fdaf733eef9dcf8fc98e226801a32c023c
+          ports:
+            - name: http
+              containerPort: 80
+          # 末尾 3 つは configure.sh (kubectl exec) が読む。cron には渡さない。
+          env:
+            - name: NC_secret
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_SECRET
+            - name: NC_passwordsalt
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_PASSWORDSALT
+            - name: NC_dbpassword
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_DB_PASSWORD
+            - name: NC_mail_smtppassword
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_MAIL_SMTP_PASSWORD
+            - name: NEXTCLOUD_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_OIDC_CLIENT_SECRET
+          volumeMounts:
+            - name: storage
+              subPath: html
+              mountPath: /var/www/html
+            - name: storage
+              subPath: data
+              mountPath: /media/hdd0
+            - name: smb
+              mountPath: /mnt/smb
+            - name: scripts
+              mountPath: /opt/nextcloud-scripts
+            - name: php-apache
+              subPath: limits.conf
+              mountPath: /etc/apache2/conf-enabled/zz-limits.conf
+            - name: php-apache
+              subPath: zz-limits.ini
+              mountPath: /usr/local/etc/php/conf.d/zz-limits.ini
+          # liveness は置かない: 段階更新の occ upgrade の最中に再起動させないため。
+          # Pod IP の Host は trusted_domains で 400 になる。localhost は常に信頼される。
+          readinessProbe:
+            httpGet:
+              path: /status.php
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
+          # limits は MaxRequestWorkers 7 × worker 1 本の実測ピーク (約 321M) に、同じコンテナで
+          # kubectl exec する occ (upgrade、db:convert-type) の 512M と Apache 本体の分を足して収めた値。
+          # requests は実測の定常値 (105〜120Mi) に worker 数分の余裕を足した値で、limits まで予約しない。
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 3Gi
+        - name: cron
+          image: nextcloud:35.0.2-apache@sha256:d88929dc8386420b8963f86cabb667fdaf733eef9dcf8fc98e226801a32c023c
+          command: ["/cron.sh"]
+          env:
+            - name: NC_secret
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_SECRET
+            - name: NC_passwordsalt
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_PASSWORDSALT
+            - name: NC_dbpassword
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_DB_PASSWORD
+            - name: NC_mail_smtppassword
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_MAIL_SMTP_PASSWORD
+          volumeMounts:
+            - name: storage
+              subPath: html
+              mountPath: /var/www/html
+            - name: storage
+              subPath: data
+              mountPath: /media/hdd0
+            - name: smb
+              mountPath: /mnt/smb
+            - name: php-apache
+              subPath: zz-limits.ini
+              mountPath: /usr/local/etc/php/conf.d/zz-limits.ini
+          # cron.sh は待機中ほぼメモリを使わず (実測 1Mi)、cron.php の実行中だけ増える。
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: smb
+          nfs:
+            server: 192.168.1.201
+            path: /srv/nas-data/smb
+        - name: storage
+          persistentVolumeClaim:
+            claimName: nextcloud-pvc
+        - name: php-apache
+          configMap:
+            name: nextcloud-php-apache
+        - name: scripts
+          configMap:
+            name: nextcloud-scripts
+            defaultMode: 0755

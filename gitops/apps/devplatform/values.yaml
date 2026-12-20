@@ -1,0 +1,60 @@
+---
+devplatform:
+  controller:
+    nodeSelector:
+      kubernetes.io/hostname: k3s-agent-z440
+    persistence:
+      storageClass: local-path
+
+  gateway:
+    replicas: 0
+    domain: fickledev.com
+    tls:
+      secretName: tls-fickledev-com
+    oidc:
+      enabled: true
+      issuer: https://kanidm.fickledev.com/oauth2/openid/devplatform-gateway
+      audience: devplatform-gateway
+      jwksUrl: https://kanidm.fickledev.com/oauth2/openid/devplatform-gateway/public_key.jwk
+    nodeSelector:
+      kubernetes.io/hostname: k3s-agent-z440
+
+  routing:
+    type: traefik
+    workspaceMiddlewares:
+      - argocd-forward-auth-chain@kubernetescrd
+    apiMiddlewares:
+      - argocd-strip-auth-headers@kubernetescrd
+      - argocd-local-whitelist@kubernetescrd
+      - oauth2-proxy-forward-auth-bearer@kubernetescrd
+
+  gitCredential:
+    protectedRepositories:
+      - git@192.168.1.200:giteaadmin/gitops-apps.git
+    protectedBranches:
+      - main
+
+  subnetRouterNamespace: tailscale-operator
+
+  database:
+    namespace: devplatform-db
+  objectStorage:
+    namespace: garage
+
+  network:
+    excludeCIDRs:
+      - 10.42.0.0/16
+      - 10.43.0.0/16
+
+  workspaceTemplate:
+    nodeName: k3s-agent-z440
+    # ponytail: DatabaseAdapter が Database/DatabaseRole CR を workspace 自身の
+    # namespace に作るため、Cluster が別 namespace (devplatform-db) にあると
+    # CNPG の同一 namespace 制約で解決できない (8.4 通し検証で発見)。
+    # DatabaseAdapter の namespace 設計を直すまで無効化する。
+    database:
+      enabled: false
+
+  infisical:
+    enabled: true
+    projectId: "59f7eabf-94e5-49d0-85ed-975dfdf27f11"

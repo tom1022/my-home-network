@@ -1,0 +1,18 @@
+---
+reloader:
+  reloader:
+    readOnlyRootFileSystem: true
+    deployment:
+      containerSecurityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+      # 実測値 (kubectl top, 2026-09-03): 1m/23Mi。メモリは requests==limits、
+      # CPU は requests のみ (要件 10.1)。
+      resources:
+        requests:
+          cpu: "10m"
+          memory: "64Mi"
+        limits:
+          memory: "64Mi"

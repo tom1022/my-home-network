@@ -1,0 +1,101 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: code-server
+  namespace: code-server
+spec:
+  replicas: 1
+  # RWO の local-path PVC を掴むため、RollingUpdate だと新旧 Pod が同時に
+  # マウントしようとして新 Pod が起動できなくなる。
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: code-server
+  template:
+    metadata:
+      labels:
+        app: code-server
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k3s-agent-z440
+      securityContext:
+        fsGroup: 1000
+      initContainers:
+        # VS Code CLI は code-server のイメージに含まれないため、起動前に取得する。
+        # VERSION と sha256 は作業時点の最新安定版 (update.code.visualstudio.com/api/update/cli-alpine-x64/stable/latest の productVersion / sha256hash)。
+        - name: fetch-vscode-cli
+          image: codercom/code-server:4.143.1@sha256:377b66bec5645510ed52549bb00e648c273edc604d230a3f90fd2b2433afcb97
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              curl -fsSL -o /tmp/cli.tar.gz https://update.code.visualstudio.com/1.144.0/cli-alpine-x64/stable
+              echo "3ab9a8187d55433aca392fc0fa7e4e60a0450d4ae386a40dca639ddd59ccb1ee  /tmp/cli.tar.gz" | sha256sum -c -
+              tar -xzf /tmp/cli.tar.gz -C /opt/vscode-cli code
+          volumeMounts:
+            - name: vscode-cli
+              mountPath: /opt/vscode-cli
+      containers:
+        - name: code-server
+          # 上流 coder/code-server の最新安定リリース (prerelease を除く) のタグ。digest は
+          # Docker Hub 上のそのタグの manifest list (OCI image index) のもの。
+          image: codercom/code-server:4.143.1@sha256:377b66bec5645510ed52549bb00e648c273edc604d230a3f90fd2b2433afcb97
+          # 認証は前段の Traefik forward-auth (Kanidm / oauth2-proxy) が担う。
+          # code-server 自身のパスワード認証を重ねると二重ログインになるため無効化する。
+          args:
+            - --auth
+            - none
+            - --bind-addr
+            - 0.0.0.0:8080
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: home
+              mountPath: /home/coder
+          # 仮値。実測後に調整する。
+          resources:
+            requests:
+              cpu: 100m
+              memory: 2Gi
+            limits:
+              memory: 2Gi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+        - name: vscode-tunnel
+          image: codercom/code-server:4.143.1@sha256:377b66bec5645510ed52549bb00e648c273edc604d230a3f90fd2b2433afcb97
+          env:
+            - name: HOME
+              value: /home/coder
+          # 認証トークンは PVC 上の ~/.vscode/cli に残るので、初回のデバイスログイン以降は再起動しても不要。
+          # 中継は Microsoft の dev tunnels で外向き接続だけで成立する。そのため Ingress / forward-auth を
+          # 通らず、認証は GitHub アカウントになる。
+          command:
+            - sh
+            - -c
+            - |
+              /opt/vscode-cli/code tunnel user show || /opt/vscode-cli/code tunnel user login --provider github
+              exec /opt/vscode-cli/code tunnel --accept-server-license-terms --name fickledev-code
+          volumeMounts:
+            - name: home
+              mountPath: /home/coder
+            - name: vscode-cli
+              mountPath: /opt/vscode-cli
+          # 仮値。実測後に調整する。
+          resources:
+            requests:
+              cpu: 100m
+              memory: 2Gi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: code-server-home
+        - name: vscode-cli
+          emptyDir: {}

@@ -1,0 +1,18 @@
+{{- if .Values.admin.dashboard.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: hermes-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: hermes-agent
+spec:
+  type: ClusterIP
+  selector:
+    app: hermes-agent
+  ports:
+    - name: dashboard
+      port: 9119
+      targetPort: dashboard
+      protocol: TCP
+{{- end }}

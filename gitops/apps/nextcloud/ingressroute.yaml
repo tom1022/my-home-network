@@ -1,0 +1,79 @@
+---
+# 既定値と同じ値も明示して、各段の待ち時間の上限を宣言に残す。
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: nextcloud
+  namespace: nextcloud
+spec:
+  forwardingTimeouts:
+    dialTimeout: 30s
+    responseHeaderTimeout: 0s
+    idleConnTimeout: 90s
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: nextcloud-hsts
+  namespace: nextcloud
+spec:
+  headers:
+    stsSeconds: 15552000
+    stsIncludeSubdomains: false
+---
+# パスワードログインの POST を 403 にするための Middleware。ipAllowList は許可外の送信元に
+# 403 を返す。sourceRange を空にすると Traefik v3.6.7 がエラーで Middleware を作らず、
+# このルーターごと捨てられて本体のルートに落ちる。そのため到達しえない値を明示する。
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: nextcloud-deny-password-login
+  namespace: nextcloud
+spec:
+  ipAllowList:
+    sourceRange:
+      - 127.0.0.1/32
+---
+# nextcloud エントリポイントだけに付ける。websecure に付けると VPS を経由しない
+# 経路 (PROXY protocol 無し) からも届く。
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: nextcloud
+  namespace: nextcloud
+spec:
+  entryPoints:
+    - nextcloud
+  routes:
+    - match: Host(`cloud.fickledev.com`)
+      kind: Rule
+      middlewares:
+        - name: nextcloud-hsts
+      services:
+        - name: nextcloud
+          port: 80
+          serversTransport: nextcloud
+  tls:
+    secretName: tls-fickledev-com
+---
+# 本体のルートより高い優先度で、パスワードログインの POST だけを先に受ける。
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: nextcloud-deny-password-login
+  namespace: nextcloud
+spec:
+  entryPoints:
+    - nextcloud
+  routes:
+    - match: Host(`cloud.fickledev.com`) && Method(`POST`) && (Path(`/login`) || Path(`/index.php/login`))
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: nextcloud-deny-password-login
+      services:
+        - name: nextcloud
+          port: 80
+          serversTransport: nextcloud
+  tls:
+    secretName: tls-fickledev-com

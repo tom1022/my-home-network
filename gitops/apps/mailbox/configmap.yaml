@@ -1,0 +1,142 @@
+---
+# Dovecotの最小設定。イメージ既定の /etc/dovecot/dovecot.conf がこのdrop-inを
+# /etc/dovecot/conf.d/ から読み込む。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mailbox-config
+  namespace: mailbox
+data:
+  # 要件3.4/4.10: Dovecotの認証用LDAPクライアント(libldap)はOpenSSLの既定CAストアを
+  # 自動継承せず、環境変数(LDAPTLS_CACERT)もDovecotのプロセスモデルでは効かない
+  # (実機のauth_debugログで "TLS: peer cert untrusted or revoked" を確認、環境変数を
+  # 与えても解消しなかった)。libldapが直接読むOpenLDAPの標準設定ファイル
+  # (/etc/ldap/ldap.conf、deployment.yamlでこのパスへマウント) にTLS_CACERTを
+  # 書くことで解消する。
+  ldap.conf: |
+    TLS_CACERT /etc/ssl/certs/ca-certificates.crt
+  10-mailbox.conf: |
+    # 要件5.1/5.5: メッセージ単位のファイルで操作が不可分なMaildir形式とする
+    # (Dovecotのmdbox/sdboxは該当しない)。イメージの既定値
+    # (mail_driver = maildir, mail_home = /srv/vmail/%{user|lower}) が既に
+    # これを満たすが、要件の判断根拠をここに明示しておく。下部のuserdb static
+    # がhomeを明示的に上書きするため、このイメージ既定値自体は使われない
+    # (下部のコメント参照)。
+    mail_driver = maildir
+
+    # k3s側はメールボックスの格納とIMAP/LMTPの終端のみを担う (design.md 案B)。
+    # submissionの認証はVPS側Dovecotが担い、pop3/sieveは現時点で使わないため
+    # protocolsを絞る。
+    protocols = imap lmtp
+
+    # 要件2.4/4.4: bind DNはVPS側(タスク6)と共通のテンプレートで組み立てる。
+    # 検索してDNを得る方式は使わない (ldap_allow_unix_pw_bind無効化により
+    # app指定を欠くbindは resultCode 49 で拒否される。1.2/1.3で実証した
+    # 構成と同じ)。ClusterIP (kanidm.kanidm.svc) への直結はKanidmの証明書の
+    # SAN (kanidm.fickledev.com / ldaps.kanidm.fickledev.com) と一致しない
+    # ため、CoreDNSのカスタム上書き (apps/coredns-custom/) でホスト名を
+    # ClusterIPへ静的に解決させ、要件3.5(証明書の対象名で接続)と要件5.3の
+    # 「クラスタ内で完結、広域網を経由しない」を両立させる。
+    # 認証は下のpassdb ldapだけが担う。イメージの conf.d/auth.conf が宣言する
+    # passdb static { password = %{env:USER_PASSWORD} } は、conf.d をこの
+    # ConfigMapでディレクトリごとマウントするため隠れる。ここで同名の
+    # named list filterとして再宣言してpasswordを固定する。{CRYPT}* は
+    # crypt(3)が生成しえない不正なハッシュで、いかなる入力とも照合が成立しない。
+    # 秘密ではなく到達不能な定数であり、シークレット管理の対象ではない。
+    passdb static {
+      password = {CRYPT}*
+    }
+
+    passdb ldap {
+      ldap_uris = ldaps://ldaps.kanidm.fickledev.com:3636
+      ldap_base = dc=kanidm,dc=fickledev,dc=com
+      bind = yes
+      bind_userdn = spn=%{user},app=mail,dc=kanidm,dc=fickledev,dc=com
+      # bind方式では評価されないが、Dovecot 2.4が値の存在を要求する
+      # (1.3で実証済みの未文書化の制約)。
+      passdb_ldap_filter = (spn=%{user})
+    }
+
+    # Nextcloud Mailが利用者名義 (<利用者>*mailmaster) でIMAPに入るためのmaster
+    # user。既存のLDAP passdbとは独立で、通常ログインには影響しない。
+    # 名前付きpassdbでは password= が Unknown setting になるため
+    # passdb_static_password を使う。import_environment が無いと
+    # %{env:MASTER_PASSWORD} が認証プロセスで空に展開され照合に失敗する。
+    auth_master_user_separator = *
+    passdb master_static {
+      driver = static
+      master = yes
+      username_filter = mailmaster
+      passdb_static_password = {PLAIN}%{env:MASTER_PASSWORD}
+    }
+    import_environment {
+      MASTER_PASSWORD = %{env:MASTER_PASSWORD}
+    }
+
+    # 要件4.4: メールボックスの位置と所有者の識別子は認証基盤から取得せず
+    # 静的な値とする (Kanidmはuid/gidや既定シェル相当の属性を返さない)。
+    # %{user}はbind DNテンプレートに使ったのと同じログイン名 (認証の結果
+    # ではなくクライアントが提示した値) であり、LDAP属性の取得ではない。
+    #
+    # 実機で判明した欠陥と是正: LMTP配送時 (RCPT TO由来) の%{user}は完全な
+    # メールアドレス (someone@fickledev.com) だが、IMAP認証時の%{user}は
+    # Kanidmのbind DNテンプレート (spn=%{user},app=mail,...) の制約上アカウント
+    # 名のみ (someone) であり、無加工の%{user}では配送先と取得先のディレクトリ
+    # が食い違っていた。passdbのbind_userdnは変更せず (アカウント名のみで
+    # bindが成立する形式を維持する必要がある)、userdb側だけを
+    # %{user | username | lower} で正規化してドメイン部を落とし小文字化する
+    # ことで両者を同一パスに揃える (Dovecot 2.4のsettings variablesフィルタ、
+    # https://doc.dovecot.org/2.4.2/core/settings/variables.html。
+    # user|usernameはローカル部を取り出すフィルタで、既にドメインを含まない
+    # 値には無害。lowerは本来のイメージ既定 mail_home = /srv/vmail/%{user|lower}
+    # が意図していた大小無視との整合を保つ)。
+    userdb static {
+      fields {
+        uid = vmail
+        gid = vmail
+        home = /srv/vmail/%{user | username | lower}
+      }
+    }
+
+    # 要件4.6/5.6: 利用者ごとの割当量の方針。運用者1名を前提に一律1GiBとし、
+    # 5.4のdoveadm quota getで現在の使用量を取得できる状態にする。
+    mail_plugins {
+      quota = yes
+    }
+    quota "User quota" {
+      quota_storage_size = 1G
+    }
+
+    # 要件5.2/4.7: 取得(imaps)と配送(lmtps)のTLS終端をk3s側で行う。
+    # イメージの conf.d/ssl.conf はconf.dのディレクトリマウントで隠れるため、
+    # ここで明示する。deployment.yamlのtlsボリュームをこのパスへマウントし、
+    # ワイルドカード証明書をReflectorで複製したSecret (tls-fickledev-com、
+    # キー名がtls.crt/tls.keyで一致) を供給する。
+    ssl_server {
+      cert_file = /etc/dovecot/ssl/tls.crt
+      key_file = /etc/dovecot/ssl/tls.key
+    }
+
+    # イメージの conf.d/mail.conf のnamespace inboxも隠れるため、inboxと区切り文字を
+    # ここで明示する。
+    # Nextcloud Mail は \Sent が無いと送信を止め、自分では作らないため宣言する。
+    namespace inbox {
+      inbox = yes
+      separator = /
+      mailbox Drafts {
+        special_use = \Drafts
+        auto = subscribe
+      }
+      mailbox Junk {
+        special_use = \Junk
+        auto = subscribe
+      }
+      mailbox Trash {
+        special_use = \Trash
+        auto = subscribe
+      }
+      mailbox Sent {
+        special_use = \Sent
+        auto = subscribe
+      }
+    }

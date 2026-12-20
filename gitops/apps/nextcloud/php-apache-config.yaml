@@ -1,0 +1,27 @@
+---
+# 中継の各段 (HAProxy・Traefik) の上限と揃えた Apache・PHP の上限。
+# 大きなファイルの同期で本文の大きさや待ち時間に切られないよう、既定値と同じものも明示する。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nextcloud-php-apache
+  namespace: nextcloud
+data:
+  # conf-enabled は mods-enabled より後に読まれるため、mpm_prefork の既定値を上書きできる。
+  # MaxRequestWorkers は worker 1 本の実測ピーク (共有メモリを除き約 321M) との積を、memory limits から
+  # occ の 512M と Apache 本体の分を引いた残りに収める。memory_limit との積で収めると、写真一覧の
+  # プレビュー要求が待ち行列になり readiness が落ちる。
+  limits.conf: |
+    LimitRequestBody 0
+    Timeout 3600
+    <IfModule mpm_prefork_module>
+      MaxRequestWorkers 7
+    </IfModule>
+  # conf.d 内の読み込み順でイメージ同梱の nextcloud.ini を上書きするため zz- を付ける。
+  zz-limits.ini: |
+    memory_limit = 512M
+    upload_max_filesize = 64G
+    post_max_size = 64G
+    max_execution_time = 3600
+    max_input_time = 3600
+    output_buffering = 0

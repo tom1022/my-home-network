@@ -1,0 +1,50 @@
+---
+# 宅内の退避先ディスク全体 (/var/lib/nextcloud-backup、xfs) を 1 つの静的 PV で渡す。
+# 参照するのは退避の CronJob と宅内リポジトリを作る Job だけで、Nextcloud 本体の Pod には渡さない。
+# nextcloud-pv と同じ理由で、PV の nodeAffinity と使う Pod の nodeSelector の両方で k3s-agent-z440 に固定する。
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nextcloud-backup-pv
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  # 名目値 (仮)。実容量は仮想ディスクの大きさで、容量を強制する層は無い。
+  capacity:
+    storage: 1600Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /var/lib/nextcloud-backup
+    type: Directory
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - k3s-agent-z440
+  claimRef:
+    name: nextcloud-backup-pvc
+    namespace: nextcloud
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nextcloud-backup-pvc
+  namespace: nextcloud
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Filesystem
+  storageClassName: ""
+  volumeName: nextcloud-backup-pv
+  resources:
+    requests:
+      storage: 1600Gi

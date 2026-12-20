@@ -1,0 +1,71 @@
+# 宅内のリポジトリを作る。Job は不変で、ttlSecondsAfterFinished を付けると
+# selfHeal が消えた Job を作り直して再実行する。失敗したら名前の連番を進める。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nextcloud-backup-home-init-1
+  namespace: nextcloud
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: k3s-agent-z440
+      initContainers:
+        # restic の公式イメージは rclone を含まない。
+        - name: copy-rclone
+          image: rclone/rclone:1.66.0@sha256:a693c46a6b8b7585f77ffb439b5727cb192f0b865f3da66efbc049e6ef1c5c4c
+          command: ["cp", "/usr/local/bin/rclone", "/tools/rclone"]
+          volumeMounts:
+            - name: tools
+              mountPath: /tools
+      containers:
+        - name: home-init
+          image: restic/restic:0.19.1@sha256:9940e6c7421ab3a21ee9fdc4e91596d04c792b600d31b102696c75cbf3ac4481
+          command: ["/bin/sh", "/scripts/home-repo-init.sh"]
+          # 宅内の退避先は root 所有。
+          securityContext:
+            runAsUser: 0
+          env:
+            # RESTIC_PASSWORD は与えない: 宅内側は --insecure-no-password で、同時に指定できない。
+            - name: RESTIC_FROM_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-backup-secrets
+                  key: RESTIC_PASSWORD
+            - name: RESTIC_CACHE_DIR
+              value: /tmp/restic-cache
+          volumeMounts:
+            - name: home-backup
+              mountPath: /backup
+            - name: rclone-config
+              mountPath: /etc/rclone
+              readOnly: true
+            - name: tools
+              mountPath: /tools
+            - name: scripts
+              mountPath: /scripts
+          # 仮値。
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: home-backup
+          persistentVolumeClaim:
+            claimName: nextcloud-backup-pvc
+        - name: rclone-config
+          secret:
+            secretName: nextcloud-backup-secrets
+            items:
+              - key: rclone.conf
+                path: rclone.conf
+        - name: scripts
+          configMap:
+            name: nextcloud-backup-scripts
+            defaultMode: 0755
+        - name: tools
+          emptyDir: {}

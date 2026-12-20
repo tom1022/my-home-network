@@ -1,0 +1,128 @@
+---
+# 単一レプリカ。kanidmd の状態は SQLite 1 ファイルに集約されており、複数レプリカでの
+# 同時書き込みは成立しない (design.md IdentityPlatform の Risks を参照)。
+# RollingUpdate は同一 PVC (ReadWriteOnce) への旧新 Pod 同時マウントを起こしうるため
+# Recreate を使う。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kanidm
+  namespace: kanidm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kanidm
+  template:
+    metadata:
+      labels:
+        app: kanidm
+      annotations:
+        # server.toml (ConfigMap) または TLS 証明書 (cert-manager が更新する Secret) が
+        # 変わった際に Pod を再起動する。reloader (apps/reloader) が既にクラスタに
+        # 導入済みであることを前提とする。
+        reloader.stakater.com/auto: "true"
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: kanidmd-reindex
+          # kanidmd は起動時の自動リインデックス (upgrade_reindex) を DB 内の
+          # index_version と比較して差分がある場合のみ実行する。このバージョン値が
+          # 実際のインデックステーブルの状態と食い違うと、以後は該当インデックスが
+          # 存在しないまま運用され、書き込み時は警告 (YOU MUST REINDEX YOUR DATABASE)
+          # のみで継続するが、検索時は "filter is fully unindexed, and not allowed by
+          # resource limits" で拒否される。WebUI 側はこれを OperationError::Backend
+          # (backend 層の汎用失敗コード) として "Error Code: Backend" 表示にまとめる。
+          # `database reindex` は offline 前提 (同一 DB ファイルを開くプロセスと
+          # 同時実行できない) のため、メインコンテナ起動前の initContainer として
+          # 実行し、Recreate 戦略と合わせて新旧プロセスの同時アクセスを避ける。
+          # 実装上 reindex は毎回全インデックスを purge して全エントリを再走査する
+          # (差分検出はしない) が、このデプロイのエントリ数では起動遅延は無視できる。
+          image: docker.io/kanidm/server@sha256:7c3d7ed868e91f78c24a7fb9c548876563b375a4203021b730d58369b97ad154
+          command:
+            - /sbin/kanidmd
+          args:
+            - database
+            - reindex
+          env:
+            - name: KANIDM_CONFIG
+              value: /etc/kanidm/server.toml
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+          # データ量がごく小さく起動を阻害しない (design.md 参照) ため
+          # このワンショット initContainer には設定しない。Pod 全体の QoS は
+          # 後続の kanidmd コンテナの requests により BestEffort から外れる。
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /etc/kanidm
+              readOnly: true
+            - name: tls
+              mountPath: /etc/kanidm/tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: kanidmd
+          # イメージはダイジェスト固定 (タグ 1.11.1 と同一)。理由は
+          # .kiro/specs/iac-hygiene-remediation/research.md の該当タスク記録を参照。
+          image: docker.io/kanidm/server@sha256:7c3d7ed868e91f78c24a7fb9c548876563b375a4203021b730d58369b97ad154
+          # イメージの ENTRYPOINT は未設定で、CMD (["/sbin/kanidmd", "server"]) に
+          # バイナリパスが含まれる。args だけを上書きするとバイナリパスが失われ
+          # "executable file not found" になるため command で明示する。
+          command:
+            - /sbin/kanidmd
+          args:
+            - server
+          env:
+            - name: KANIDM_CONFIG
+              value: /etc/kanidm/server.toml
+          ports:
+            - name: https
+              containerPort: 8443
+            - name: ldaps
+              containerPort: 3636
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+          # 実測値 (kubectl top, 2026-09-03): 0m/48Mi。メモリは requests==limits、
+          # CPU は requests のみ (要件 10.1)。
+          resources:
+            requests:
+              cpu: "20m"
+              memory: "128Mi"
+            limits:
+              memory: "128Mi"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /etc/kanidm
+              readOnly: true
+            - name: tls
+              mountPath: /etc/kanidm/tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: kanidm-data
+        - name: config
+          configMap:
+            name: kanidm-config
+        - name: tls
+          secret:
+            secretName: kanidm-tls
+        - name: tmp
+          emptyDir: {}

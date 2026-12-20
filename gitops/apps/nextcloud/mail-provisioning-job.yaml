@@ -1,0 +1,48 @@
+# Job は不変で、ttlSecondsAfterFinished を付けると selfHeal が消えた Job を作り直して再実行する。
+# 内容を変えて投入し直すときは名前の連番を進め、古い Job は宣言から消す。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mail-provisioning-cutover-3
+  namespace: nextcloud
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: provision
+          image: badouralix/curl-jq@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7
+          envFrom:
+            - secretRef:
+                name: nextcloud-mail-provisioning
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              base=http://nextcloud.nextcloud.svc/apps/mail/api/settings/provisioning
+              # 資格情報を引数に出さないため curl の設定を標準入力で渡す。
+              call() { # <method> <url> [body-file]
+                printf 'user = "%s"\n' "$NEXTCLOUD_MAIL_PROVISIONING_AUTH" | curl -sS -K - \
+                  -X "$1" -o /tmp/out -w '%{http_code}' \
+                  -H 'Host: cloud.fickledev.com' -H 'OCS-APIRequest: true' \
+                  -H 'Accept: application/json' ${3:+-H 'Content-Type: application/json' --data-binary "@$3"} "$2"
+              }
+              code=$(call GET "$base")
+              echo "list: $code"
+              [ "$code" = 200 ]
+              id=$(jq -r '[.[] | select(.provisioningDomain=="*") | .id][0] // empty' /tmp/out)
+              # 一覧は masterPassword を伏せ字で返すため、毎回実値を送る。
+              jq -n --arg mp "$MASTER_PASSWORD" '{data: {
+                provisioningDomain: "*", emailTemplate: "%EMAIL%",
+                imapUser: "%USERID%*mailmaster", imapHost: "mail.fickledev.com", imapPort: 993, imapSslMode: "ssl",
+                smtpUser: "%USERID%*mailmaster", smtpHost: "mail.fickledev.com", smtpPort: 465, smtpSslMode: "ssl",
+                masterPasswordEnabled: true, masterPassword: $mp}}' > /tmp/body
+              if [ -n "$id" ]; then
+                echo "update id=$id"
+                code=$(call POST "$base/$id" /tmp/body)
+              else
+                echo "create"
+                code=$(call POST "$base" /tmp/body)
+              fi
+              echo "write: $code"
+              [ "$code" -ge 200 ] && [ "$code" -lt 300 ]

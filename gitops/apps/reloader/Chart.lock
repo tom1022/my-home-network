@@ -1,0 +1,6 @@
+dependencies:
+- name: reloader
+  repository: https://stakater.github.io/stakater-charts
+  version: 1.0.69
+digest: sha256:193801a140a6a11ce3302d4730a55cabcb9ec5faa631bb7cd65a2ace87bbb4ef
+generated: "2026-08-30T11:58:00.129070753+09:00"

@@ -1,0 +1,6 @@
+dependencies:
+- name: devplatform
+  repository: https://tom1022.github.io/parallel-workspace-server/
+  version: 0.1.11
+digest: sha256:bb3a3979d114995ed8b5262a7f9efa787c771fa8ab4b3e3b6d542a767588220e
+generated: "2026-09-10T01:44:43.769605978+09:00"

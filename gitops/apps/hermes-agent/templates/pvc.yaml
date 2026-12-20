@@ -1,0 +1,22 @@
+# 会話履歴・セッション同一性・メモリ・スキルの実体 (SQLite state.db と WAL を含む) が
+# すべてここに載る。StatefulSet の volumeClaimTemplates を使うと PVC の名前が
+# <claim>-<sts>-0 の形で chart の外側の規約に決まり、削除保護の注釈を付ける先を
+# chart が持てなくなるため、独立した PVC として宣言してマウントする。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Values.persistence.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: hermes-agent
+  annotations:
+    # 全 Application 一律の prune/selfHeal から会話履歴を守る唯一の防御
+    # (apps/devplatform の PVC と同じ理由づけ)。
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: {{ .Values.persistence.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}

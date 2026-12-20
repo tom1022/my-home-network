@@ -1,0 +1,88 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: xrayvpn
+  namespace: xrayvpn
+  labels:
+    app: xrayvpn
+spec:
+  # 意図的に停止中。復帰はこの値を 1 に戻すのみで完了する。
+  replicas: 0
+  selector:
+    matchLabels:
+      app: xrayvpn
+  template:
+    metadata:
+      labels:
+        app: xrayvpn
+    spec:
+      initContainers:
+        - name: render-xray-config
+          # alpine:3.20 は EOL (2026-04-01) 済みのため、他所 (home-assistant) と同じ
+          # 3.22 系ダイジェストへ更新。
+          image: alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              # gettext (envsubst) を毎起動 apk add するのを避け、alpine 標準の awk による
+              # ${VAR} 置換で代替する (置換値に & や \ を含んでも regex として再解釈しない)。
+              awk '{
+                line = $0
+                out = ""
+                while (match(line, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) {
+                  name = substr(line, RSTART + 2, RLENGTH - 3)
+                  out = out substr(line, 1, RSTART - 1) ENVIRON[name]
+                  line = substr(line, RSTART + RLENGTH)
+                }
+                print out line
+              }' /config-template/config.json.tpl > /work/config.json
+          envFrom:
+            - secretRef:
+                name: xrayvpn-auth-secret
+          volumeMounts:
+            - name: xray-config-template
+              mountPath: /config-template
+              readOnly: true
+            - name: xray-runtime-config
+              mountPath: /work
+      containers:
+        - name: xray
+          image: teddysun/xray:26.7.28@sha256:e70b64b94e5684c1133c5dc53df18967187aec3d383c1dc62dfadbd76f6ead88
+          imagePullPolicy: IfNotPresent
+          command:
+            - "xray"
+            - "-c"
+            - "/etc/xray/config.json"
+          ports:
+            - containerPort: 8000
+              name: http
+              protocol: TCP
+            - containerPort: 443
+              name: https
+              protocol: TCP
+          # replicas: 0 (意図的に停止中) のため kubectl top による実測ができない。
+          # 稼働時代の既存値 (停止前に運用されていた requests/limits) を根拠に、
+          # 新しい全体方針 (メモリは requests==limits、CPU は requests のみ) へ
+          # 合わせて引き直した値。復帰時に実測しての再検証が必要 (要件 10.1)。
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "256Mi"
+            limits:
+              memory: "256Mi"
+          volumeMounts:
+            - name: xray-runtime-config
+              mountPath: /etc/xray
+              readOnly: true
+      volumes:
+        - name: xray-config-template
+          configMap:
+            name: xray-config-template
+            items:
+              - key: config.json.tpl
+                path: config.json.tpl
+        - name: xray-runtime-config
+          emptyDir: {}
