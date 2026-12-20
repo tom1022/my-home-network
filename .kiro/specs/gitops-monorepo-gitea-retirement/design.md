@@ -190,7 +190,7 @@ flowchart TD
 
 
 ### 旧履歴の退避物
-- 内容: `giteaadmin/gitops-apps` と `giteaadmin/network` の `--mirror` clone(全 ref)
+- 内容: `giteaadmin/gitops-apps` と `giteaadmin/network` の `--mirror` clone(全 ref)。GitHub は `refs/pull/*` への push を拒否するため、`refs/pull/*` は `refs/gitea-pull/*` に名前を変えて保管し、照合では元の名前に戻して比べる
 - 保管先: GitHub の private リポジトリ `tom1022/gitops-apps-archive`・`tom1022/network-archive`
 - 文書: `docs/gitea-history-archive.md` に保管先・リポジトリ名・照合時の ref 一覧の取り方・復元コマンドを書く。秘密値は書かない
 
