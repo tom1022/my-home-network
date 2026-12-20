@@ -13,8 +13,8 @@ OS/ミドルウェア構成を適用する。ArgoCD が、本リポジトリ（G
 - **Virtualization**: Proxmox VE 9（Debian 13 trixie ベース、カーネル 7.0 系）。VM: qemu-guest-agent 前提, LXC: Terraform の既定テンプレートは Debian 12（`debian-12-standard_12.12-1_amd64`）
 - **Proxmox Backup Server**: 4 系（LXC 202、Debian 13 ベース）。LXC 202 は `features: nesting=1` が必要
 - **GPU（hp-z440）**: NVIDIA ドライバ 620 系（CUDA リポジトリのオープンカーネルモジュール、DKMS、導入済みの全カーネルに対してビルド済み）
-- **GitOps**: ArgoCD（`gitops/apps/`, ApplicationSet パターン）。全 Application が
-  `prune: true` + `selfHeal: true` の自動同期で、`gitops/apps/` からマニフェストを消すと
+- **GitOps**: ArgoCD（`gitops/apps/`, ApplicationSet パターン）。`devplatform` を除く全 Application が
+  `prune: true` + `selfHeal: true` の自動同期で(`devplatform` は手動同期)、`gitops/apps/` からマニフェストを消すと
   クラスタ上のリソース（PVC・CNPG Cluster を含む）も削除される。namespace は `CreateNamespace=true`
 - **TLS**: cert-manager が `gitops/apps/cluster-issuer/wildcard-certificate.yaml` で
   `*.fickledev.com` のワイルドカード証明書を発行し（Secret `tls-fickledev-com`、`cert-manager`

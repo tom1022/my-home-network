@@ -89,7 +89,7 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
   クライアントに限る。ブラウザから届く管理 UI は ArgoCD の Web UI だけで、これは GitOps の同期
   状態に範囲が限られる。詳細は `tech.md` の Cluster Management 節。
 - **`gitops/apps/devplatform` と `gitops/apps/hermes-agent` は、Gitea（`192.168.1.200`）を参照している。**
-  devplatform は `values.yaml` の git remote、hermes-agent は README とスキルの PR 操作が対象。
+  devplatform は `values.yaml` の `gitCredential.protectedRepositories`、hermes-agent はスキルの PR 操作(Gitea API)・Secret・README が対象。
 
 ---
 _Focus on patterns and purpose, not exhaustive feature lists_
