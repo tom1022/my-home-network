@@ -109,14 +109,14 @@ ansible/playbooks/gitea_decommission.yml  # 一度だけ実行する撤去 playb
 | `scripts/validate-manifests.sh` | `scripts/validate-manifests.sh` へ(パスを `gitops/apps` に直す) |
 | `docs/disaster-recovery-postgres.md` | `docs/` へ |
 | `.kiro/specs/{autonomous-parallel-dev-platform,devplatform-oss-packaging,parallel-workspace-client}` | `.kiro/specs/` へ |
-| `.yamllint` | 取り込まない。除外規則(Helm の `templates/`、`cnpg-operator.yaml`、`apps/*/charts/`)を `my-home-network/.yamllint` に統合 |
+| `.yamllint` | 取り込まない。`my-home-network/.yamllint` に `gitops/apps/*/templates/`(Helm テンプレート全般)・`gitops/apps/cnpg-operator/cnpg-operator.yaml`・`gitops/apps/*/charts/` の除外を足す |
 | `.gitattributes` | 取り込まない。`cnpg-operator.yaml -text` を統合 |
 | `.gitignore` | 取り込まない。`apps/*/charts/` と home-assistant の `Chart.lock` の規則を `gitops/` 前提で統合 |
 | `.pre-commit-config.yaml` | 取り込まない。検査は CI へ移す |
 | `.infisical.json` | 取り込まない(内容が同一) |
 | `.kiro/steering/*`、`CLAUDE.md`、`README.md`、`.kiro/settings/**`、`.claude/commands/kiro/*` | 取り込まない。陳腐化しているか、`my-home-network` に同一物がある。現行の事実は `my-home-network` の steering に書く |
 
-対応表に無いパスが `gitops-apps` に現れた場合、取り込み作業は停止して報告する(要件 1.5)。
+対応表に無いパスが `gitops-apps` に現れた場合、取り込み作業は停止して報告する(要件 1.6)。
 
 ### Modified Files
 - `gitops/apps/argocd/applicationset.yaml` — repoURL を `https://github.com/tom1022/my-home-network.git`、generator の path を `gitops/apps/*`、除外を `gitops/apps/base`・`gitops/apps/tailscale-operator` に変える
@@ -125,7 +125,8 @@ ansible/playbooks/gitea_decommission.yml  # 一度だけ実行する撤去 playb
 - `gitops/apps/hermes-agent/**` — 後述の hermes-agent の節
 - `.github/workflows/ci.yml` — `manifests` ジョブを追加
 - `.yamllint`・`.gitattributes`・`.gitignore` — 対応表の統合
-- `ansible/roles/argocd/` — リポジトリ Secret のテンプレートを削除し、既存 Secret・manifests ファイルの削除タスクを持つ。ApplicationSet の初回投入元を `gitops/apps/argocd/applicationset.yaml` にする
+- `.ansible-lint` — `exclude_paths` に `gitops/` を足す。ansible-lint はパス指定なしでリポジトリ全体の YAML を検査し、マニフェストの `yaml[document-start]` で失敗するため。マニフェストの YAML 検査は yamllint が受け持つ
+- `ansible/roles/argocd/` — リポジトリ Secret のテンプレートを削除し、既存 Secret・manifests ファイルの削除タスクを持つ。role 内の `gitops-apps-set.yaml`・gitops-apps リポジトリへの言及コメントを新しい配置に直す
 - `ansible/inventory/group_vars/k3s/main.yml`、`host_vars/k3s-server/argocd_gitea_vault.yml.example` — `argocd_gitea_*` を削除
 - `scripts/check_host_address_drift.py` とテスト — `argocd_gitea_repo_url` 依存と gitea の検査データを削除
 - `terraform/locals.tf`・`terraform.tfvars`・`cloudflare_dns.tf`・`cloudflare_zero_trust.tf` — gitea のコンテナ・bind mount・DNS・ingress を削除
@@ -134,6 +135,7 @@ ansible/playbooks/gitea_decommission.yml  # 一度だけ実行する撤去 playb
 - `ansible/playbooks/site.yml`・`pbs.yml`・`nas.yml`、`inventory.yml`、`roles/nas/`(`gitea_share`)、`roles/nfs_client/defaults` — Gitea 関連を削除
 - `host_vars/pbs/main.yml`(`pbs_backup_excluded_targets`)、`group_vars/console/main.yml`(`beszel_systems`)、`playbooks/host_health.yml` のコメント — gitea を削除
 - `.kiro/steering/*`、`README.md`、`.github/instructions/afternetwork.instructions.md` — 要件 9
+- Gitea に言及するコード内コメント: `ansible/roles/beszel_agent/defaults/main.yml`、`ansible/roles/ssh_authorized_keys/tasks/main.yml`、`ansible/roles/beszel_alerts/tasks/main.yml`、`ansible/roles/argocd/defaults/main.yml`、`ansible/inventory/inventory.yml` — 要件 9.1
 
 ## System Flows
 
@@ -150,11 +152,11 @@ flowchart TD
   P6 --> P7[7 文書の更新]
 ```
 
-- **段階 1**: `gitops-apps` の origin/main の 1 コミットを対応表どおりに置き、取り込み元 URL とコミットハッシュをメッセージに書いた 1 コミットにする。push 前に gitleaks(`--redact`)で 0 件、`validate-manifests.sh` と `yamllint` の成功を確かめる。ApplicationSet はこのコミットの時点で GitHub 版にする
+- **段階 1**: `gitops-apps` の origin/main の 1 コミットを対応表どおりに置き、取り込み元 URL とコミットハッシュをメッセージに書いた 1 コミットにする。push 前に gitleaks(`--redact`)で 0 件、`validate-manifests.sh`・`yamllint .`・`ansible-lint` の成功を確かめる。ApplicationSet はこのコミットの時点で GitHub 版にする。push 後、`secret-scan.yml` を `workflow_dispatch` で起動して全履歴の検査を走らせる(要件 2.4。全履歴の検査は schedule と workflow_dispatch でしか動かない)
 - **段階 3**: `gitops-apps` の main が取り込み元コミットのままであることを確かめてから、同じ ApplicationSet の変更を Gitea の `gitops-apps` に 1 コミットで入れる。`argocd` Application がそれを同期すると、ApplicationSet が GitHub を読む。切り替え前後で 24 の Application の名前・namespace・syncPolicy と Sync / Health を記録して比べる(要件 4.4)。`devplatform` は切り替え前から手動同期で OutOfSync のため、比較では「同じ状態のまま」を確かめる
 - **段階 3 の後**: `argocd` role を適用して `repo-gitops-apps` Secret と manifests ファイルを削除する
 - **段階 5**: 両リポジトリを `git clone --mirror` で取り、保管先へ push する。保管先から改めて clone し、`git for-each-ref` の全 ref とハッシュを Gitea 上の結果と突き合わせる。`gitops-apps` の `refs/pull/*` も対象にする
-- **段階 6**: 撤去の順序は、利用者側の参照(Cloudflare・Kanidm・監視・PBS 除外)→ LXC 200(Terraform)→ 実機の痕跡(撤去 playbook)→ Ansible の宣言 → Infisical のキー。Terraform の apply は各回ユーザーの確認を取ってから実行する
+- **段階 6**: 撤去の順序は、利用者側の参照(Cloudflare・Kanidm・監視・PBS 除外)→ LXC 200(Terraform)→ Ansible の宣言の削除 → 実機の痕跡(撤去 playbook)→ Infisical のキー。宣言を残したまま `site.yml`・`nas.yml` を流すと NFS 共有が作り直されるため、宣言を先に消す。Terraform の apply は各回ユーザーの確認を取ってから実行する
 
 ## Requirements Traceability
 
@@ -188,14 +190,14 @@ flowchart TD
 - 不変条件: 生成される Application の名前・namespace・project・syncPolicy・templatePatch(cert-manager と cnpg-operator の `Replace=true`、devplatform の自動同期なし)は切り替え前と同一
 
 ### CI `manifests` ジョブ
-- トリガは既存 `ci.yml` と同じ(push・pull_request)。kubectl・helm・yq を入れて `scripts/validate-manifests.sh` を実行する
+- トリガは既存 `ci.yml` と同じ(push・pull_request)。kubectl・helm・yq を入れて `scripts/validate-manifests.sh` を実行する。スクリプト内の `apps/` 前提のパス(`apps/*/` の走査、`grep -v '^\./apps/'` の除外)は `gitops/apps/` に直す
 - 検査内容は `gitops-apps` の pre-commit と同じ: kustomization を持つアプリの `kubectl kustomize`、Chart.yaml を持つアプリの `helm dependency build` と `helm template`、ApplicationSet 生成名と `kind: Application` の名前重複。失敗したアプリ名を出力する
 - 既存の `python` ジョブの `yamllint .` は、統合した `.yamllint` で `gitops/` を含めて通る。nextcloud の暗黙 8 進数 3 か所はクォートする(値は変えない)
 
 ### `argocd` role
 - `argocd-repo.yaml.j2` と `argocd_gitea_*` 変数を削除する
 - 削除タスク: control plane の manifests ディレクトリの repo Secret ファイル、`argocd` namespace の Secret `repo-gitops-apps`、対応する AddOn を `state: absent` で消す。冪等で、2 回目以降は変更なし
-- ApplicationSet は今までどおり role から投入しない(二重所有を避ける既存方針)。完全新規構築時の手順(README)は `gitops/apps/argocd/applicationset.yaml` を `kubectl apply` する
+- ApplicationSet は今までどおり role から投入しない(二重所有を避ける既存方針)。完全新規構築時に `gitops/apps/argocd/applicationset.yaml` を `kubectl apply` する手順を README に書く(要件 5.1)
 
 ### hermes-agent
 

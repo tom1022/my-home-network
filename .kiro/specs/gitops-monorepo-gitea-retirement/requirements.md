@@ -71,7 +71,7 @@ k3s クラスタ上のワークロードは、自宅 Gitea(LXC 200)の `giteaadm
 **Objective:** As a ホームラボ運用者, I want ArgoCD を作り直したときも新しい配置から同期が始まるようにしたい, so that IaC だけで GitOps の構成を再現できる
 
 #### Acceptance Criteria
-1. The Ansible の `argocd` role shall ArgoCD の初回構築時に、`my-home-network` の取り込み先ディレクトリを同期元とする ApplicationSet を投入できる
+1. The `my-home-network` shall ArgoCD の初回構築時に、取り込み先ディレクトリを同期元とする ApplicationSet を投入する手順を README に持つ
 2. The `my-home-network` shall ApplicationSet の定義を 1 か所にだけ持つ
 3. When 切り替えが完了したとき, the `my-home-network` shall Gitea 向けのリポジトリ認証情報(`repo-gitops-apps` の Secret テンプレートと、それが参照する変数・環境変数名)を IaC から除く
 4. When 切り替えが完了したとき, the クラスタ shall `argocd` namespace に Gitea 向けのリポジトリ Secret を残さない
