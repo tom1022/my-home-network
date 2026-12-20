@@ -471,7 +471,7 @@ graph TD
 3. Infisical の `prod` に、Data Contracts の新設のキーを登録する。
 4. DC の VM に Debian 13 を netinst の ISO から入れる(TrueNAS の VM の表示から)。
 5. 利用者の作成: DC 上で `samba-tool user create <name> --userou=OU=People --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000` を実行し、利用者自身がパスワードを設定する。
-6. 統合テストの `idtest` の作成と削除(本番の変更なので、実施の前に承認を取る)。
+6. 統合テストの `idtest` の作成と削除(本番の変更なので、実施の前に承認を取る)。削除では AD のアカウントと `IDTEST_PASSWORD` に加え、k3s の Dovecot に残るメールボックス `/srv/vmail/idtest` も消す。
 
 ## 決定
 ユーザーが 2026-12-10 に推奨案で承認したもの:

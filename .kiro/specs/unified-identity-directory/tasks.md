@@ -1,0 +1,227 @@
+# Implementation Plan
+
+適用は design.md の Migration Strategy の段階に従う。段階とタスクの対応は以下のとおり。
+
+- 準備: タスク 1
+- 段階 1(`br0`・DC の VM・OPNsense の転送): タスク 2 → タスク 3 → タスク 4。前提は spec `truenas-storage-consolidation` のタスク 4.5 の完了
+- 段階 2(人間の利用者): タスク 5
+- 段階 3 の前提(DC の退避と復元の確認): タスク 6。前提は spec `truenas-storage-consolidation` のタスク 5 の完了
+- 段階 3(TrueNAS の AD 参加・SMB・SSH): タスク 7
+- 段階 4(メールの切り替え): タスク 8。前提はタスク 5 だけで、タスク 6・7 と互いに依存しない
+- 段階 5(NAS のデータの移行と切り替え): タスク 9。前提は spec `truenas-storage-consolidation` のタスク 4.6 の完了とタスク 7
+- 段階 6(VM 201 の撤去): タスク 10
+- 統合の検証: タスク 11
+
+利用者の資格情報が要る検証は、検証用の利用者 `idtest` で行う。`idtest` の作成と削除は本番の変更なので、実施の前にユーザーの承認を取る。
+
+- [ ] 1. シークレットを Infisical に揃える
+  - 新設のキー `TF_VAR_samba_ad_admin_password` と `MAIL_AD_SEARCH_PASSWORD` を、英大文字・英小文字・数字で生成して Infisical の `prod` に登録する(記号は使わない)
+  - 既存の `NEXTCLOUD_MAIL_SMTP_PASSWORD` と `MAIL_MASTER_PASSWORD` が Samba の複雑性(英大文字・英小文字・数字・記号のうち 3 種以上、7 文字以上)を満たすかを、値を表示せずに判定する。満たさなければ同じ生成規則で作り直して Infisical を更新する
+  - 作り直した場合は、メールの切り替えまで現行の経路が新しい値で動くよう、VPS の `vps.yml` を適用し、`apps/mailbox` と `apps/nextcloud` の Secret が新しい値に追従したことを確かめる
+  - `MAIL_LDAP_SEARCH_PASSWORD` は上書きしない
+  - 4 つのキーがキー名で Infisical にあり、既存の 2 つが複雑性を満たす(値は表示しない)
+  - _Requirements: 5.5, 8.3_
+
+- [ ] 2. DC の置き場を TrueNAS に用意する
+- [ ] 2.1 `br0` を作って宣言に取り込む
+  - spec `truenas-storage-consolidation` のタスク 4.5 が完了していることを確かめる。未完了なら止める
+  - TrueNAS の UI で、`enp2s0f0` の alias の削除と `br0`(members `enp2s0f0`、`192.168.1.10/24`)の作成を 1 回の変更として Test Changes → Save で確定する(手作業 1)
+  - `br0` を `truenas_network_interface.br0` として import し、`truenas_network_interface.lan` を `aliases = []` に変える。`storage` と `truenas_network_config` は変えない
+  - TrueNAS の管理 UI と SSH に `192.168.1.10` で届き、2 回目の plan で差分が 0 になる
+  - _Requirements: 6.2, 8.1, 8.4_
+- [ ] 2.2 DC の zvol と VM を宣言して OS を入れる
+  - zvol `zfs-pool/vm/samba-ad`(32G)と、2 vCPU・メモリ 1536 MiB・VirtIO のディスクと NIC(`br0`)・`autostart = true` の VM を宣言する。`force_destroy` は false のまま
+  - VM の表示から Debian 13 を netinst の ISO で入れ、アドレスを `192.168.1.20/24`、ゲートウェイと DNS を `192.168.1.1` にする(手作業 4)
+  - 作業機から `192.168.1.20` に SSH で届き、TrueNAS から VM に ping が通り、2 回目の plan で差分が 0 になる
+  - _Requirements: 6.1, 6.2, 8.1, 8.4_
+- [ ] 2.3 DC のホストを Ansible の管理対象に加える
+  - インベントリに `samba-ad`(`192.168.1.20`)を `target_hosts` と専用のグループで足し、host_vars を置く
+  - アドレスのずれの検査が `samba-ad` を Terraform の `locals` に無いホストとして扱うことをテストで確かめ、必要なら管理外のホストの一覧に足す
+  - `vault.yml.example` に新しい変数名を足す
+  - `ansible-inventory --list` が通り、`pytest scripts/` が通り、`samba-ad` への ping の playbook が成功する
+  - _Requirements: 8.1, 8.3_
+
+- [ ] 3. Samba AD DC を構成する
+- [ ] 3.1 ドメインを作り LDAPS を公開 CA の証明書で出す
+  - Samba AD DC の role と playbook を作り、日常適用の playbook に import する
+  - Debian のパッケージ(samba、winbind、krb5-user、smbclient、ldb-tools、certbot、python3-certbot-dns-cloudflare)を入れる
+  - provision の前に、certbot の DNS-01(認証情報ファイルは root:root 0600)で `dc1.ad.fickledev.com` の証明書を取る。更新の後に `samba-ad-dc` を再起動する deploy hook と、更新の失敗を `notify-failure@` へ送る設定を置く
+  - `sam.ldb` が無いときだけ、レルム `AD.FICKLEDEV.COM`、NetBIOS 名 `FICKLEDEV`、`SAMBA_INTERNAL`、RFC2307 で provision する。DNS の forwarder は `192.168.1.1`、管理者パスワードは `TF_VAR_samba_ad_admin_password` を `no_log` で渡す
+  - `smb.conf` に TLS の証明書と `old password allowed period = 0` を置き、`samba-ad-dc` を有効にして個別の smbd・nmbd・winbindd を無効にし、`krb5.conf` は provision が生成したものを使う
+  - `ldaps://dc1.ad.fickledev.com` に証明書の検証付きで接続でき、2 回目の適用で changed が 0、ansible-lint が通る
+  - _Requirements: 6.1, 8.1, 8.3, 8.4_
+- [ ] 3.2 ディレクトリの方針・サービスアカウント・DNS レコードを宣言する
+  - パスワードの最長有効期間を無期限にし、他の方針は Samba の既定のままにする。現在値と比べて違うときだけ変える
+  - `OU=People` を作り、`Domain Users` に `gidNumber = 10000` を付ける
+  - `CN=Users` にサービスアカウント `mail-ldap-search`・`noreply`・`mailmaster` を `uidNumber` と `mail` なしで作り、パスワードは Infisical の各キーから渡す。存在とパスワードは `samba-tool user show` と LDAPS の bind で確かめ、失敗したときだけ作成・再設定する
+  - `truenas.ad.fickledev.com` の A レコード `192.168.1.10` を、問い合わせて無いときだけ足す
+  - 人間の利用者は宣言しない
+  - 3 つのサービスアカウントが LDAPS で自分の DN で bind でき、`truenas` の A レコードが DC から引け、2 回目の適用で changed が 0 になる
+  - _Requirements: 1.1, 5.5, 8.2, 8.3, 8.4_
+
+- [ ] 4. OPNsense の転送と DC の監視を有効にする
+  - OPNsense の Unbound に、`ad.fickledev.com` を `192.168.1.20` へ転送する Query Forwarding(type forward)を足す(手作業 2)
+  - Gatus に `samba-ad-dns`(`192.168.10.1` に `dc1.ad.fickledev.com` の A を問い合わせ、`NOERROR` と `192.168.1.20` を条件にする)を、Beszel に `samba-ad` を足す
+  - TrueNAS と `192.168.20.0/24` の端末から `dc1.ad.fickledev.com` が `192.168.1.20` に、ドメインの SRV レコードが DC に解決され、Gatus の `samba-ad-dns` が成功し Beszel に `samba-ad` が見える
+  - _Requirements: 4.1_
+
+- [ ] 5. 人間の利用者を AD に作る
+- [ ] 5.1 運用者の利用者を作る
+  - 運用者が DC 上で `tochi` を `OU=People` に作る。`givenName`・`sn`、`mail` は `tochi@fickledev.com`、`uidNumber` は 10001 以降の未使用の値、`gidNumber` は 10000 にし、パスワードは利用者自身が設定する(手作業 5)
+  - リポジトリに利用者を宣言しない
+  - `tochi` が `OU=People` にあり、`mail` と `uidNumber` と `gidNumber` を持ち、LDAPS で bind できる
+  - _Requirements: 1.1, 8.2_
+- [ ] 5.2 検証用の利用者 `idtest` を作る
+  - 作成の前にユーザーの承認を取る(本番の変更)
+  - パスワードを生成して Infisical の `IDTEST_PASSWORD` に登録し、5.1 と同じ手順で `idtest`(`mail` は `idtest@fickledev.com`)を `OU=People` に作る
+  - `idtest` が `IDTEST_PASSWORD` で LDAPS の bind に成功する
+  - _Requirements: 8.2, 8.3_
+
+- [ ] 6. DC の退避を PBS へ送る
+- [ ] 6.1 PBS に DC 用のトークンと世代の整理を用意する
+  - spec `truenas-storage-consolidation` のタスク 5(PBS のデータストアの移行)が完了していることを確かめる。未完了なら止める
+  - DC 専用の API トークンを作り、datastore `zfs-pool` の `DatastoreBackup` だけを与え、作成時に値を Infisical の `PBS_SAMBA_AD_TOKEN_SECRET` に登録する
+  - datastore `zfs-pool` にルートの namespace 全体・日次・`keep-last = pbs_backup_keep_last` の prune job を、確かめてから作成・更新する形で宣言する
+  - トークンが datastore の `DatastoreBackup` だけを持ち、prune job が PBS にあり、`pbs.yml` の 2 回目で changed が 0 になる
+  - _Requirements: 8.1, 8.3, 8.4_
+- [ ] 6.2 DC の日次の退避を構成する
+  - Proxmox の client のリポジトリから `proxmox-backup-client` を入れる
+  - 日次の timer(04:30 の vzdump と重ならない時刻)で、新しい一時ディレクトリに `samba-tool domain backup offline` を作り、host 型・id `samba-ad` で PBS へ送り、一時ディレクトリを消す。失敗は `notify-failure@` へ送る
+  - 手動で起動した退避が成功し、2 回目の適用で changed が 0 になる
+  - _Requirements: 8.1, 8.3, 8.4_
+- [ ] 6.3 退避が復元できることを確かめる
+  - PBS に `host/samba-ad` の退避が現れることを確かめる
+  - 退避を取り出し、`samba-tool domain backup restore` で DC とは別の場所に展開する。展開したものは確認の後に消す
+  - 展開が成功する。成功しなければタスク 7 に進まない
+  - _Requirements: 8.1_
+
+- [ ] 7. TrueNAS を AD に参加させ SMB と SSH を受ける
+- [ ] 7.1 TrueNAS を AD に参加させる
+  - タスク 6.3 が成功していることを確かめる
+  - AD の管理者パスワードを sensitive な変数で受け、`ad.fickledev.com` への参加を、ホスト名 `truenas`、`Administrator` の Kerberos の資格情報(write-only)、DNS の自動登録の無効で宣言する
+  - idmap を `FICKLEDEV`・AD のバックエンド・RFC2307・範囲 10000〜99999・`unix_primary_group = true`・`unix_nss_info = false` で宣言する
+  - 初回は `-target` で前段を先に適用する。初回の構築の順序(`br0` → DC の VM → Samba AD DC の role → AD 参加)を README に書く
+  - TrueNAS のディレクトリサービスが健全で、`wbinfo -u` と `getent passwd` が `uidNumber` を持つ利用者だけを返し、TrueNAS に `kanidm_unixd` が無く、import の後の apply の次の plan で差分が 0 になる
+  - _Requirements: 1.1, 3.2, 4.1, 8.1, 8.3, 8.4_
+- [ ] 7.2 AD の利用者の SSH のパスワード認証を許可する
+  - SSH の設定を `passwordauth = true`、`password_login_groups = ["FICKLEDEV\\domain users"]` に変える。`kerberosauth = false` は変えず、ローカルの `truenas_admin` は公開鍵だけのままにする
+  - 2 回目の plan で差分が 0 になり、`truenas_admin` が公開鍵で SSH に入れる
+  - _Requirements: 3.1, 8.1, 8.4_
+- [ ] 7.3 AD の利用者の SSH ログインを確かめる
+  - `idtest` が TrueNAS に SSH でパスワードでログインできる
+  - 誤ったパスワードと、サービスアカウント(`mail-ldap-search`)でのログインが拒否される
+  - 3 つの確認がすべて通る。成立しなければ要件 3 が満たせないので止めて報告する
+  - _Requirements: 3.1, 3.2_
+- [ ] 7.4 SMB のサービスと NAS の dataset・SMB の共有を宣言する
+  - SMB のサービスを有効にする
+  - dataset `zfs-pool/nas` と、`share_type = "MULTIPROTOCOL"` の `zfs-pool/nas/smb` を宣言する
+  - NFS の写像先のローカルのユーザー・グループ `nextcloud-nfs`(uid 994、gid 992)を、ログインも SMB の認証もしない形で宣言する
+  - `smb` の ACL を、`FICKLEDEV\domain users` と `nextcloud-nfs` に modify・継承で、AD 参加への依存を付けて宣言する
+  - SMB 共有 `smb` を `purpose = "MULTIPROTOCOL_SHARE"` と `options` 付きで宣言する
+  - dataset の `acltype` が NFSV4・`aclmode` が PASSTHROUGH で、SMB 共有が一覧に現れ、2 回目の plan で差分が 0 になる
+  - _Requirements: 1.3, 2.3, 8.1, 8.4_
+- [ ] 7.5 SMB の認証を確かめる
+  - `idtest` のアカウント名とログインパスワードで SMB 共有 `smb` に接続し、読み書きできる
+  - 誤ったパスワードの接続が拒否される
+  - TrueNAS に利用者の SMB 用の資格情報(ローカルのユーザー)が無く、ローカルのユーザーが `truenas_admin` と `nextcloud-nfs` などの組み込みだけである
+  - 3 つの確認がすべて通る
+  - _Requirements: 1.2, 1.3, 2.1, 2.2, 2.3_
+
+- [ ] 8. メールの認証を Samba AD に切り替える
+- [ ] 8.1 (P) DC の名前を k3s と VPS で固定する
+  - CoreDNS のカスタム設定に、`dc1.ad.fickledev.com` を `192.168.1.20` に固定して残りを転送する server ブロックを足す
+  - VPS の静的な名前の上書きに `dc1.ad.fickledev.com` → `192.168.1.20` を足す
+  - マニフェストの検査と ansible-lint が通る。反映は 8.4 で行う
+  - _Requirements: 5.1_
+  - _Boundary: NameResolution_
+- [ ] 8.2 (P) VPS の docker-mailserver を AD の LDAPS に向ける
+  - LDAP の接続先・検索の起点(`OU=People`)・検索用の DN と `MAIL_AD_SEARCH_PASSWORD`、利用者・エイリアス・グループ・passdb のフィルタを design.md の MailAuth の値に変える
+  - `dovecot.cf` で既定の `passdb ldap` に `bind = yes` と `noreply` を除く `username_filter` を足し、`fields` の `user` と `password` を上書きする
+  - `noreply` の passwd-file の passdb を `CN=Users` を起点にした LDAP bind の passdb に、master の静的な passdb を LDAP bind の master passdb に置き換え、compose の `MASTER_PASSWORD` を削る
+  - postfix jail を `mode = normal` にする fail2ban の設定を配置の対象に足し、内容が変わった回はコンテナを作り直す
+  - `user-patches.sh` とその配置、`noreply.passwd` の配置と bind mount、`mailserver_noreply_salt`・`mailserver_dovecot_gid`・`mailserver_master_password` を撤去し、`vault.yml.example` を合わせる
+  - ansible-lint が通る。反映は 8.4 で行う
+  - _Requirements: 1.4, 5.1, 5.2, 5.3, 5.4, 5.5_
+  - _Boundary: MailAuth(VPS の mailserver role)_
+- [ ] 8.3 (P) k3s の `mailbox` の Dovecot を AD の LDAPS に向ける
+  - グローバルに LDAPS の接続先と検索の起点を置き、`passdb ldap` を検索 + bind に、`userdb static` を `sAMAccountName` と `mail` のどちらでも引く `userdb ldap` に変える。home は今と同じ `/srv/vmail/<アカウント名の小文字>`
+  - 検索用の資格情報を `InfisicalStaticSecret` のテンプレートで描画した設定ファイルとして projected volume で置く
+  - master の静的な passdb と `import_environment`、Deployment の `MASTER_PASSWORD`、master の Secret のマニフェストを削り、LDAP bind の master passdb に置き換える。`auth_master_user_separator` と `passdb static` は変えない
+  - マニフェストの検査が通る。push すると ArgoCD が同期して切り替わるので、main に入れるのは 8.4 の順序に従う
+  - _Requirements: 1.4, 5.1, 5.2, 5.3, 5.4, 5.5_
+  - _Boundary: MailAuth(gitops/apps/mailbox)_
+- [ ] 8.4 メールの切り替えを適用する
+  - `tochi` が `OU=People` にあり、`mail` が `tochi@fickledev.com` で `uidNumber` を持つことを確かめる
+  - 8.1 の CoreDNS の固定を main に入れて同期し、VPS の名前の上書きを適用する。k3s の Pod と VPS のホストから `dc1.ad.fickledev.com` が `192.168.1.20` に解決されることを確かめる
+  - 8.2 を `vps.yml` で適用し、8.3 を main に入れて同期する
+  - メールクライアントの設定手順を、アプリケーションパスワードではなくログインパスワードで設定する手順に書き換える
+  - `tochi` がログインパスワードで IMAP と submission に入れ、`vps.yml` の 2 回目で changed が 0 になる
+  - _Requirements: 1.4, 5.1, 5.4, 8.4_
+- [ ] 8.5 メールの認証と宛先の解決を確かめる
+  - `idtest` で IMAP(993)と submission(465)が同じアカウント名とパスワードで通り、誤ったパスワードが拒否される
+  - `idtest@fickledev.com` 宛のメールが `idtest` のメールボックスに届く
+  - `noreply@fickledev.com` が AD のパスワードで送信でき、`idtest*mailmaster` で IMAP と submission に入れ、`mailmaster` と `noreply` 単独では IMAP に入れない。`noreply` の成功で fail2ban の失敗行が出ない
+  - DC の停止中に、正しいパスワードの再試行で BAN されず、誤ったパスワードは dovecot jail が 6 回目で BAN する
+  - すべての確認が通る
+  - _Requirements: 1.2, 1.4, 5.1, 5.2, 5.3, 5.5_
+
+- [ ] 9. NAS のデータを TrueNAS へ移して Nextcloud を切り替える
+- [ ] 9.1 NAS の NFS の共有を宣言する
+  - spec `truenas-storage-consolidation` のタスク 4.6 が完了し、VM 201 が iSCSI の `nas-data` で `/srv/nas-data` をマウントしていることを確かめる。未完了なら止める
+  - `zfs-pool/nas/smb` を `172.16.0.10` で、`172.16.0.152` だけに Mapall `nextcloud-nfs` で出す NFS の共有を宣言する
+  - 移行の間だけ、同じ path を `172.16.0.201` だけに Maproot `root` で出す一時の NFS の共有を宣言する
+  - VM 201 から一時の共有をマウントでき、2 回目の plan で差分が 0 になる
+  - _Requirements: 1.3, 7.1, 8.1, 8.4_
+- [ ] 9.2 データを TrueNAS へ写す
+  - 移行の前に、各共有のファイルの件数(`find -type f | wc -l`)と合計サイズ(`du -sb`)を記録する
+  - VM 201 から一時の NFS の共有へ、`-rltog --numeric-ids` で所有者の番号を保ち、パーミッションを写さずに rsync する
+  - 初回の写しが完了し、移行前の件数と合計サイズが記録に残っている
+  - _Requirements: 7.1, 7.2_
+- [ ] 9.3 最終の差分を写して突き合わせる
+  - Nextcloud を保守モードにして、最終の差分を rsync で写す
+  - 移行元と移行先のファイルの件数と合計サイズを突き合わせ、結果を spec の記録に残す
+  - 差異があれば、Nextcloud の参照先の切り替えと VM 201 の撤去をせずに止めて報告する
+  - 件数と合計サイズが一致した結果が記録に残っている
+  - _Requirements: 7.1, 7.2, 7.3_
+- [ ] 9.4 Nextcloud の参照先を TrueNAS に切り替える
+  - Nextcloud の NFS の参照先を `server: 172.16.0.10`、`path: /mnt/zfs-pool/nas/smb` に変えて main に入れ、同期の後に保守モードを解く
+  - SMB の利用者が書いたファイルを Nextcloud の `/mnt/smb` から読み書きでき、Nextcloud が書いたファイルを SMB の利用者が読み書きできる
+  - _Requirements: 7.4_
+- [ ] 9.5 移行用の一時の NFS の共有を外す
+  - 一時の NFS の共有を宣言から外して適用する
+  - TrueNAS の NFS の共有が Nextcloud 用の 1 つだけになり、2 回目の plan で差分が 0 になる
+  - _Requirements: 7.3, 8.4_
+
+- [ ] 10. VM 201 を撤去する
+- [ ] 10.1 VM 201 の宣言をリポジトリから消す
+  - Terraform の `locals` の `nas`、インベントリの `nas`(`iscsi_initiators` グループを含む)、NAS の playbook と日常適用の import、`host_vars/nas`、`nas` role(同期ジョブ一式)、同期ジョブのテスト、CI の ruff の対象、`pbs_backup_targets` の `nas`、Beszel の `nas`、`vault.yml.example` の `nas` だけが使う変数を消す
+  - `kanidm_unixd` role と `terraform-kanidm/nas.tf` は残す
+  - `terraform validate`・ansible-lint・`pytest scripts/`・`ansible-inventory --list` が通り、`nas` を参照する宣言が残っていない
+  - _Requirements: 1.4, 7.5_
+- [ ] 10.2 VM 201 を Proxmox から削除する
+  - 移行用の一時の NFS の共有が外れていることを確かめる
+  - VM 201 を止め、plan で VM 201 の削除だけが出ることを確かめて適用する
+  - Proxmox に VMID 201 が無く、Proxmox の 2 回目の plan で差分が 0 になる
+  - _Requirements: 7.5, 8.4_
+- [ ] 10.3 旧 NAS のデータの置き場を片付ける
+  - iSCSI の target `nas-data` と extent、zvol `zfs-pool/vm-201-disk-0` を TrueNAS の宣言から外して適用する
+  - hp-z440 の `local-lvm` に残した一時 LV のうち NAS の分を消す(9.3 の突き合わせが一致していることを確かめてから)
+  - TrueNAS に `nas-data` の target と旧 zvol が無く、hp-z440 に NAS の一時 LV が無く、TrueNAS の 2 回目の plan で差分が 0 になる
+  - _Requirements: 7.5, 8.4_
+
+- [ ] 11. 統合の検証
+- [ ] 11.1 宣言の冪等性とシークレットの扱いを確かめる
+  - `terraform-truenas` の 2 回目の plan で差分が 0、`samba_ad_dc.yml` と `vps.yml` の 2 回目で changed が 0 になる
+  - リポジトリに平文のシークレットと人間の利用者の宣言が無いことを、gitleaks と検索で確かめる
+  - すべての確認が通る
+  - _Requirements: 8.2, 8.3, 8.4_
+- [ ] 11.2 Gen10 の再起動からの回復を確かめる
+  - Gen10 を再起動し、DC の VM が自動で起動し、TrueNAS の AD が回復することを確かめる
+  - 回復の後、`idtest` で TrueNAS の SSH と SMB、メールの IMAP に入れる
+  - 人手なしで DC と AD が戻り、3 つの経路の認証が通る
+  - _Requirements: 4.1, 6.1, 6.2_
+- [ ] 11.3 アカウントの単一の源を確かめて `idtest` を消す
+  - 利用者の認証がどの連携先でも Samba AD のアカウントだけで成立し、TrueNAS のローカルのユーザーとメール基盤の passwd-file・アプリケーションパスワード・RADIUS 秘密が利用者の認証に使われていないことを確かめる
+  - 削除の前にユーザーの承認を取り(本番の変更)、`idtest` を AD から消し、Infisical の `IDTEST_PASSWORD` と k3s の Dovecot のメールボックス `/srv/vmail/idtest` を消す
+  - 確認が通り、AD に `idtest` が無く、Infisical に `IDTEST_PASSWORD` が無く、`/srv/vmail/idtest` が無い
+  - _Requirements: 1.1, 1.2, 1.3, 1.4_
