@@ -8,7 +8,7 @@
   roles:
     - beszel_agent
 
-# host_health (閾値監視) の対象: console-pi (task 4.6) と、仮想化基盤 2 ノード・
+# host_health (閾値監視) の対象: console-pi (task 4.6) と、仮想化基盤 3 ノード・
 # k3s 各ノード・NAS・PBS・VPS (task 4.7)。beszel_systems から gitea を除いた集合
 # (gitea は beszel_systems 自体に含まれない、既存宣言のまま)。
 # fail2ban (vps)・ZFS scrub (hp-z440)・under-voltage (console-pi) は
@@ -17,7 +17,7 @@
 # と同じ順序: OnFailure が参照するハンドラユニットを先に用意する)。become は
 # console-pi/n100/hp-z440/pbs の root ログインでは実質無効化されるだけで害はない。
 - name: Ensure the threshold checks host_health provides (and their failure notification) are configured
-  hosts: "console:hp-z440:n100:k3s-server:k3s-agent-minipc:k3s-agent-z440:nas:pbs:vps"
+  hosts: "console:hp-z440:n100:akishima:k3s-server:k3s-agent-minipc:k3s-agent-z440:nas:pbs:vps"
   become: true
   roles:
     - systemd_failure_notify
