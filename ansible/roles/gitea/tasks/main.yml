@@ -148,6 +148,7 @@
       - {section: server, option: SSH_PORT, value: "{{ gitea_ssh_port }}"}
       - {section: server, option: APP_DATA_PATH, value: "{{ gitea_app_data_path }}"}
       - {section: service, option: DISABLE_REGISTRATION, value: "{{ gitea_disable_registration | ternary('true', 'false') }}"}
+      - {section: service, option: REQUIRE_SIGNIN_VIEW, value: 'true'}
       - {section: security, option: INSTALL_LOCK, value: "{{ gitea_install_lock | ternary('true', 'false') }}"}
     gitea_app_ini_optional_settings: >-
       {{
