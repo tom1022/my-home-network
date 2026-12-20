@@ -201,7 +201,7 @@ pass in quick on tailscale0 inet from 100.64.0.0/10 to 192.168.1.0/24 flags S/SA
 
 ## Backup
 
-PBS（Proxmox Backup Server、LXC 202）が両 Proxmox ノードからのバックアップ先として稼働している。
+PBS（Proxmox Backup Server、LXC 202）が3 ノード(n100・hp-z440・akishima)のバックアップ先として稼働している。
 
 - データストアは `zfs-pool`（`/mnt/zfs-pool-0`）、PVE 側ストレージ名は `pbs-zfs-pool`。
   保存先の物理ディスクは保護対象のディスクと分離されている。
@@ -230,12 +230,12 @@ Nextcloud 35.0.2 は k3s 上（`gitops-apps` の `apps/nextcloud`、`https://clo
 
 ## Storage
 
-- 物理ディスクは n100 に SSD 1 本、hp-z440 に SSD 1 本 + HDD 2 本、akishima に HDD 1 本（OS）+
-  NVMe 1 本（`nvme-thin`）。**冗長性は無い**
+- 物理ディスクは n100 に SSD 1 本、hp-z440 に SSD 1 本 + HDD 2 本、akishima に HDD 1 本（OS と
+  `local-lvm`（`pve/data`））+ NVMe 1 本（`nvme-thin`）。**冗長性は無い**
   （mirror / raidz / mdadm のいずれも無い）。`zfs-pool` も単一 vdev。
 - SMART は全台 PASSED、代替・保留セクタとも 0。ZFS の scrub は直近でエラー 0。
 - LVM-thin プールは overcommit していない（割当率は n100・hp-z440 とも 65〜70%、metadata は 1.5% 前後。
-  akishima はゲストを置かないため 0%）。
+  akishima は現在ゲストが無いため 0%）。
 - スナップショットは全ノード・全ゲストで 0 件。参照されていない孤児ボリュームも無い。
 - `zfs-pool` は単一 vdev（HDD `sdc`、ST4000VN006、3.62T）。主な使用者は Nextcloud のデータ
   （`vm-152-disk-1`、1000G、VM 152 の `scsi2`、ゲスト内 `/var/lib/nextcloud`）、nas 用

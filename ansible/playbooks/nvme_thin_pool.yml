@@ -1,5 +1,5 @@
 ---
-# 破壊的 (NVMe の旧インストールを消して初期化する)。site.yml には含めず、手で実行する。
+# site.yml には含めず、手で実行する。
 - name: Create the LVM-thin pool nvme/data on akishima
   hosts: akishima
   become: true
@@ -7,8 +7,6 @@
     nvme_vg_name: nvme
     nvme_thin_pool_name: data
     nvme_device: /dev/disk/by-id/nvme-eui.002538c471b0fdf2
-    # 旧インストールの残骸。これ以外の名前の VG が NVMe 上にあれば何も消さず止める。
-    nvme_old_vg_name: pve-OLD-9AF522E1
   tasks:
     - name: Resolve the NVMe device path
       ansible.builtin.command: readlink -f {{ nvme_device }}
@@ -38,7 +36,6 @@
         # 対象 NVMe のパーティションは nvme0n1p1 のように "p<数字>" が付く。
         nvme_on_disk_re: "^{{ nvme_dev.stdout | regex_escape }}(p[0-9]+)?$"
         nvme_vg_pvs: "{{ nvme_pv_rows | selectattr(1, 'equalto', nvme_vg_name) | map(attribute=0) | list }}"
-        nvme_old_vg_pvs: "{{ nvme_pv_rows | selectattr(1, 'equalto', nvme_old_vg_name) | map(attribute=0) | list }}"
 
     - name: Classify PVs on the NVMe disk
       ansible.builtin.set_fact:
@@ -46,9 +43,9 @@
           {{ nvme_pv_rows | selectattr(0, 'match', nvme_on_disk_re) | map(attribute=1)
              | reject('equalto', '') | unique | list }}
 
-    - name: Stop if the NVMe disk holds a VG other than the expected ones
+    - name: Stop if the NVMe disk holds a VG other than the expected one
       ansible.builtin.assert:
-        that: nvme_disk_vgs | difference([nvme_vg_name, nvme_old_vg_name]) | length == 0
+        that: nvme_disk_vgs | difference([nvme_vg_name]) | length == 0
         fail_msg: "{{ nvme_device }} holds unexpected VG(s): {{ nvme_disk_vgs }}"
 
     - name: Stop if the new VG is not on the NVMe disk
@@ -56,31 +53,6 @@
         that: nvme_vg_pvs | reject('match', nvme_on_disk_re) | length == 0
         fail_msg: "VG {{ nvme_vg_name }} has PV(s) outside {{ nvme_dev.stdout }}: {{ nvme_vg_pvs }}"
       when: nvme_vg_pvs | length > 0
-
-    - name: Stop if the old VG has PVs outside the NVMe partitions
-      ansible.builtin.assert:
-        that:
-          - nvme_old_vg_pvs | reject('match', '^' ~ (nvme_dev.stdout | regex_escape) ~ 'p[0-9]+$') | length == 0
-        fail_msg: "VG {{ nvme_old_vg_name }} has PV(s) outside {{ nvme_dev.stdout }} partitions: {{ nvme_old_vg_pvs }}"
-      when: nvme_old_vg_pvs | length > 0
-
-    - name: Remove the old VG and wipe the disk
-      ansible.builtin.shell:
-        cmd: |
-          set -e
-          dev={{ nvme_dev.stdout | quote }}
-          vgremove -ff -y {{ nvme_old_vg_name | quote }}
-          pvremove -ff -y {{ nvme_old_vg_pvs | map('quote') | join(' ') }}
-          for part in "$dev"p[0-9]*; do
-            if [ -b "$part" ]; then wipefs -a "$part"; fi
-          done
-          wipefs -a "$dev"
-          blockdev --rereadpt "$dev"
-        executable: /bin/bash
-      when:
-        - nvme_vg_pvs | length == 0
-        - nvme_old_vg_pvs | length > 0
-      changed_when: true
 
     - name: Create the VG
       ansible.builtin.command: >-

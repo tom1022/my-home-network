@@ -105,7 +105,7 @@ beszel_systems:
     description: "Proxmox ホスト。SATA SSD 1 本。ZFS プールを持たない"
   - name: akishima
     host: 192.168.1.4
-    description: "Proxmox ホスト。OS は HDD、NVMe は LVM-thin (nvme-thin)。ゲストは置かない"
+    description: "Proxmox ホスト。OS と local-lvm は HDD、NVMe は LVM-thin (nvme-thin)"
   - name: console-pi
     host: 127.0.0.1
     description: "Console の足自身。hub と同じホスト"
