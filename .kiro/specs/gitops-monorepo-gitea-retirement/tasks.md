@@ -96,7 +96,7 @@
   - _Requirements: 7.5, 7.10_
   - _Boundary: terraform-kanidm_
 
-- [ ] 5.2 (P) 監視とバックアップの宣言から Gitea を外す
+- [x] 5.2 (P) 監視とバックアップの宣言から Gitea を外す
   - Beszel の監視対象と PBS の明示的除外から gitea を削除し、食い違っていたコメントも直す
   - 該当する playbook を適用し、Beszel と PBS のジョブ定義から gitea が消えたことを確かめる
   - 完了状態: 監視とバックアップの宣言・実機のどちらにも gitea が現れない
