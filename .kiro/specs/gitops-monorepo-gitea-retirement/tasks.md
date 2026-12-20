@@ -141,7 +141,7 @@
   - _Requirements: 8.1, 8.3_
   - _Boundary: README・instructions・コメント_
 
-- [ ] 7. 撤去後の全体検証
+- [x] 7. 撤去後の全体検証
   - `terraform/` と `terraform-kanidm/` の plan が差分なし、`site.yml` の `--check` が差分なし
   - CI の全ジョブと `secret-scan` が成功
   - 全 Application が GitHub から同期され、切り替え前の記録と同じ Sync / Health
