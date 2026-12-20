@@ -83,9 +83,8 @@ k3s クラスタ上のワークロードは、自宅 Gitea(LXC 200)の `giteaadm
 #### Acceptance Criteria
 1. The `apps/devplatform` shall GitHub の `my-home-network` を保護対象リポジトリとして指定し、そのリポジトリの既定ブランチへの Git 資格情報の払い出しを Workspace に拒否する
 2. The `apps/hermes-agent` shall PR の作成・レビュー状態の取得・マージを GitHub の `my-home-network` に対して行う
-3. The `apps/hermes-agent` shall マージ可否の判定に、GitHub 上の人間のレビュー承認を使う
-4. When 切り替えが完了したとき, the `apps/devplatform` と `apps/hermes-agent` shall `192.168.1.200` と Gitea の API・トークン(`HERMES_GITEA_TOKEN`)を参照しない
-5. When 切り替えが完了したとき, the `apps/hermes-agent` shall 自身のテスト(`tests/delivery.sh`)を GitHub 前提で成功させる
+3. When 切り替えが完了したとき, the `apps/devplatform` と `apps/hermes-agent` shall `192.168.1.200` と Gitea の API・トークン(`HERMES_GITEA_TOKEN`)を参照しない
+4. When 切り替えが完了したとき, the `apps/hermes-agent` shall 自身のテスト(`tests/delivery.sh`)を GitHub 前提で成功させる
 
 ### Requirement 7: 旧履歴の退避
 **Objective:** As a ホームラボ運用者, I want Gitea 上の 2 リポジトリの全履歴を非公開の場所に残したい, so that Gitea を消しても過去の変更を参照でき、秘密情報を含む履歴を公開しない

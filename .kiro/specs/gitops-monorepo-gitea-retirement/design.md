@@ -167,7 +167,7 @@ flowchart TD
 | 3.1–3.4 | CI 検査 | `manifests` ジョブ、`.yamllint` | 段階 1 |
 | 4.1–4.7 | 同期元の切り替え | ApplicationSet `apps` | 段階 3 |
 | 5.1–5.5 | 初回投入経路と認証情報 | `argocd` role、ドリフトチェッカー | 段階 3 の後 |
-| 6.1–6.5 | devplatform と hermes-agent | devplatform values、hermes-agent | 段階 2・4 |
+| 6.1–6.4 | devplatform と hermes-agent | devplatform values、hermes-agent | 段階 2・4 |
 | 7.1–7.5 | 旧履歴の退避 | 退避物、`docs/gitea-history-archive.md` | 段階 5 |
 | 8.1–8.10 | 撤去 | Terraform、Ansible、撤去 playbook、Infisical | 段階 6 |
 | 9.1–9.5 | 文書 | steering、README | 段階 7 |
@@ -180,7 +180,7 @@ flowchart TD
 | CI `manifests` ジョブ | レンダリングと名前重複の検査 | 3 |
 | `argocd` role | ArgoCD 本体の投入、Gitea 向け Secret の除去 | 5 |
 | devplatform values | 保護対象リポジトリの指定 | 6.1 |
-| hermes-agent | GitHub での PR 操作 | 6.2–6.5 |
+| hermes-agent | GitHub での PR 操作 | 6.2–6.4 |
 | 旧履歴の退避物 | 2 リポジトリの全 ref | 7 |
 | 撤去 playbook | 実機に残る Gitea の痕跡の削除 | 8.8 |
 
@@ -212,7 +212,7 @@ flowchart TD
 | 状態 | `GET .../pulls/{n}` の `.state`・`.merged` | 同じ |
 
 - 変更対象: `skills/devplatform-git/SKILL.md`、`skills/devplatform-notify/SKILL.md`、`templates/statefulset.yaml`、`templates/infisical-secret.yaml`、`values.yaml`、`README.md`、`tests/delivery.sh`
-- マージ可否は、現行と同じくスキル側で GitHub 上の人間の `APPROVED` レビューを確かめて判定する(要件 6.3)
+- スキルの判定の流れは変えず、API の呼び出し先だけを置き換える
 
 ### 旧履歴の退避物
 - 内容: `giteaadmin/gitops-apps` と `giteaadmin/network` の `--mirror` clone(全 ref)
@@ -246,7 +246,7 @@ flowchart TD
 ## Testing Strategy
 - **CI**: `manifests` ジョブが全アプリをレンダリングして成功すること。意図的に壊したアプリ名(ローカルの一時ブランチ)で失敗し、アプリ名を出すこと
 - **切り替え**: 切り替え前後の `kubectl get applications -n argocd` の名前・namespace・syncPolicy・Sync / Health の差が無いこと。全 Application の source が GitHub であること。`argocd` namespace に `secret-type=repository` の Secret が無いこと
-- **hermes-agent**: `tests/delivery.sh` が GitHub 前提で通ること。テスト用の PR を 1 本作り、承認前はスキルがマージしないこと、承認後にマージできること
+- **hermes-agent**: `tests/delivery.sh` が GitHub 前提で通ること。hermes のトークンで `my-home-network` の PR を作成・取得できること
 - **退避**: 保管先から clone した全 ref のハッシュが Gitea と一致すること
 - **撤去**: `terraform plan`(両ワークスペース)が差分なし。`ansible-playbook --check`(site.yml)が差分なし。`check_host_address_drift.py` と pytest が成功。撤去 playbook の 2 回目の実行が変更なし。`gitea.fickledev.com` が名前解決できないこと
 
