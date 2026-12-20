@@ -20,6 +20,15 @@ OS/ミドルウェア構成を適用する。ArgoCD が、本リポジトリ（G
   `*.fickledev.com` のワイルドカード証明書を発行し（Secret `tls-fickledev-com`、`cert-manager`
   namespace）、reflector が同ファイルの注釈に列挙した namespace へ複製する。各 Ingress /
   IngressRoute が `tls:` で参照する
+- **管理画面の TLS**: 宅内機器の管理画面 (OPNsense・Proxmox VE 3 ノード・PBS・TrueNAS) は
+  `<host>.mgmt.fickledev.com` の名前で開き、Let's Encrypt 本番の証明書を使う。名前は OPNsense Unbound の
+  host override で宅内アドレスへ解決し、公開ゾーンにはレコードを作らない。名前・宛先アドレス・ポート・
+  発行方式の一覧は `ansible/inventory/group_vars/all/main.yml` の `mgmt_endpoints` が唯一の正で、
+  host override・各製品の SAN・利用側の接続先・監視の対象はここから導く。発行・更新・再読込は各製品の
+  内蔵 ACME (PVE・PBS・TrueNAS・OPNsense、DNS-01 は Cloudflare) が行う。DNS-01 には管理画面専用の
+  トークン (Infisical prod の `TF_VAR_cloudflare_mgmt_dns01_api_token`、Zone.DNS:Edit、`fickledev.com`
+  のみ) を使い、cert-manager・certbot 用の `CLOUDFLARE_DNS01_API_TOKEN` とは分ける。トークンは
+  `mgmt_endpoints` の `acme` に現れる機器 (OPNsense・PVE 3 ノード・PBS・TrueNAS の 6 台) に置かれる
 - **Identity**: Kanidm（k3s 上、OIDC / LDAPS / kanidm-unixd を提供）, oauth2-proxy（Traefik の
   forwardAuth 判定先）
 - **Edge/Proxy**: Nginx, HAProxy（TCP stream）, Cloudflare, Tailscale
