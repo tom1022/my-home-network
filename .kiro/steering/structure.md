@@ -26,7 +26,7 @@
 ### Ansible Roles
 **Location**: `ansible/roles/<role_name>/`
 **Purpose**: コンポーネント単位の構成管理。`tasks/main.yml` をエントリポイントとし、大きい役割は
-`tasks/` 配下をサブファイル分割（例: `nas/tasks/{main,gitea_share}.yml`）する。ディスク
+`tasks/` 配下をサブファイル分割（例: `nas/tasks/{main,smb_share}.yml`）する。ディスク
 プロビジョニングは role 横断で `storage_disk` role に集約されている。
 `defaults/`, `handlers/`, `templates/`, `meta/`, `vars/` は必要な role のみ持つ。
 **Example**: `ansible/roles/vps_proxy/` は `templates/` に Nginx/HAProxy 設定テンプレートを持つ。
@@ -34,7 +34,7 @@
 ### Ansible Playbooks
 **Location**: `ansible/playbooks/`
 **Purpose**: コンポーネント単位のエントリポイント（`<role>.yml`）。`site.yml` はホスト構成の日常適用を
-まとめるエントリポイントで、`ping`, `ssh_authorized_keys`, `nas`, `gitea`, `pbs`, `vps`,
+まとめるエントリポイントで、`ping`, `ssh_authorized_keys`, `nas`, `pbs`, `vps`,
 `proxmox_backup`, `proxmox_unattended_upgrades` を import する。`k3s.yml`, `argocd.yml`,
 `refresh_known_hosts.yml`, `setup_agent_storage.yml`, `fetch-kubeconfig.yml` は意図的に `site.yml` に
 含めない独立したエントリポイント（クラスタ構築・診断・一度限りの操作など、日常適用のライフサイクルとは
@@ -51,14 +51,22 @@
 **Example**: `group_vars/all/main.yml` の `proxmox_api_token_secret: "{{ lookup('env', 'PROXMOX_API_TOKEN_SECRET') }}"`。
 
 ### GitOps Bootstrap
-**Location**: `gitops/apps/`
-**Purpose**: ArgoCD ApplicationSet の初期投入定義のみ（`gitops-apps-set.yaml`）。実際のアプリ
-マニフェストは別リポジトリ `gitops-apps`（Gitea: `giteaadmin/gitops-apps.git`, ローカルでは
-`../gitops-apps`）の `apps/*` を ApplicationSet が監視・同期する。通常の運用では本リポジトリは
-この別 repo の内容を管理しない。
+**Location**: `gitops/apps/`, `gitops/components/`
+**Purpose**: k3s 上のアプリケーションのマニフェスト。`gitops/apps/<app-name>/` が ArgoCD の
+Application 1 つ、かつ Kubernetes namespace 1 つ（ディレクトリ名 = namespace 名）に対応し、
+ディレクトリを置いた時点で ApplicationSet `apps` が拾う。ApplicationSet の定義は
+`gitops/apps/argocd/applicationset.yaml` で、初回だけ `kubectl apply -f` で投入する。本リポジトリ
+（GitHub public）を匿名の HTTPS で読むためリポジトリ認証情報は持たない。`gitops/apps/base`
+（クラスタスコープの共有リソース）と `gitops/apps/tailscale-operator` は対象から除外している。
+マニフェストの検査は CI の `manifests` ジョブ（`scripts/validate-manifests.sh`）が行う。
 
-ただし `.kiro/specs/` に置く仕様は例外で、`gitops-apps` および `portfolio` への変更を含めて
-1 本の spec で横断管理することがある。各 spec の Boundary Commitments が対象範囲を定める。
+- アプリの定義形式は 2 種類。Helm chart 形式は `Chart.yaml` + `values.yaml` + `templates/*.yaml`
+  （例: `gitops/apps/garage/`）、Kustomize 形式は `kustomization.yaml` を起点に `resources` / patch で
+  構成する（例: `gitops/apps/kanidm/`）。新規アプリは既存の類似アプリの構成を踏襲する。
+- `gitops/components/infisical-common/` は全アプリ共通の `InfisicalStaticSecret` の値を 1 か所に
+  置く Kustomize Component。
+- `.kiro/specs/` に置く仕様は、`portfolio` への変更を含めて 1 本の spec で横断管理することがある。
+  各 spec の Boundary Commitments が対象範囲を定める。
 
 ## Naming Conventions
 

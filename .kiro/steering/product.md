@@ -6,7 +6,7 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
 ## Core Capabilities
 
 - Terraform による Proxmox VM / LXC のプロビジョニング（モジュール化・環境差分は変数で吸収）
-- Ansible Role ベースの構成管理（Gitea, NAS, PBS, VPS Reverse Proxy, k3s 連携など）
+- Ansible Role ベースの構成管理（NAS, PBS, VPS Reverse Proxy, k3s 連携など）
 - Terraform（`terraform-kanidm/`）による Kanidm のグループ・OAuth2 クライアント・アカウント
   ポリシーの宣言的管理
 - Infisical によるシークレット集約（平文コミット禁止）
@@ -20,8 +20,8 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
 - k3s 上のワークロード（Kanidm, oauth2-proxy, Home Assistant, Garage, Minecraft,
   Dovecot + ClamAV（`mailbox`）, Nextcloud（`https://cloud.fickledev.com`）, PostgreSQL/CNPG, cert-manager, cluster-issuer, cloudflared,
   CoreDNS カスタム設定, Infisical Operator, reflector, reloader 等）の GitOps 管理。
-  xrayvpn はマニフェストを保持したままレプリカ数 0 で停止している。実体は別リポジトリ
-  `gitops-apps` にある
+  xrayvpn はマニフェストを保持したままレプリカ数 0 で停止している。マニフェストは本リポジトリの
+  `gitops/` にある
 
 ## Value Proposition
 
@@ -32,23 +32,25 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
 
 ## Related Repositories
 
-本ホームラボは 3 リポジトリで構成される。
+本ホームラボは 2 リポジトリで構成される。
 
 | リポジトリ | 内容 | 公開範囲 |
 |---|---|---|
-| `my-home-network`（本リポジトリ） | Ansible / Terraform / scripts | **GitHub public** |
-| `gitops-apps` | ArgoCD 管理の k8s マニフェスト | 自ホスト Gitea（非公開） |
+| `my-home-network`（本リポジトリ） | Ansible / Terraform / scripts / ArgoCD 管理の k8s マニフェスト（`gitops/`） | **GitHub public** |
 | `portfolio` | `fickledev.com` を配信する Next.js サイト + Cloudflare Worker | **GitHub public** |
 
-`my-home-network` と `portfolio` は GitHub public のため、追跡対象に書く内容は公開される前提で判断する。
-`gitops-apps` は自ホスト Gitea のみでホストされ外部に公開されていない。
+両リポジトリとも GitHub public のため、追跡対象に書く内容は公開される前提で判断する。
+旧 `gitops-apps` と旧 `network` の Gitea 上の履歴は、GitHub の private リポジトリへ退避してある
+（`docs/gitea-history-archive.md`）。
 
 ## Active Specifications
 
 - `admin-plane-rebuild` — 管理面の再構成（要件定義フェーズ）
 - `backup-durability-and-alerting` — バックアップの堅牢化と検知（要件定義フェーズ）
 - `proxmox-ve9-upgrade` — Proxmox VE 9 / PBS 4 への更新（実装フェーズ）
-- `autonomous-parallel-dev-platform`（`gitops-apps` 側）— 自律開発環境（要件定義フェーズ）
+- `autonomous-parallel-dev-platform` — 自律開発環境（実装フェーズ）
+- `devplatform-oss-packaging` — 自律開発環境の OSS 配布形態（タスク生成済み）
+- `parallel-workspace-client` — 並列ワークスペースのクライアント（タスク生成済み）
 
 ## Current State
 
@@ -61,8 +63,7 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
   `tech.md` の Edge / Public Routing 節。
 - **バックアップは PBS（Proxmox Backup Server）で稼働している。** 対象の正は
   `ansible/inventory/host_vars/pbs/main.yml` の `pbs_backup_targets`、明示的な除外の正は同ファイルの
-  `pbs_backup_excluded_targets`（件数をここに写さない）。除外理由は gitea が GitHub へのオフサイト
-  ミラーで代替するため、mirakurun-epgstation が録画データと OS で単一ディスクを共有し録画データ
+  `pbs_backup_excluded_targets`（件数をここに写さない）。除外理由は mirakurun-epgstation が録画データと OS で単一ディスクを共有し録画データ
   だけを外せないため。保持世代は同ファイルの `pbs_backup_keep_last`。詳細は `tech.md` の Backup 節。
 - **ストレージに冗長性が無い。** 全ディスクが単発構成で、mirror / raidz / mdadm のいずれも無い。
 - **単一の認証基盤 (IdP) は Kanidm。** k3s 上の `kanidm` が唯一の IdP で、グループ・OAuth2
@@ -71,8 +72,8 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
   （`kanidm_person`）とその所属は意図して宣言せず、Kanidm サーバ側の実体を Terraform の管理対象に
   しない境界を敷いている。サービスアカウントの所属だけは例外で、`terraform-kanidm/mail.tf` が
   `idm_mail_servers` への所属を宣言する。連携経路は 4 系統。
-  - **OIDC 直結**: ArgoCD（`argocd-cm` の `oidc.config`、Dex は使わない）、Gitea（OAuth2 認証
-    ソース）、Cloudflare Access（Kanidm を OIDC IdP として登録。適用先は Guacamole）
+  - **OIDC 直結**: ArgoCD（`argocd-cm` の `oidc.config`、Dex は使わない）、
+    Cloudflare Access（Kanidm を OIDC IdP として登録。適用先は Guacamole）
   - **forward auth**: Traefik の `forward-auth-chain` middleware（接続元制限 → ヘッダ除去 →
     oauth2-proxy への forwardAuth）経由。適用先は Home Assistant と Garage
   - **LDAPS**: メール基盤の Postfix（VPS の docker-mailserver）と Dovecot（k3s の `mailbox`）が
@@ -87,6 +88,8 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
   ストは復帰可能な形で保持している。クラスタ全体に対する無制限の管理操作は kubeconfig と端末
   クライアントに限る。ブラウザから届く管理 UI は ArgoCD の Web UI だけで、これは GitOps の同期
   状態に範囲が限られる。詳細は `tech.md` の Cluster Management 節。
+- **`gitops/apps/devplatform` と `gitops/apps/hermes-agent` は、Gitea（`192.168.1.200`）を参照している。**
+  devplatform は `values.yaml` の git remote、hermes-agent は README とスキルの PR 操作が対象。
 
 ---
 _Focus on patterns and purpose, not exhaustive feature lists_

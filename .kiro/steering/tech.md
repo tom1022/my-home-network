@@ -3,7 +3,7 @@
 ## Architecture
 
 2層構成の IaC。Terraform が Proxmox 上のリソース（VM/LXC）を宣言的に作成し、Ansible がその上の
-OS/ミドルウェア構成を適用する。Gitea（自前 CI 起点）から Terraform apply、ArgoCD が k3s への
+OS/ミドルウェア構成を適用する。ArgoCD が、本リポジトリ（GitHub public）の `gitops/` から k3s への
 マニフェスト同期を担う GitOps ループ。
 
 ## Core Technologies
@@ -13,7 +13,13 @@ OS/ミドルウェア構成を適用する。Gitea（自前 CI 起点）から T
 - **Virtualization**: Proxmox VE 9（Debian 13 trixie ベース、カーネル 7.0 系）。VM: qemu-guest-agent 前提, LXC: Terraform の既定テンプレートは Debian 12（`debian-12-standard_12.12-1_amd64`）
 - **Proxmox Backup Server**: 4 系（LXC 202、Debian 13 ベース）。LXC 202 は `features: nesting=1` が必要
 - **GPU（hp-z440）**: NVIDIA ドライバ 620 系（CUDA リポジトリのオープンカーネルモジュール、DKMS、導入済みの全カーネルに対してビルド済み）
-- **GitOps**: ArgoCD（`gitops/apps/`, ApplicationSet パターン）
+- **GitOps**: ArgoCD（`gitops/apps/`, ApplicationSet パターン）。全 Application が
+  `prune: true` + `selfHeal: true` の自動同期で、`gitops/apps/` からマニフェストを消すと
+  クラスタ上のリソース（PVC・CNPG Cluster を含む）も削除される。namespace は `CreateNamespace=true`
+- **TLS**: cert-manager が `gitops/apps/cluster-issuer/wildcard-certificate.yaml` で
+  `*.fickledev.com` のワイルドカード証明書を発行し（Secret `tls-fickledev-com`、`cert-manager`
+  namespace）、reflector が同ファイルの注釈に列挙した namespace へ複製する。各 Ingress /
+  IngressRoute が `tls:` で参照する
 - **Identity**: Kanidm（k3s 上、OIDC / LDAPS / kanidm-unixd を提供）, oauth2-proxy（Traefik の
   forwardAuth 判定先）
 - **Edge/Proxy**: Nginx, HAProxy（TCP stream）, Cloudflare, Tailscale
@@ -183,15 +189,15 @@ pass in quick on tailscale0 inet from 100.64.0.0/10 to 192.168.1.0/24 flags S/SA
 | n100 / hp-z440 / akishima（Proxmox ノード） | 192.168.1.3 / 192.168.1.2 / 192.168.1.4 | `root` | 可 |
 | nas / k3s-server / k3s-agent-minipc / k3s-agent-z440 | 192.168.1.201 / .150 / .151 / .152 | `tochi` | 可 |
 | vps | 100.109.6.7（tailnet） | `trvlr` | 可 |
-| gitea（LXC 200）/ pbs（LXC 202） | 192.168.1.200 / .202 | `root` | 可 |
+| pbs（LXC 202） | 192.168.1.202 | `root` | 可 |
 
 - `192.168.1.200` 番台はゲスト(VM / LXC)用。物理ホストには使わない。NAS は HPE MicroServer Gen10 の
   物理ホストへ移るため、移行後は 200 番台から外れる。Gen10 の OS は TrueNAS。
 - 接続鍵はファイルパスで指定しない。`inventory.yml` の `target_hosts.vars` に鍵ファイルの参照は
   無く、`ANSIBLE_SSH_PRIVATE_KEY`（Infisical）を `infisical run` の子プロセス内で ssh-agent へ
   登録して使う（詳細は README の再現性確認コマンドを参照）。認可済み公開鍵の宣言的な配布は
-  `ansible/roles/ssh_authorized_keys` が担い、`target_hosts` の全 9 ホスト（gitea / pbs を含む）に
-  対して単一の管理対象エントリを追加する。gitea / pbs の PVE 管理ブロック（Proxmox クラスタ管理用
+  `ansible/roles/ssh_authorized_keys` が担い、`target_hosts` の全ホスト（pbs を含む）に
+  対して単一の管理対象エントリを追加する。pbs の PVE 管理ブロック（Proxmox クラスタ管理用
   RSA 鍵）はこの role の管理対象から意図して除外している。
 - `ansible.cfg` の `host_key_checking` は `True`。`ansible/playbooks/refresh_known_hosts.yml` が
   ローカルの `known_hosts` を実機の鍵で更新する専用機構として存在し、`ssh_authorized_keys.yml`
@@ -211,14 +217,13 @@ PBS（Proxmox Backup Server、LXC 202）が3 ノード(n100・hp-z440・akishima
 - ゲスト単位ではなくディスク単位の除外が必要な対象は、`pbs_backup_targets` の各エントリの
   `backup_excluded_disks` で外す（例: k3s-agent-z440 の `scsi2`（Nextcloud のデータ）と `scsi4`（宅内の退避先）は
   restic で別媒体へ退避しており、vzdump の対象から外している）。
-- 明示的除外は `pbs_backup_excluded_targets` に理由付きで列挙する。gitea は GitHub への
-  オフサイトミラーで代替する方針。mirakurun-epgstation は録画データと OS が単一ディスクを
+- 明示的除外は `pbs_backup_excluded_targets` に理由付きで列挙する。mirakurun-epgstation は録画データと OS が単一ディスクを
   共有しており、録画データだけを `backup_excluded_disks` で外す手段が無いため、ゲストごと
   除外している（OS / 設定も保護されないことを受け入れている）。
 
 ### Nextcloud の退避
 
-Nextcloud 35.0.2 は k3s 上（`gitops-apps` の `apps/nextcloud`、`https://cloud.fickledev.com`）で稼働し、
+Nextcloud 35.0.2 は k3s 上（`gitops/apps/nextcloud`、`https://cloud.fickledev.com`）で稼働し、
 データベースは CNPG。実体は VM 152 の `scsi2`（`zfs-pool`、1000G、`/var/lib/nextcloud`）にある。
 
 - 退避は restic で、宅内（VM 152 の `scsi4`、`/var/lib/nextcloud-backup`、物理ディスクは
@@ -272,8 +277,8 @@ Nextcloud 35.0.2 は k3s 上（`gitops-apps` の `apps/nextcloud`、`https://clo
 
 ## Proxmox Guests
 
-`terraform/locals.tf` に定義があるのは k3s 3 台（150/151/152）、nas（201）、gitea（200）、
-pbs（202）。**以下は実機に存在するが Terraform 管理外**で、実機と定義の対応が付いていない。
+`terraform/locals.tf` に定義があるのは k3s 3 台（150/151/152）、nas（201）、pbs（202）。
+**以下は実機に存在するが Terraform 管理外**で、実機と定義の対応が付いていない。
 
 | ノード | 種別 | ID | 名前 |
 |---|---|---|---|
