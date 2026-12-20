@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. gitops-apps の取り込みと CI
+- [x] 1. gitops-apps の取り込みと CI
 - [x] 1.1 取り込み対応表どおりのスナップショットコミットを作る
   - `gitops-apps` の origin/main を fetch し、取り込み元のコミットハッシュを確定する
   - 対応表のどの行にも当たらない追跡ファイルがあれば、取り込まずに停止してパスを列挙する
