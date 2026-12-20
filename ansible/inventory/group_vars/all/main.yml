@@ -60,3 +60,11 @@ tailscale_node_tailscaled_port: 41641
 # --netfilter-mode=off を入れない。vps_proxy の iptables テンプレートは
 # tailscaled が自身の netfilter ルールを管理し続ける前提 (-i tailscale0 ACCEPT) を置いている。
 tailscale_node_tailscaled_flags: ""
+
+# UPS (NUT) の secondary。opnsense (停止フック・フィルタ規則) と proxmox_nodes
+# (nut-client) の両方が参照するため all に置く。
+ups_secondaries:
+  - 192.168.1.3   # n100
+  - 192.168.1.2   # hp-z440
+  - 192.168.1.10  # TrueNAS
+nut_monitor_password: "{{ lookup('env', 'OPNSENSE_NUT_MONITOR_PASSWORD') }}"

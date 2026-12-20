@@ -7,3 +7,8 @@
 # 控え用利用者 config-backup のキー (opnsense_config_backup role が console-pi で使う)
 vault_opnsense_config_backup_api_key: "CHANGEME_OPNSENSE_CONFIG_BACKUP_API_KEY"
 vault_opnsense_config_backup_api_secret: "CHANGEME_OPNSENSE_CONFIG_BACKUP_API_SECRET"
+
+# NUT (UPS) の利用者 admin / monuser。monuser は all/main.yml の nut_monitor_password
+# と TF_VAR_NUT_MONITOR_PASSWORD (terraform-truenas) にも同じ値を入れる。
+vault_opnsense_nut_admin_password: "CHANGEME_OPNSENSE_NUT_ADMIN_PASSWORD"
+vault_opnsense_nut_monitor_password: "CHANGEME_OPNSENSE_NUT_MONITOR_PASSWORD"
