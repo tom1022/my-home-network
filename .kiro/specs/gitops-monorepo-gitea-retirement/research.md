@@ -55,11 +55,11 @@
   - devplatform は現在 `gateway.replicas: 0` で自動同期も外れており、停止中
   - hermes-agent は PR の作成・レビュー取得・マージ・状態取得を Gitea API で行う。GitHub REST の対応は、作成 `POST /repos/{o}/{r}/pulls`、レビュー `GET .../pulls/{n}/reviews`(`state == "APPROVED"`)、マージ `PUT .../pulls/{n}/merge`(`merge_method`)、状態 `GET .../pulls/{n}`(`.state`・`.merged`)。認証は `Authorization: Bearer`
   - hermes 自身は push しない。push は Workspace 内で、Workspace の `gitCredentialSecretRef` を使う
-- **Implications**: devplatform は値 1 行の変更。hermes は API 呼び出し・環境変数・Secret 名・テストを GitHub に合わせる。既定ブランチへの書き込みを禁じる仕組みは、Gitea のブランチ保護から GitHub の ruleset に移る
+- **Implications**: devplatform は値 1 行の変更。hermes は API 呼び出し・環境変数・Secret 名・テストを GitHub に合わせる。Gitea 上のユーザーは `giteaadmin` だけで、hermes のトークンも所有者のもの
 
 ### GitHub 側の状態
 - **Findings**: `tom1022/my-home-network` は public、既定ブランチ `main`、ruleset 0 件、ブランチ保護なし。`CLAUDE.md` の運用は main への直接 push
-- **Implications**: hermes の資格情報に既定ブランチを書かせないには ruleset が要る。所有者の直接 push を保つには、ruleset の bypass にリポジトリ管理者を入れる。hermes の資格情報が所有者のものだと bypass が効いてしまうため、所有者とは別の主体が要る
+- **Implications**: 現状と同じく所有者のトークンを使えば、GitHub 側の設定変更は要らない
 
 ## Architecture Pattern Evaluation
 
@@ -95,9 +95,7 @@
 - **Selected Approach**: 1(ユーザー決定)
 
 ### Decision: hermes-agent の GitHub 上の主体
-- **Alternatives Considered**: 1. GitHub App 2. 機械用アカウント + classic PAT
-- **Selected Approach**: 1。所有者のトークンは ruleset の bypass が効く。機械用アカウントは統合アカウントの方針の例外になる
-- **Trade-offs**: hermes に installation token の発行処理が要る
+- **Selected Approach**: 現状どおり所有者のトークン(`my-home-network` に絞った fine-grained PAT)を使う。ruleset・GitHub App・機械用アカウントは足さない(ユーザー決定)
 
 ## Risks & Mitigations
 - 切り替え後に gitops-apps へ新しいコミットが入る — 退避時に Gitea の全 ref と退避物を照合し、取り込み元コミット以降の差分があれば撤去へ進まない
@@ -107,4 +105,3 @@
 ## References
 - [K3s: Auto-Deploying Manifests](https://docs.k3s.io/installation/packaged-components) — ファイル削除でリソースは消えない
 - [GitHub REST: Pulls](https://docs.github.com/en/rest/pulls) — PR の作成・マージ・レビュー
-- [GitHub: About rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) — bypass と PR 必須
