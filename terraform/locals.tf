@@ -67,16 +67,6 @@ locals {
   }
 
   containers = {
-    "gitea" = {
-      vmid    = 200
-      node    = "n100"
-      cores   = 2
-      mem     = 4096
-      disk    = 64
-      ip0     = "192.168.1.200"
-      ip1     = "172.16.0.200"
-      nesting = true
-    }
     "pbs" = {
       vmid      = 202
       node      = "hp-z440"

@@ -76,9 +76,6 @@ locals {
     kanidm = { name = "kanidm.${var.managed_domain}", tunnel = "kubernetes" }
     # ArgoCD。内部到達に必要な IngressRoute は ansible/roles/argocd が生成する。
     argocd = { name = "argocd.${var.managed_domain}", tunnel = "kubernetes" }
-    # Gitea。LXC ホスト (192.168.1.200:3000) への直接ルートは
-    # cloudflare_zero_trust.tf 側で定義。
-    gitea = { name = "gitea.${var.managed_domain}", tunnel = "kubernetes" }
     # oauth2-proxy / forward auth。保護対象 (ha/garage) の認証後
     # 戻り先である redirect_uri のホスト名を外部から解決・到達可能にする。
     forwardauth = { name = "forwardauth.${var.managed_domain}", tunnel = "kubernetes" }

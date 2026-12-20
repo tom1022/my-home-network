@@ -43,14 +43,6 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "kubernetes" {
         }
       },
       {
-        # Gitea (LXC host) has no TLS of its own; the tunnel
-        # transport is already encrypted end-to-end to Cloudflare's edge, so
-        # the origin scheme does not need to be https (same tolerance as the
-        # crafty route above).
-        hostname = "gitea.${var.managed_domain}"
-        service  = "http://192.168.1.200:3000"
-      },
-      {
         # oauth2-proxy (forward auth) already terminates TLS via
         # its own Ingress (tls-fickledev-com) behind Traefik, same shape as
         # the argocd route above: route through Traefik with matching SNI

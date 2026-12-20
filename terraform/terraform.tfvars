@@ -16,15 +16,3 @@ vm_template_ids = {
 # variables.tf の既定値は検証を有効にする側 (false) に倒しているため、実際に plan/apply
 # を成立させるにはここで明示的に無効化する。
 insecure = true
-
-container_bind_mounts = {
-  gitea = [
-    {
-      volume    = "/mnt/pve/nas-gitea"
-      path      = "/var/lib/gitea"
-      backup    = false
-      shared    = true
-      read_only = false
-    }
-  ]
-}
