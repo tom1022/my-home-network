@@ -1,0 +1,9 @@
+---
+# This file is a NAME LIST, not a supply path (see group_vars/all/vault.yml.example).
+# Each entry is resolved from an environment variable supplied by `infisical run`.
+# OPNSENSE_API_KEY / OPNSENSE_API_SECRET (playbooks/opnsense.yml) are listed in
+# group_vars/all/vault.yml.example.
+
+# 控え用利用者 config-backup のキー (opnsense_config_backup role が console-pi で使う)
+vault_opnsense_config_backup_api_key: "CHANGEME_OPNSENSE_CONFIG_BACKUP_API_KEY"
+vault_opnsense_config_backup_api_secret: "CHANGEME_OPNSENSE_CONFIG_BACKUP_API_SECRET"

@@ -19,3 +19,7 @@ collections:
   # mariadb/mariadb_dump roles (mysql_db, mysql_user) に使用
   - name: community.mysql
     version: ">=3.11.0,<4.0.0"
+  # opnsense role (playbooks/opnsense.yml)。Galaxy に無い版のため git のコミットで固定
+  - name: https://github.com/O-X-L/ansible-opnsense.git
+    type: git
+    version: c7907a15f115915f65ca5db592b6208ba8baa1b1

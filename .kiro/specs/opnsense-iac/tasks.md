@@ -13,14 +13,14 @@
 
 ## Phase 1: 土台
 
-- [ ] 1. 依存とインベントリ
-- [ ] 1.1 collection と HTTP クライアントを宣言して導入する
+- [x] 1. 依存とインベントリ
+- [x] 1.1 collection と HTTP クライアントを宣言して導入する
   - `oxlorg.opnsense` をコミット `c7907a15f115915f65ca5db592b6208ba8baa1b1` 固定の git 参照で collection の要件に足す
   - `httpx[http2]` を Python の依存に足し、ロックファイルを更新する
   - 完了時、作業機で collection がそのコミットで導入され、`httpx` が HTTP/2 付きで import できる
   - _Requirements: 1.1_
 
-- [ ] 1.2 OPNsense をインベントリに載せ、宣言の骨格を作る
+- [x] 1.2 OPNsense をインベントリに載せ、宣言の骨格を作る
   - ホスト `opnsense` (`192.168.1.1`、SSH 2222、root、`/usr/local/bin/python3`) を `target_hosts` の外の独立したグループ `opnsense` に載せる
   - `group_vars/opnsense` に API の接続先 (`192.168.1.1:443`、証明書を検証する) と、design の宣言のスキーマの変数を空または既定値で置く。秘匿値は右辺だけ環境変数から読み、名前の一覧を `vault.yml.example` に載せる
   - `group_vars/all` の `opnsense_api_*` のコメントの消費者を `playbooks/opnsense.yml` に直し、Web GUI の証明書の変数 `opnsense_webgui_cert_pem` の置き場所を作る

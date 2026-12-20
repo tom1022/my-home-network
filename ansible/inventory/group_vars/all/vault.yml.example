@@ -26,7 +26,7 @@ vault_proxmox_pbs_username: "backup@pbs"
 vault_proxmox_pbs_password: "CHANGEME_PBS_STORAGE_PASSWORD"
 vault_proxmox_pbs_fingerprint: "AA:BB:CC:DD:EE:FF:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA"
 
-# OPNsense REST API (playbooks/wol.yml)
+# OPNsense REST API (playbooks/opnsense.yml)
 vault_opnsense_api_key: "CHANGEME_OPNSENSE_API_KEY"
 vault_opnsense_api_secret: "CHANGEME_OPNSENSE_API_SECRET"
 

@@ -1,0 +1,30 @@
+---
+# OPNsense の宣言一式。スキーマは .kiro/specs/opnsense-iac/design.md の「宣言のスキーマ」。
+# 実機の値は後続タスクで埋める。空の宣言は「何も管理しない」を意味する。
+opnsense_api_host: 192.168.1.1
+opnsense_api_port: 443
+opnsense_api_ssl_verify: true
+
+opnsense_plugins: []
+opnsense_api_users: []
+opnsense_aliases: []
+opnsense_filter_rules: []
+opnsense_dnat_rules: []
+opnsense_snat_rules: []
+opnsense_unbound_host_overrides: []
+opnsense_unbound_general: {}
+opnsense_tailscale: {}
+opnsense_tailscale_subnets: []
+opnsense_node_exporter: {}
+opnsense_hostwatch: {}
+opnsense_dnsmasq: {}
+opnsense_dhcp_ranges: []
+opnsense_dhcp_options: []
+opnsense_isc_dhcp_disabled_interfaces: []
+opnsense_system: {}
+opnsense_config_sections: []
+opnsense_rc_conf_local: ""
+opnsense_loader_conf_local: ""
+opnsense_mimugmail_repo_conf: ""
+opnsense_unmanaged_ignore: []
+opnsense_verify_checks: []

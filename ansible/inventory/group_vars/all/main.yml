@@ -14,9 +14,13 @@ proxmox_pbs_username: "{{ lookup('env', 'PROXMOX_PBS_USERNAME') }}"
 proxmox_pbs_password: "{{ lookup('env', 'PROXMOX_PBS_PASSWORD') }}"
 proxmox_pbs_fingerprint: "{{ lookup('env', 'PROXMOX_PBS_FINGERPRINT') }}"
 
-# OPNsense REST API (playbooks/wol.yml が消費する想定。admin-plane-rebuild タスク 5.2)
+# OPNsense REST API (playbooks/opnsense.yml が消費する)
 opnsense_api_key: "{{ lookup('env', 'OPNSENSE_API_KEY') }}"
 opnsense_api_secret: "{{ lookup('env', 'OPNSENSE_API_SECRET') }}"
+
+# Web GUI の自己署名証明書 (公開情報、PEM)。opnsense (作業機の ssl_ca_file) と
+# console-pi の opnsense_config_backup (curl --cacert) の両方が使うため all に置く。
+opnsense_webgui_cert_pem: ""
 
 # k3s node internal IPs (172.16.0.0/16) - used by various roles including vps_proxy
 k3s_internal_ips:
