@@ -5,7 +5,7 @@
 
 **Users**: 管理者は `terraform-truenas/` を適用して TrueNAS を宣言どおりに保ち、作り直しても同じ状態に戻す。消費者(k3s-agent-z440 の Nextcloud と Garage、VM 201 の NAS、hp-z440 の PBS)は、移設の前と同じマウント先で同じデータを使う。
 
-**Impact**: `zfs-pool`(`sdc`)は TrueNAS が import し、既存の zvol を iSCSI で元の消費者のゲストに出す。PBS のデータストアは新しい zvol へ写す。`sdb` は VM 105 の撤去の後に移し、Nextcloud の宅内の退避先として保つか用意する。hp-z440 の PVE のストレージ `zfs-pool`・`zfs-backup` と、`zfs-pool` の監視は TrueNAS 側へ移る。
+**Impact**: `zfs-pool`(`sdc`)は TrueNAS が import し、既存の zvol を iSCSI で元の消費者のゲストに出す。PBS のデータストアは新しい zvol へ写す。`sdb` は、場合 A(既存の `zfs-backup` をそのまま移す)では `sdc` と同じ hp-z440 の停止で移し、場合 B(TrueNAS 上に用意する)では VM 105 の撤去の後に移す。Nextcloud の宅内の退避先として保つか用意する。hp-z440 の PVE のストレージ `zfs-pool`・`zfs-backup` と、`zfs-pool` の監視は TrueNAS 側へ移る。
 
 ### Goals
 - TrueNAS 本体の構成(ネットワーク、プール、NFS、iSCSI、scrub、SSH のサービス)を `terraform-truenas/` で宣言し、2 回目の plan で差分が出ない(2.1〜2.3)
@@ -127,9 +127,9 @@ ansible/playbooks/iscsi_initiator.yml     # role iscsi_initiator の後に、hp-
 - `ansible/roles/storage_disk/tasks/provision.yml` — 新しく作る iSCSI のディスク(`pbs-store`、場合 B の `nc-backup`)を SCSI アドレスでなく `by_path` の glob で特定できるようにする(項目に `by_path` を任意で足す。指定時は `scsi_address` の glob の代わりに使う)
 - `ansible/playbooks/site.yml` — `iscsi_initiator.yml` を `nas.yml` より前に import する(VM 201 の再構築で、iSCSI の login の前に `nas` role がディスクを探して失敗しないように)
 - `terraform/modules/container/{main.tf,variables.tf}` — `start_on_boot`(既定 true)を足して `proxmox_virtual_environment_container` に渡す
-- `terraform/locals.tf` — `pbs` に `start_on_boot = false`。`sdc` の段階で VM 152 と VM 201 の `zfs_pools` を空にする。PBS の移行の段階で `containers.pbs.zfs_pools` を外す。`sdb` の場合 A で `datastore_disks.restic_local` を消す
+- `terraform/locals.tf` — `pbs` に `start_on_boot = false`。`sdc` の段階で VM 152 と VM 201 の `zfs_pools` を空にする。PBS の移行の段階で `containers.pbs.zfs_pools` を外す。`sdc` の段階で、場合 A の `datastore_disks.restic_local` も消す
 - `terraform/terraform.tfvars` — PBS の移行の段階で、`container_bind_mounts` に `pbs` を足す(`/mnt/pbs-datastore` → `/mnt/zfs-pool-0`。既存の `gitea` の要素と同じ 5 属性 `volume`・`path`・`backup = false`・`shared = false`・`read_only = false`。変数は `map(any)` なので属性の組を揃える)
-- `terraform/` の `proxmox_storage_zfspool` の `zfs-backup`(場合 A、spec `nextcloud-k3s-migration` が足したもの) — `sdb` の移設の後に消す
+- `terraform/` の `proxmox_storage_zfspool` の `zfs-backup`(場合 A、spec `nextcloud-k3s-migration` が足したもの) — `sdc` の段階の移設の後に消す
 - `.github/workflows/ci.yml` — Terraform の matrix に `terraform-truenas` を足す
 - `scripts/check_host_address_drift.py` とそのテスト — TrueNAS(`192.168.1.10`)が Terraform の `locals` に無いホストとして扱われることを確かめ、必要なら `STATIC_UNMANAGED_HOSTS` に足す
 - `ansible/inventory/group_vars/console/main.yml` — Beszel の hp-z440 の説明を直す。場合 B で k3s-agent-z440 の追加ファイルシステムに `/var/lib/nextcloud-backup` を足す
@@ -380,14 +380,15 @@ graph TD
 
 **Responsibilities & Constraints**
 - 前提(3.4): System Flows の「`sdb` の移設」。
-- 場合 A(spec `nextcloud-k3s-migration` のタスク 11 が完了済み、3.5): `sdc` と同じ安全手順で `zfs-backup` を移す。
-  1. 移設前の記録(各マウント先のファイル数と使用量)
-  2. `agent_data_disks` の退避先の項目に `_netdev,nofail` を足して `setup_agent_storage.yml` を適用し、退避の CronJob を止めて `/var/lib/nextcloud-backup` を `umount` する(`sdc` の手順 3・4 と同じ理由)
-  3. VM 152 から `zfs-backup` の zvol を外す(`datastore_disks.restic_local` を消す)。関門は `sdc` の手順 6 と同じ。適用の後に `unusedN` と zvol の残りを確かめる
-  4. `pvesm set zfs-backup --disable 1` の後、`zpool export zfs-backup`
-  5. pvestatd の周期より長くおいてから、`zpool list` に出ないことを確かめる
-  6. hp-z440 を停止し、`sdb` を Gen10 へ移して UI で import し、`terraform import` する。zvol を target `nextcloud-backup` で k3s-agent-z440 に出し、同 spec のタスク 11.4 で決めたラベルで `/var/lib/nextcloud-backup` にマウントする
-  7. 移設の後に、PVE のストレージ `zfs-backup` の登録と Terraform の `proxmox_storage_zfspool` の宣言を消し、`host_health_zfs_pools` から `zfs-backup` を外す
+- 場合 A(spec `nextcloud-k3s-migration` のタスク 11 が完了済み、3.5): `sdc` の移設と同じ hp-z440 の停止で `zfs-backup` を移す。手順は `sdc` の手順(System Flows の「`sdc` の移設」)に並べて行う。
+  1. `sdc` の手順 1 と同じ段階で、`zpool get all zfs-backup` で 2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない
+  2. `sdc` の手順 2 と同じ段階で、退避先のマウント先(`/var/lib/nextcloud-backup`)のファイル数と使用量を記録する
+  3. `sdc` の手順 3 で、`agent_data_disks` の退避先の項目にも `_netdev,nofail` を足して `setup_agent_storage.yml` を適用する
+  4. `sdc` の手順 4 で、退避の CronJob を止め(gitops-apps、Git 経由)、`/var/lib/nextcloud-backup` を `umount` する(手順 3 と同じ理由)
+  5. `sdc` の手順 6 の Proxmox の宣言の変更で、VM 152 から `zfs-backup` の zvol も外す(`datastore_disks.restic_local` を消す)。関門は `sdc` の手順 6 と同じ。適用の後に `unusedN` と zvol の残りを確かめる
+  6. `sdc` の手順 8 から 10 に並べて、`pvesm set zfs-backup --disable 1` の後、`zpool export zfs-backup`。pvestatd の周期より長くおいてから、`zpool list` に出ないことを確かめる
+  7. `sdc` の手順 11 の停止で `sdb` も Gen10 へ移し、UI で import して `terraform import` する。zvol を target `nextcloud-backup` で k3s-agent-z440 に出し(`172.16.0.152`)、同 spec のタスク 11.4 で決めたラベルで `/var/lib/nextcloud-backup` にマウントし、退避の CronJob を有効に戻す
+  8. 移設の後に、PVE のストレージ `zfs-backup` の登録と Terraform の `proxmox_storage_zfspool` の宣言を消し、`host_health_zfs_pools` から `zfs-backup` を外す
   - `zpool upgrade` をしない。
 - 場合 B(タスク 11 が未完了、4.1): 同 spec のタスク 11 と同じ形を TrueNAS の上に作る。
   - `sdb` を移した後、TrueNAS の SMART の long テストの結果を記録してから(同 spec 8.8)、対象と影響範囲を記録して `sdb` をプール `zfs-backup` にする(同 spec 8.7)。暗号化しない(同 spec 8.6)
@@ -463,13 +464,13 @@ graph TD
     NC[nextcloud-k3s-migration 8.5 9 10.1] --> P2
     P2 --> P3[3 PBS datastore move]
     NC10[nextcloud-k3s-migration 10] --> P4
-    P2 --> P4[4 sdb move]
+    P2 --> P4[4 sdb move case B]
     P2 --> UID[unified-identity-directory DC and NAS]
 ```
 - 1 は `sdc` の移設の前に行う(API キー、`enp2s0f1` の結線、ネットワーク・SSH・NFS・iSCSI のサービス・アラートの宣言)。`iscsi_initiator` の配布と fstab の `_netdev,nofail` の反映は `sdc` の移設の手順の中で行う(手順 3 と移設の後)。
 - 2 は hp-z440 の停止を伴う。Nextcloud、Garage、PBS、NAS、gitea、hp-z440 の他のゲストが止まる。
 - 3 は 2 の直後(LXC 202 が止まっている間に)行う。
-- 4 は 2 以降で、VM 105 の撤去の後ならいつでもよい。
+- 4 は場合 B のときだけで、2 以降で、VM 105 の撤去の後ならいつでもよい。場合 A の `sdb` は 2 の中で移す。
 - spec `unified-identity-directory` の DC の VM の zvol は `zfs-pool` に置くので、同 spec の構築は 2 の後になる。
 - 切り戻し: 2 の後に hp-z440 へ `sdc` を戻すことは想定しない(TrueNAS の上で iSCSI の構成を外して `zpool export` すれば戻せる)。
 
@@ -478,7 +479,7 @@ graph TD
 2. `enp2s0f1` を既存の 172.16 のセグメントに結線し(決定 Q-18)、リンクが up で、各利用者から MTU 9000 で通ることを確かめる。
 3. `sdc` の移設(System Flows の「`sdc` の移設」の hp-z440 の手順、TrueNAS の UI での import、`terraform import`、PVE のストレージ `zfs-pool` の登録の削除、一致の後の一時 LV の削除。`nas-data` の分は spec `unified-identity-directory` の NAS の移行の後)。
 4. PBS のデータストアの移行の `mp0` の切り替え(`pct set 202 -mp0`)。
-5. `sdb` の移設(NextcloudBackupTarget の場合 A / 場合 B)。
+5. `sdb` の移設(NextcloudBackupTarget。場合 A は 3 の `sdc` の移設と同じ停止の中で、場合 B は VM 105 の撤去の後)。
 
 ## 決定
 ユーザーが 2026-12-10 に推奨案で承認したもの(spec `unified-identity-directory` の設計で決めたもの):

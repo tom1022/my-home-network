@@ -74,12 +74,15 @@
   - spec `nextcloud-k3s-migration` のタスク 8.5・9・10.1 が完了していることを確かめる。未完了なら止める
   - 移設の日時をユーザーに確かめる
   - hp-z440 で `zfs-pool` の 2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない
+  - hp-z440 で `zfs-backup` の 2.4 の feature が disabled のままであることも確かめる。`zpool upgrade` をしない
   - Nextcloud・Garage・NAS の各マウント先のファイル数と使用量を記録し、NAS のデータの FS に `nas-data` のラベルを付ける
+  - 退避先のマウント先(k3s-agent-z440 の `/var/lib/nextcloud-backup`)のファイル数と使用量も記録する
   - 記録が残り、NAS のデータの FS がラベルで引ける
   - _Requirements: 3.3_
 - [ ] 4.2 消費者の fstab を移設後の形にしてから FS を外す
-  - k3s-agent-z440 の iSCSI に移るディスクの項目と NAS の項目に `_netdev,nofail` を反映し、それぞれのストレージの playbook を適用する
-  - k3s-agent-z440 の k3s の agent と、NAS のサービスを止め、`sdc` の上の FS を umount する
+  - k3s-agent-z440 の iSCSI に移るディスクの項目(退避先のディスクを含む)と NAS の項目に `_netdev,nofail` を反映し、それぞれのストレージの playbook を適用する
+  - Nextcloud の退避の CronJob を止める(gitops-apps、Git 経由)
+  - k3s-agent-z440 の k3s の agent と、NAS のサービスを止め、`sdc` の上の FS と退避先を umount する
   - fstab の opts が `_netdev,nofail` になり、ゲストの中で `sdc` の FS がマウントされていない
   - _Requirements: 3.2, 3.3_
 - [ ] 4.3 代わりの無いデータを一時的な LV へ複製する
@@ -89,28 +92,30 @@
   - 3 つのファイル数と合計サイズが移設前の記録と一致する
   - _Requirements: 3.3_
 - [ ] 4.4 hp-z440 から `zfs-pool` を切り離す
-  - VM 152 と VM 201 から `zfs-pool` のディスクを外す宣言にし、plan で replace と destroy が無いことを関門にして適用する。適用の後、外したディスクが unused として残り zvol が消えていないことを確かめる
+  - VM 152 と VM 201 から `zfs-pool` のディスクを外し、VM 152 から `datastore_disks.restic_local` も外す宣言にし、plan で replace と destroy が無いことを関門にして適用する。適用の後、外したディスクが unused として残り zvol が消えていないことを確かめる
   - LXC 202 を停止する。マウントポイントの宣言は変えない
-  - PVE のストレージ `zfs-pool` を無効化してから export し、pvestatd の周期より長くおいて import し直されないことを確かめる
+  - PVE のストレージ `zfs-pool` と `zfs-backup` を無効化してから export し、pvestatd の周期より長くおいて import し直されないことを確かめる
   - hp-z440 を停止する。ここから PBS の移行の完了まで、Proxmox の宣言を適用しない
   - `zpool list` に `zfs-pool` が無い状態で hp-z440 が停止している
   - _Requirements: 3.1, 3.3_
 - [ ] 4.5 TrueNAS で `zfs-pool` を受け入れて宣言する
-  - 運用者が `sdc` を Gen10 へ移す
-  - TrueNAS の UI で import し、プールと既存の zvol を宣言に import する
+  - 運用者が `sdc` と `sdb` を Gen10 へ移す
+  - TrueNAS の UI で `zfs-pool` と `zfs-backup` を import し、プールと既存の zvol を宣言に import する
   - 月次の scrub と、Garage の `data_dir` の日次スナップショット(7 世代)を宣言する
   - プールが ONLINE で、2 回目の plan で差分が 0 になる
   - _Requirements: 2.1, 2.3, 3.1, 3.2_
 - [ ] 4.6 消費者へ iSCSI で出し直してサービスを戻す
   - Nextcloud・Garage・NAS の zvol の target と extent を、接続元の IQN とアドレスで絞って宣言する
+  - `zfs-backup` の zvol の target と extent も、k3s-agent-z440(`172.16.0.152`)に絞って宣言し、`/var/lib/nextcloud-backup` にマウントする
   - k3s-agent-z440 と nas に initiator の role を適用し、元のマウント先にマウントされることを確かめる
   - LAN 側のアドレス(`192.168.1.10`)への discovery で target が返らないことを確かめる
   - k3s の agent と NAS のサービスを起動し、Nextcloud・Garage・NAS の共有(SMB と NFS)が動くことを確かめる
-  - 各マウント先のファイル数と使用量が移設前の記録と一致する
+  - Nextcloud の退避の CronJob を有効に戻し、次の退避の実行が成功することを確かめる
+  - 各マウント先(退避先を含む)のファイル数と使用量が移設前の記録と一致する
   - _Requirements: 3.2, 3.3_
 - [ ] 4.7 hp-z440 側の `zfs-pool` の名残を片付ける
-  - PVE のストレージ `zfs-pool` の登録を消す
-  - hp-z440 の `zfs-pool` の監視を外し、PBS の除外ディスクの設定と、Garage・Beszel の注記を TrueNAS に合わせる
+  - PVE のストレージ `zfs-pool` と `zfs-backup` の登録と、Terraform の `proxmox_storage_zfspool` の `zfs-backup` の宣言を消す
+  - hp-z440 の `zfs-pool` の監視を外し、`host_health_zfs_pools` から `zfs-backup` も外し、PBS の除外ディスクの設定と、Garage・Beszel の注記を TrueNAS に合わせる
   - Nextcloud と Garage の分の一時 LV とスナップショットを消す。NAS の分は spec `unified-identity-directory` の NAS の移行まで残す
   - hp-z440 の構成の playbook の 2 回目で changed が 0 になる
   - _Requirements: 3.2_
@@ -139,18 +144,13 @@
   - _Requirements: 2.3, 3.2, 3.3_
 
 - [ ] 6. `sdb` の移設
-- [ ] 6.1 `sdb` の移設の前提を確かめ、進め方を決める
+- [ ] 6.1 `sdb` の移設の前提を確かめ、進め方を記録する
   - spec `nextcloud-k3s-migration` のタスク 10(VM 105 の撤去)が完了し、クラスタの資源に VMID 105 が無いことを確かめる。無ければ止める
-  - 同 spec のタスク 11 の完了の有無で、場合 A(移設だけ)か場合 B(TrueNAS 上に用意)かを決めて記録する
-  - 移設の日時をユーザーに確かめる
-  - 前提の確認結果と、場合 A / B の判定が記録に残っている
+  - 同 spec のタスク 11 が完了しているので場合 A(移設だけ)になり、その実行はタスク 4 に含まれることを記録する
+  - 前提の確認結果と、場合 A の判定が記録に残っている
   - _Requirements: 3.4, 4.1_
 - [ ] 6.2 場合 A: `zfs-backup` を TrueNAS へ移して退避先を保つ
-  - 退避先のマウント先の記録、fstab の `_netdev,nofail` の反映、退避の CronJob の停止と umount を行う
-  - VM 152 から退避先のディスクを外し(plan の関門は 4.4 と同じ)、PVE のストレージを無効化して export し、import し直されないことを確かめてから hp-z440 を停止する
-  - `sdb` を Gen10 へ移して import し、宣言に import し、target で k3s-agent-z440 に出して元のマウント先にマウントする
-  - PVE のストレージの登録と宣言、hp-z440 の監視の対象から `zfs-backup` を外す
-  - 退避先のファイル数と使用量が移設前と一致し、次の退避の実行が成功する
+  - タスク 4.1〜4.7 の中で行う
   - _Requirements: 3.1, 3.5_
 - [ ] 6.3 場合 B: TrueNAS 上に宅内の退避先を用意する
   - `sdb` を Gen10 へ移し、SMART の long テストの結果を記録する
