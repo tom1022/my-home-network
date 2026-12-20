@@ -90,9 +90,14 @@
 - **Selected Approach**: NFS export・データディレクトリ・Proxmox ノードの fstab とマウント・PBS のダンプのタイマーとファイルを、一度だけ実行する Ansible playbook(`state: absent`)で消す。適用を確認したら playbook ごと削除する
 - **Rationale**: role から宣言を消すだけでは実機の痕跡は消えない。恒常的な role に撤去用のタスクを残さない
 
-### 未決(ユーザー判断)
-- 旧履歴の保管先(design.md の Q-1)
-- hermes-agent が GitHub で使う主体(design.md の Q-2)
+### Decision: 旧履歴の保管先
+- **Alternatives Considered**: 1. GitHub private リポジトリへ `push --mirror` 2. `git bundle` を宅内に置き宅外へ暗号化して置く
+- **Selected Approach**: 1(ユーザー決定)
+
+### Decision: hermes-agent の GitHub 上の主体
+- **Alternatives Considered**: 1. GitHub App 2. 機械用アカウント + classic PAT
+- **Selected Approach**: 1。所有者のトークンは ruleset の bypass が効く。機械用アカウントは統合アカウントの方針の例外になる
+- **Trade-offs**: hermes に installation token の発行処理が要る
 
 ## Risks & Mitigations
 - 切り替え後に gitops-apps へ新しいコミットが入る — 退避時に Gitea の全 ref と退避物を照合し、取り込み元コミット以降の差分があれば撤去へ進まない

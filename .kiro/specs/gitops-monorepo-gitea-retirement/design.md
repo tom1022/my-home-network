@@ -206,8 +206,8 @@ flowchart TD
 | 項目 | Gitea(現行) | GitHub(変更後) |
 |---|---|---|
 | Base URL | `codingSkills.gitea.baseUrl: http://192.168.1.200` | `codingSkills.github.apiUrl: https://api.github.com`、`codingSkills.github.repository: tom1022/my-home-network` |
-| 認証 | `Authorization: token $GITEA_TOKEN` | `Authorization: Bearer $GITHUB_TOKEN`、`X-GitHub-Api-Version` |
-| 環境変数 / Secret | `GITEA_BASE_URL`、`GITEA_TOKEN`(key `gitea-token` ← `HERMES_GITEA_TOKEN`) | `GITHUB_API_URL`、`GITHUB_TOKEN`(key `github-token` ← `HERMES_GITHUB_TOKEN`) |
+| 認証 | `Authorization: token $GITEA_TOKEN` | `Authorization: Bearer <installation token>`、`X-GitHub-Api-Version` |
+| 環境変数 / Secret | `GITEA_BASE_URL`、`GITEA_TOKEN`(key `gitea-token` ← `HERMES_GITEA_TOKEN`) | `GITHUB_API_URL`、`GITHUB_APP_ID`、`GITHUB_APP_INSTALLATION_ID`、App 秘密鍵(key `github-app-private-key` ← `HERMES_GITHUB_APP_PRIVATE_KEY`)。呼び出しごとに installation token を発行する |
 | PR 作成 | `POST /api/v1/repos/{o}/{r}/pulls` | `POST /repos/{o}/{r}/pulls`(head・base・title・body。応答の `number`・`html_url` は同じ) |
 | レビュー取得 | `GET .../pulls/{n}/reviews`、`state == APPROVED` | 同じパスと値 |
 | マージ | `POST .../pulls/{n}/merge`、`{"Do":"merge"}` | `PUT .../pulls/{n}/merge`、`{"merge_method":"merge"}` |
@@ -220,12 +220,12 @@ flowchart TD
 - 対象: `tom1022/my-home-network` の既定ブランチ
 - 規則: PR 必須(承認 1 件)、強制 push 禁止、削除禁止
 - bypass: Repository admin(常時)。所有者の main への直接 push(`CLAUDE.md` の運用)はこれで保たれる
-- hermes の主体は管理者ではないため、ruleset の対象になる(Q-2)
+- hermes の主体(GitHub App)は bypass 対象外のため、ruleset の対象になる
 - 宣言の置き場: `terraform/` に `integrations/github` provider と `github_repository_ruleset` を追加して宣言する。provider の認証トークンは `TF_VAR_` 規則で Infisical から供給する
 
 ### 旧履歴の退避物
 - 内容: `giteaadmin/gitops-apps` と `giteaadmin/network` の `--mirror` clone(全 ref)
-- 保管先: Q-1
+- 保管先: GitHub の private リポジトリ `tom1022/gitops-apps-archive`・`tom1022/network-archive`
 - 文書: `docs/gitea-history-archive.md` に保管先・リポジトリ名・照合時の ref 一覧の取り方・復元コマンドを書く。秘密値は書かない
 
 ### 撤去 playbook(`ansible/playbooks/gitea_decommission.yml`)
@@ -242,7 +242,7 @@ flowchart TD
 
 ### Infisical
 - 削除するキー: `ARGOCD_GITEA_USERNAME`、`ARGOCD_GITEA_PASSWORD`、`GITEA_ADMIN_PASSWORD`、`GITEA_DB_HOST`、`GITEA_DB_NAME`、`GITEA_DB_USER`、`GITEA_DB_PASSWORD`、`GITEA_SECURITY_INTERNAL_TOKEN`、`GITEA_SECURITY_SECRET_KEY`、`KANIDM_OIDC_GITEA_CLIENT_SECRET`、`MARIADB_DUMP_USER`、`MARIADB_DUMP_PASSWORD`、`HERMES_GITEA_TOKEN`
-- 追加するキー: `HERMES_GITHUB_TOKEN`(Q-2 の主体のトークン)
+- 追加するキー: `HERMES_GITHUB_APP_PRIVATE_KEY`(hermes 用 GitHub App の秘密鍵)
 - 削除は、参照する IaC を消したコミットの適用後に行う。`vault.yml.example` からも名前を消す
 
 ## Error Handling
@@ -255,7 +255,7 @@ flowchart TD
 ## Testing Strategy
 - **CI**: `manifests` ジョブが全アプリをレンダリングして成功すること。意図的に壊したアプリ名(ローカルの一時ブランチ)で失敗し、アプリ名を出すこと
 - **切り替え**: 切り替え前後の `kubectl get applications -n argocd` の名前・namespace・syncPolicy・Sync / Health の差が無いこと。全 Application の source が GitHub であること。`argocd` namespace に `secret-type=repository` の Secret が無いこと
-- **hermes-agent**: `tests/delivery.sh` が GitHub 前提で通ること。テスト用の PR を 1 本作り、承認前はマージが拒否され、承認後にマージできること。hermes のトークンで `main` へ直接 push すると拒否されること
+- **hermes-agent**: `tests/delivery.sh` が GitHub 前提で通ること。テスト用の PR を 1 本作り、承認前はマージが拒否され、承認後にマージできること。App の installation token で `main` へ直接 push すると拒否されること
 - **ruleset**: 所有者の main への直接 push が bypass で通ること
 - **退避**: 保管先から clone した全 ref のハッシュが Gitea と一致すること
 - **撤去**: `terraform plan`(両ワークスペース)が差分なし。`ansible-playbook --check`(site.yml)が差分なし。`check_host_address_drift.py` と pytest が成功。撤去 playbook の 2 回目の実行が変更なし。`gitea.fickledev.com` が名前解決できないこと
@@ -263,15 +263,16 @@ flowchart TD
 ## Security Considerations
 - Gitea の 2 リポジトリは現在、`https://gitea.fickledev.com/` から匿名で閲覧・clone できる。旧履歴は既に外部から読めた前提で扱う(ローテーションは対象外)
 - 取り込む作業ツリーは gitleaks 0 件で、平文の Secret は無い。Infisical の projectId とホスト名が公開されるが、`my-home-network` は既に同種の値を公開している
-- ArgoCD はリポジトリ認証情報を持たない。hermes のトークンは `main` に書けない主体のものに限る
+- ArgoCD はリポジトリ認証情報を持たない。hermes は `main` に書けない GitHub App の installation token だけを使う
 
-## 未決事項(ユーザー判断)
+## 決定事項
 
-### Q-1 旧履歴の保管先
-- **A(推奨)**: GitHub の private リポジトリ 2 つ(`tom1022/gitops-apps-archive`、`tom1022/network-archive`)へ `push --mirror` する。ホームラボの障害と無関係に残り、`git clone` だけで復元できる。秘密情報を含む履歴を GitHub(非公開)に置くことになるが、その履歴は Gitea の匿名公開で既に外部から読めた
-- **B**: `git bundle` を宅内(NAS)に置き、宅外には暗号化して置く。GitHub に履歴を出さない代わりに、保管と復元の手順が増える
+### 旧履歴の保管先
+- GitHub の private リポジトリ `tom1022/gitops-apps-archive` と `tom1022/network-archive` へ `push --mirror` する(ユーザー決定)
+- 秘密情報を含む履歴を GitHub(非公開)に置くが、その履歴は Gitea の匿名公開で既に外部から読めた
 
-### Q-2 hermes-agent が GitHub で使う主体
-- 所有者 `tom1022` のトークンは ruleset の bypass が効くため、要件 6.4 を満たせない
-- **A(推奨)**: GitHub App を作り、`my-home-network` にだけ install する(Contents・Pull requests の read/write)。App は bypass 対象外なので main に書けない。hermes は App の秘密鍵から 1 時間有効の installation token を発行する処理を持つ必要がある
-- **B**: 機械用の GitHub アカウントを作り、`my-home-network` の write collaborator にして classic PAT を使う。hermes の変更は最小だが、統合アカウントの方針(サービスごとの独自アカウントを認めない)の例外になる
+### hermes-agent が GitHub で使う主体
+- GitHub App を作り、`my-home-network` にだけ install する(権限: Contents・Pull requests の read/write)。App は ruleset の bypass 対象外なので `main` に書けない
+- hermes は App の秘密鍵(Infisical `HERMES_GITHUB_APP_PRIVATE_KEY`)と App ID・Installation ID から、1 時間有効の installation token を発行して使う
+- 所有者 `tom1022` のトークンは bypass が効くため使わない
+- 1 エージェントに 1 App を割り当てる形にすると、エージェントごとに分離して失効できる。`agent-sandbox-node` の要件(エージェントごとの到達手段の分離と個別失効)と矛盾しない
