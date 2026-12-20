@@ -89,7 +89,7 @@
   - 完了状態: 文書の手順どおりに、保管先から 2 リポジトリを復元できる
   - _Requirements: 6.5_
 
-- [ ] 5. Gitea と付随構成の撤去
+- [x] 5. Gitea と付随構成の撤去
 - [x] 5.1 (P) Kanidm の Gitea 用 OAuth2 クライアントを撤去する
   - `terraform-kanidm/` から `gitea` クライアントと output を削除し、plan を示してユーザーの確認を取ってから apply する
   - 完了状態: Kanidm に `gitea` クライアントが無く、`terraform-kanidm/` の plan が差分なし
@@ -110,19 +110,19 @@
   - _Depends: 4.2_
   - _Requirements: 7.1, 7.2, 7.4, 7.10_
 
-- [ ] 5.4 Ansible から Gitea のためだけにある宣言を削除する
+- [x] 5.4 Ansible から Gitea のためだけにある宣言を削除する
   - `gitea`・`mariadb`・`mariadb_dump` の role と playbook、inventory のホスト定義と host_vars、NAS の Gitea 用 NFS 共有、Proxmox ノードの Gitea 用 NFS マウント、`site.yml`・`pbs.yml`・`nas.yml` の関連箇所、vault 例示の Gitea 系変数名を削除する
   - 完了状態: `ansible-playbook --syntax-check` と `ansible-lint` が全 playbook で成功し、リポジトリ内に Gitea を前提とする Ansible の宣言が無い
   - _Requirements: 7.3_
 
-- [ ] 5.5 撤去 playbook で実機に残る Gitea の痕跡を消す
+- [x] 5.5 撤去 playbook で実機に残る Gitea の痕跡を消す
   - NFS 共有を参照するゲストが LXC 200 以外に無いことを、両ノードの `pct config` / `qm config` で再確認する。他の利用者がいれば停止して報告する
   - NAS の export とデータディレクトリと gitea ユーザー、両 Proxmox ノードの fstab 行とマウント、PBS のダンプのタイマー・スクリプト・出力を `state: absent` で消す一度限りの playbook を作って適用する
   - 2 回目の適用が変更なしで終わることを確かめてから、playbook を削除するコミットを入れる
   - 完了状態: 実機に Gitea 用 NFS 共有のデータ・マウント・ダンプのタイマーが無く、撤去 playbook がリポジトリに残っていない
   - _Requirements: 7.8, 7.9, 7.10_
 
-- [ ] 5.6 Infisical から Gitea のためだけにあるキーを削除する
+- [x] 5.6 Infisical から Gitea のためだけにあるキーを削除する
   - 設計の一覧のキー 12 件を、参照する IaC が消えたことを確かめてから削除する。値は表示しない
   - 完了状態: Infisical `prod` のキー名一覧に、一覧のキーが 1 件も無い
   - _Requirements: 7.7_
