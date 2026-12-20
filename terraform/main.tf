@@ -66,3 +66,12 @@ resource "proxmox_storage_zfspool" "zfs_backup" {
   nodes    = ["hp-z440"]
   content  = ["images"]
 }
+
+# VG / thin pool 自体は ansible の play が akishima に作る。ここは Proxmox 側のストレージ登録だけ。
+resource "proxmox_storage_lvmthin" "nvme_thin" {
+  id           = "nvme-thin"
+  volume_group = "nvme"
+  thin_pool    = "data"
+  nodes        = ["akishima"]
+  content      = ["images"]
+}
