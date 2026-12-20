@@ -180,7 +180,7 @@ pass in quick on tailscale0 inet from 100.64.0.0/10 to 192.168.1.0/24 flags S/SA
 
 | ホスト | IP | 接続ユーザー | 到達性 |
 |---|---|---|---|
-| n100 / hp-z440（Proxmox ノード） | 192.168.1.3 / 192.168.1.2 | `root` | 可 |
+| n100 / hp-z440 / akishima（Proxmox ノード） | 192.168.1.3 / 192.168.1.2 / 192.168.1.4 | `root` | 可 |
 | nas / k3s-server / k3s-agent-minipc / k3s-agent-z440 | 192.168.1.201 / .150 / .151 / .152 | `tochi` | 可 |
 | vps | 100.109.6.7（tailnet） | `trvlr` | 可 |
 | gitea（LXC 200）/ pbs（LXC 202） | 192.168.1.200 / .202 | `root` | 可 |
@@ -279,6 +279,7 @@ pbs（202）。**以下は実機に存在するが Terraform 管理外**で、�
 | hp-z440 | VM | 108 | windows（停止、OS ディスクの定義が無い） |
 | hp-z440 | VM | 110 | tv |
 | hp-z440 | VM | 9001 | debian-12-template（停止） |
+| akishima | VM | 9002 | debian-12-template（停止） |
 
 ## Cluster Management
 
@@ -304,9 +305,9 @@ kubectl get applications -n argocd
 両者を区別しないまま読むと、ブラウザのみで統合開発環境と端末を提供する構成が規約違反として
 誤読されうる。
 
-Proxmox クラスタ `cluster0`（n100・hp-z440 の 2 ノード、corosync `two_node`）の corosync は 2 リンク構成。
+Proxmox クラスタ `cluster0`（n100・hp-z440・akishima の 3 ノード）の corosync は 2 リンク構成。
 link0 は 192.168.1.0/24（`knet_link_priority` 10）、link1 は 172.16.0.0/16（同 20、優先）。
-ノードの 172.16 側アドレスは hp-z440 が 172.16.0.2、n100 が 172.16.0.3（vmbr1、MTU 9000）。
+ノードの 172.16 側アドレスは hp-z440 が 172.16.0.2、n100 が 172.16.0.3、akishima が 172.16.0.4（vmbr1、MTU 9000）。
 
 ## Key Technical Decisions
 
