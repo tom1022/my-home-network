@@ -14,7 +14,7 @@
   - ApplicationSet の repoURL を GitHub の `my-home-network` にし、generator の path と除外を `gitops/apps/` 配下に直す
   - 古い複製の ApplicationSet 定義を削除し、定義を 1 か所にする
   - manifests 検査スクリプトの走査パスと除外パターンを `gitops/apps/` に直す
-  - nextcloud の暗黙 8 進数 3 か所を、値を変えずにクォートする
+  - nextcloud の暗黙 8 進数 3 か所(`defaultMode: 0755`)を、値を変えずに 10 進の `493` にする
   - yamllint・ansible-lint・gitattributes・gitignore の設定に、対応表の統合規則を入れる
   - 完了状態: ローカルで manifests 検査スクリプト・`yamllint .`・`ansible-lint` がすべて成功する
   - _Requirements: 3.3, 4.1, 5.2_
@@ -68,22 +68,13 @@
   - _Requirements: 5.1_
   - _Boundary: README_
 
-- [ ] 4. devplatform と hermes-agent の GitHub への切り替え
-- [ ] 4.1 (P) devplatform の保護対象リポジトリを GitHub の `my-home-network` にする
+- [ ] 4. devplatform の GitHub への切り替え
+- [ ] 4.1 devplatform の保護対象リポジトリを GitHub の `my-home-network` にする
   - 保護対象リポジトリを `tom1022/my-home-network` に変え、保護対象ブランチは `main` のまま保つ
   - push 後、ArgoCD で devplatform を手動同期する運用(自動同期なし)を変えずに、値が反映されたことを確かめる
   - 完了状態: devplatform の values に `192.168.1.200` が無く、マニフェスト検査が成功する
-  - _Requirements: 6.1, 6.3_
-  - _Boundary: devplatform values_
+  - _Requirements: 6.1, 6.2_
 
-- [ ] 4.2 (P) hermes-agent の PR 操作を GitHub に置き換える
-  - スキルの PR 作成・レビュー取得・マージ・状態取得の呼び出しを、設計の対応表どおり GitHub REST に置き換える。判定の流れは変えない
-  - 環境変数・values・InfisicalStaticSecret の参照を GitHub 用(`GITHUB_API_URL`、`GITHUB_TOKEN` ← `HERMES_GITHUB_TOKEN`)に置き換え、README と通知スキルの Gitea 言及を直す
-  - `tests/delivery.sh` を GitHub 前提に直す
-  - `HERMES_GITHUB_TOKEN`(`tom1022` の fine-grained PAT。対象は `my-home-network` のみ、Contents・Pull requests の read/write)を Infisical `prod` に登録する。PAT の発行は GitHub の画面操作が要る
-  - 完了状態: `tests/delivery.sh` が成功し、hermes-agent が Synced / Healthy で、hermes のトークンで `my-home-network` の PR を作成・取得できる
-  - _Requirements: 6.2, 6.3, 6.4_
-  - _Boundary: hermes-agent_
 
 - [ ] 5. 旧履歴の退避
 - [ ] 5.1 2 リポジトリの全履歴を GitHub の private リポジトリへ mirror する
@@ -96,7 +87,7 @@
   - 保管先から改めて clone した全 ref とハッシュを、Gitea 上の `git for-each-ref` の結果と突き合わせる
   - 要件 4・6 の完了(タスク 2・4)と照合の一致を、撤去へ進む条件として確かめる。1 つでも満たさなければ停止して報告する
   - 完了状態: 両リポジトリの全 ref のハッシュが一致した照合結果がある
-  - _Depends: 2.2, 4.1, 4.2_
+  - _Depends: 2.2, 4.1_
   - _Requirements: 7.3, 7.4, 8.1_
 
 - [ ] 5.3 退避の保管先と復元手順を文書にする
@@ -138,7 +129,7 @@
   - _Requirements: 8.8, 8.9, 8.10_
 
 - [ ] 6.6 Infisical から Gitea のためだけにあるキーを削除する
-  - 設計の一覧のキー 13 件を、参照する IaC が消えたことを確かめてから削除する。値は表示しない
+  - 設計の一覧のキー 12 件を、参照する IaC が消えたことを確かめてから削除する。値は表示しない
   - 完了状態: Infisical `prod` のキー名一覧に、一覧のキーが 1 件も無い
   - _Requirements: 8.7_
 
@@ -152,7 +143,7 @@
 
 - [ ] 7.2 (P) README・`.github/instructions/`・コード内コメントを現在の構成に合わせる
   - 構成図と本文から Gitea と `gitops-apps` を除き、設計に列挙したコード内コメントを直す
-  - 完了状態: steering と実装済み spec を除くリポジトリ全体で `gitea`・`gitops-apps`・`192.168.1.200` を検索し、残る箇所が退避の文書と取り込みコミットのメッセージだけである
+  - 完了状態: steering と実装済み spec を除くリポジトリ全体で `gitea`・`gitops-apps`・`192.168.1.200` を検索し、残る箇所が退避の文書・取り込みコミットのメッセージ・`gitops/apps/hermes-agent/` だけである
   - _Requirements: 9.1, 9.3_
   - _Boundary: README・instructions・コメント_
 
