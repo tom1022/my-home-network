@@ -447,7 +447,7 @@ sequenceDiagram
 | 宣言しない | `OPNsense/monit`、`OPNsense/IDS`、`OPNsense/Kea`、`OPNsense/IPsec`、`OPNsense/Swanctl`、`OPNsense/OpenVPN`、`OPNsense/OpenVPNExport`、`OPNsense/wireguard` (インスタンス 0)、`OPNsense/DynDNS` (アカウント 0)、`OPNsense/captiveportal`、`OPNsense/TrafficShaper`、`OPNsense/Netflow`、`OPNsense/Syslog` (送り先 0)、`OPNsense/SystemHealth`、`snmpd`、`hasync`、`theme`、`revision`、`OPNsense/DHCRelay`、`OPNsense/radvd`、`ifgroups`、`staticroutes`、`wireless`、`wol`、`openvpn`、`dhcpdv6`、`syslog` | 無効または空 (後ろの 9 区分は 2026-12-10 の実機で子要素 0 件) |
 
 ### 移行の検証データ
-- `pfctl -sr` と `pfctl -sn` の出力を移行の前後で取得し、`label "…"`・`ridentifier <数>`・`rlabel "…"` を除いて空白を詰める。合格条件は「`on <インタフェース>` ごとの順序付きの並びが一致し、`on` の無い規則 (floating) の並びが一致する」。出力は作業機の一時ディレクトリに置き、リポジトリに入れない (1 回限りの作業のため)。
+- `pfctl -sr` と `pfctl -sn` の出力を移行の前後で取得し、`label "…"`・`ridentifier <数>`・`rlabel "…"` を除いて空白を詰める。pf が無名テーブルに付ける名前 (`<__automatic_<16 進>_<数>>`) は規則の読み込みのたびに変わるので、`pfctl -t <名前> -T show` で得た中身 (並べ替えた要素の列) に置き換えて比べる。合格条件は「`on <インタフェース>` ごとの順序付きの並びが一致し、`on` の無い規則 (floating) の並びが一致する」。出力は作業機の一時ディレクトリに置き、リポジトリに入れない (1 回限りの作業のため)。
 
 ## Error Handling
 

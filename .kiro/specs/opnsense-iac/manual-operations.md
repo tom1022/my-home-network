@@ -81,3 +81,18 @@ OPNsense 内の `/conf/backup/` は各段で自動的に世代が増えるが、
   - 控え専用の鍵では、別のコマンドを指定しても `AdGuardHome.yaml` の内容だけが返り、端末の割り当て (`PTY allocation request failed`) とポート転送 (`administratively prohibited`) は拒まれた
   - 作業機から `playbooks/opnsense.yml --check --diff` の事前確認が通った
 - 戻し方: root の Authorized keys から注記 `opnsense-config-backup` の行を消して保存し、`configctl auth sync user root` を実行する。console-pi では `opnsense-config-backup.timer` を止める。
+
+## legacy 規則と outbound NAT の MVC への移行 (タスク 9.2)
+
+2026-12-20 に実施。`playbooks/opnsense_migrate.yml` を export 1 回、apply 2 回で実行した。
+
+- 件数: legacy の規則 29 件、outbound NAT 1 件を MVC へ移した。
+- 説明: 空だった規則 26 件と outbound 1 件に付けた。形式は `<インタフェース名> <pass|block> <送信元>→<宛先>[:ポート] [プロトコル]`。既存の説明の 2 件 (規則 131 と 141 が同じ文言) は 141 (block 側) だけ末尾の趣旨を表す文言へ変えて重複を避けた。
+- 1 回目の apply は pf の規則の正規化比較で不一致になり、取り込み前へ戻った (`config.xml` のハッシュが取り込み前と一致、legacy 29・1 件のまま、`iac` に `page-all` なし)。原因は pf が無名テーブルに付ける名前 (`<__automatic_<16 進>_<数>>`) が規則の読み込みのたびに変わること。比較のとき名前をテーブルの中身に置き換える形へ直し、使い捨て VM で成功・不一致・戻しを確かめてから 2 回目を実行した。
+- 実行前に console-pi で `opnsense-config-backup.service` を実行して控えを取った。
+- 結果 (2 回目、所要 約 2 分 40 秒。疎通の確認の基準の取得 28.7 秒、比較 28.1 秒と 26.2 秒):
+  - pf の規則 (`-sr`) と NAT (`-sn`) の正規化比較が一致
+  - 疎通の確認の比較が全項目一致
+  - `config.xml` の `<filter>` の `<rule>` と `<nat><outbound><rule>` が 0 件
+  - `iac` に `page-all` なし (API で読み直し)
+- 戻し方: 取り込み前の複写は成功時には消える。console-pi の `/var/backups/opnsense-config/` の移行前の世代を Web UI の System: Configuration: Backups で復元する。

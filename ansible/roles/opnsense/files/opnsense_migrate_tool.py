@@ -4,7 +4,7 @@
   rows CSV                   データ行の数を表示する
   describe CSV               説明が空・重複の行があれば表示して失敗する。行数を表示する
   sequence CSV OUT MAXSEQ    sequence を MAXSEQ の後ろへ、元の順のまま振り直して OUT に書く
-  pfcompare BEFORE AFTER     pfctl の出力を正規化して比べる
+  pfcompare BEFORE AFTER TBEFORE TAFTER  pfctl の出力を正規化して比べる (無名テーブルは中身へ置き換える)
 """
 import csv
 import difflib
@@ -15,6 +15,7 @@ import sys
 DELIM = ";"
 # pf が規則ごとに振る識別子。移行で必ず変わる
 VOLATILE = re.compile(r'\s*(label "[^"]*"|rlabel "[^"]*"|ridentifier \d+)')
+AUTO = re.compile(r"<(__automatic_[0-9a-f]+_\d+)>")
 ON = re.compile(r"\bon (! )?(\S+)")
 
 
@@ -26,11 +27,25 @@ def read(path):
     return rows[0], rows[1:]
 
 
-def normalize(path):
+def tables(path):
+    """無名テーブル名 -> 並べ替えた要素。名前の行の後ろにタブ始まりの要素が続く。"""
+    out, cur = {}, None
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("\t"):
+                out[cur].append(line.strip())
+            elif line.strip():
+                cur = line.strip()
+                out[cur] = []
+    return {k: ",".join(sorted(v)) for k, v in out.items()}
+
+
+def normalize(path, tbl):
     """インタフェースごとの順序付きの並び。on の無い行 (floating) は '' の並び。"""
     groups = {}
     with open(path, encoding="utf-8") as f:
         for line in f:
+            line = AUTO.sub(lambda m: f"<{tbl.get(m.group(1), m.group(1))}>", line)
             line = " ".join(VOLATILE.sub("", line).split())
             if not line:
                 continue
@@ -62,7 +77,7 @@ def main(argv):
             csv.writer(f, delimiter=DELIM, lineterminator="\n").writerows([head] + rows)
         print(len(rows))
     elif cmd == "pfcompare":
-        a, b = normalize(argv[2]), normalize(argv[3])
+        a, b = normalize(argv[2], tables(argv[4])), normalize(argv[3], tables(argv[5]))
         if a == b:
             print(f"一致 ({sum(map(len, a.values()))} 行、{len(a)} 区分)")
             return

@@ -144,6 +144,7 @@
 - name: migrate_step | Pf の規則と NAT を正規化して比べる
   ansible.builtin.command: >-
     {{ _tool }} pfcompare {{ opnsense_migrate_dir }}/pf_before{{ item }}.txt {{ opnsense_migrate_dir }}/pf_after{{ item }}.txt
+    {{ opnsense_migrate_dir }}/pf_before-tables.txt {{ opnsense_migrate_dir }}/pf_after-tables.txt
   delegate_to: localhost
   changed_when: false
   check_mode: false

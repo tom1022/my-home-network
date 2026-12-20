@@ -7,6 +7,28 @@
   changed_when: false
   check_mode: false
 
+# 無名テーブルの名前は反映のたびに変わるため、比較では名前を中身へ置き換える
+- name: migrate_pf | 無名テーブルの中身を取る
+  ansible.builtin.shell:
+    cmd: |
+      set -o pipefail
+      for t in $( (/sbin/pfctl -sr; /sbin/pfctl -sn) 2>/dev/null | grep -o '__automatic_[0-9a-f]*_[0-9]*' | sort -u); do
+        echo "$t"
+        /sbin/pfctl -t "$t" -T show | sed 's/^ *//; s/^/\t/'
+      done
+    executable: /bin/sh
+  register: opnsense_migrate_pf_tables
+  changed_when: false
+  check_mode: false
+
+- name: migrate_pf | 無名テーブルの中身を作業機へ書く
+  ansible.builtin.copy:
+    content: "{{ opnsense_migrate_pf_tables.stdout }}\n"
+    dest: "{{ opnsense_migrate_dir }}/pf_{{ opnsense_migrate_pf_tag }}-tables.txt"
+    mode: "0600"
+  delegate_to: localhost
+  check_mode: false
+
 - name: migrate_pf | 作業機へ書く
   ansible.builtin.copy:
     content: "{{ item.stdout }}\n"
