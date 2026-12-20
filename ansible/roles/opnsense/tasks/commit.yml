@@ -212,13 +212,13 @@
         # 新しい pf の状態と outbound NAT を通るので、既存の状態に隠れる WAN 側の規則・nat_source の誤りを検出する
         - name: commit | (c) console-pi から新しい接続で外部へ HTTPS が通る
           ansible.builtin.command:
-            argv: [curl, -sS, -o, /dev/null, --max-time, "15", -w, "%{http_code}", "{{ item.url }}"]
+            argv: [curl, -sS, -o, /dev/null, --max-time, "15", -w, "%{http_code}", "{{ item.target }}"]
           delegate_to: "{{ opnsense_console_host }}"
           loop: "{{ opnsense_verify_checks | selectattr('from', 'defined') | selectattr('from', 'eq', opnsense_console_host)
-                    | selectattr('type', 'defined') | selectattr('type', 'eq', 'https')
-                    | selectattr('url', 'defined') | selectattr('url', 'match', '^https://(?!127[.]|localhost)') | list }}"
+                    | selectattr('kind', 'defined') | selectattr('kind', 'eq', 'https')
+                    | selectattr('target', 'defined') | selectattr('target', 'match', '^https://(?!127[.]|localhost)') | list }}"
           loop_control:
-            label: "{{ item.url }}"
+            label: "{{ item.target }}"
           changed_when: false
           register: opnsense_commit_https
           failed_when: opnsense_commit_https.rc != 0 or opnsense_commit_https.stdout == '000'

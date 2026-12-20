@@ -1,10 +1,11 @@
 ---
 # 権限は user の privilege: だけで合わせる。privilege モジュールを併用すると
 # 互いに外し合って冪等にならない。password は渡さない (作成時は scrambled になる)。
+# description を渡さないと module は空文字との差を変更とみなす。実機の利用者は説明に名前を持つので既定を名前にする。
 - name: stage_accounts | API 用の利用者と権限を宣言どおりにする
   oxlorg.opnsense.user:
     name: "{{ item.name }}"
-    description: "{{ item.description | default(omit) }}"
+    description: "{{ item.description | default(item.name) }}"
     privilege: "{{ item.privileges | default(omit) }}"
     state: "{{ item.state | default('present') }}"
   args: "{{ opnsense_stage_conn }}"

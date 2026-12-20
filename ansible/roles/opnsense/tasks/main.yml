@@ -18,49 +18,16 @@
 - name: 変更の有無を調べる
   check_mode: true
   block:
-    - name: 変更の有無 | スクリプトの置き場所
-      ansible.builtin.file:
-        path: "{{ opnsense_system_check_dir }}"
-        state: directory
-        owner: root
-        group: wheel
-        mode: "0700"
-      check_mode: false
-      changed_when: false
-
     - name: 変更の有無 | stage を check mode で行う
       ansible.builtin.include_tasks:
         file: "{{ item }}.yml"
       loop: "{{ opnsense_stage_tasks }}"
 
-    # apply_system.yml は ansible_check_mode で保存するかを決めるが、task に check_mode: false を付けると
-    # その値が false になり、ここ (block の check_mode) では保存してしまう。差分だけを得る呼び出しはここに持つ
-    - name: 変更の有無 | システムの設定の差分を得るスクリプトを置く
-      ansible.builtin.copy:
-        src: opnsense_system.php
-        dest: "{{ opnsense_system_check_dir }}/opnsense_system.php"
-        owner: root
-        group: wheel
-        mode: "0700"
-      check_mode: false
-      changed_when: false
-
     - name: 変更の有無 | システムの設定の差分を得る
-      ansible.builtin.command:
-        argv: [/usr/local/bin/php, "{{ opnsense_system_check_dir }}/opnsense_system.php", --check]
-        stdin: >-
-          {{ {'system': opnsense_system,
-              'isc_dhcp_disabled_interfaces': opnsense_isc_dhcp_disabled_interfaces} | to_json }}
-      check_mode: false
-      changed_when: false
-      register: opnsense_system_plan
-
-    - name: 変更の有無 | システムの設定の差分を記録する
-      ansible.builtin.set_fact:
-        opnsense_system_diff: "{{ (opnsense_system_plan.stdout | from_json).diff }}"
-        opnsense_changed_items: >-
-          {{ opnsense_changed_items +
-             (opnsense_system_plan.stdout | from_json).diff | dict2items | map('combine', {'section': 'system'}) | list }}
+      ansible.builtin.include_tasks:
+        file: apply_system.yml
+      vars:
+        opnsense_system_check: true
 
 # block の when は中の各 task で評価し直されるので、結果を消す前に真偽を固定する
 - name: 適用の要否を決める

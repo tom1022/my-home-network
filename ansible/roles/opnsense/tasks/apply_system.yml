@@ -1,49 +1,61 @@
 ---
-# 保存するのはスクリプトだけ。check mode は書き込まない保証をスクリプト側 (--check) に持たせ、
-# command が check mode で実行されない制約を check_mode: false で越える。
-- name: apply_system | スクリプトの置き場所
-  ansible.builtin.file:
-    path: "{{ opnsense_system_check_dir if ansible_check_mode else opnsense_preapply_dir }}"
-    state: directory
-    owner: root
-    group: wheel
-    mode: "0700"
-  check_mode: false
-  changed_when: false
+# opnsense_system_check は ansible_check_mode と切り離す。check mode の block の中から呼ぶ (差分だけを得る) 場合でも
+# 保存するかはこの変数だけで決め、書き込まない保証はスクリプト側 (--check) に持たせる。
+# command が check mode で実行されない制約は check_mode: false で越える。
+- name: apply_system | 比べて合わせる
+  block:
+    - name: apply_system | スクリプトの置き場所
+      ansible.builtin.file:
+        path: "{{ opnsense_system_check_dir if opnsense_system_check else opnsense_preapply_dir }}"
+        state: directory
+        owner: root
+        group: wheel
+        mode: "0700"
+      check_mode: false
+      changed_when: false
 
-- name: apply_system | スクリプトを置く
-  ansible.builtin.copy:
-    src: opnsense_system.php
-    dest: "{{ (opnsense_system_check_dir if ansible_check_mode else opnsense_preapply_dir) }}/opnsense_system.php"
-    owner: root
-    group: wheel
-    mode: "0700"
-  check_mode: false
-  changed_when: false
+    - name: apply_system | スクリプトを置く
+      ansible.builtin.copy:
+        src: opnsense_system.php
+        dest: "{{ (opnsense_system_check_dir if opnsense_system_check else opnsense_preapply_dir) }}/opnsense_system.php"
+        owner: root
+        group: wheel
+        mode: "0700"
+      check_mode: false
+      changed_when: false
 
-- name: apply_system | 宣言と実機を比べて合わせる
-  ansible.builtin.command:
-    argv: >-
-      {{ ['/usr/local/bin/php',
-          (opnsense_system_check_dir if ansible_check_mode else opnsense_preapply_dir) ~ '/opnsense_system.php']
-         + (['--check'] if ansible_check_mode else []) }}
-    stdin: >-
-      {{ {'system': opnsense_system,
-          'isc_dhcp_disabled_interfaces': opnsense_isc_dhcp_disabled_interfaces} | to_json }}
-  check_mode: false
-  register: opnsense_system_run
-  changed_when: (opnsense_system_run.stdout | from_json).changed | bool
-  failed_when: opnsense_system_run.rc != 0
+    - name: apply_system | 宣言と実機を比べて合わせる
+      ansible.builtin.command:
+        argv: >-
+          {{ ['/usr/local/bin/php',
+              (opnsense_system_check_dir if opnsense_system_check else opnsense_preapply_dir) ~ '/opnsense_system.php']
+             + (['--check'] if opnsense_system_check else []) }}
+        stdin: >-
+          {{ {'system': opnsense_system,
+              'isc_dhcp_disabled_interfaces': opnsense_isc_dhcp_disabled_interfaces} | to_json }}
+      check_mode: false
+      register: opnsense_system_run
+      changed_when: (opnsense_system_run.stdout | from_json).changed | bool
+      failed_when: opnsense_system_run.rc != 0
 
-- name: apply_system | 結果を記録する
-  ansible.builtin.set_fact:
-    opnsense_system_result: "{{ opnsense_system_run.stdout | from_json }}"
-    opnsense_system_diff: "{{ (opnsense_system_run.stdout | from_json).diff }}"
-    opnsense_system_deferred: "{{ (opnsense_system_run.stdout | from_json).deferred | default([]) }}"
-    opnsense_changed_items: >-
-      {{ opnsense_changed_items | default([]) +
-         (opnsense_system_run.stdout | from_json).diff | dict2items
-         | map('combine', {'section': 'system'}) | list }}
+    - name: apply_system | 結果を記録する
+      ansible.builtin.set_fact:
+        opnsense_system_result: "{{ opnsense_system_run.stdout | from_json }}"
+        opnsense_system_diff: "{{ (opnsense_system_run.stdout | from_json).diff }}"
+        opnsense_system_deferred: "{{ (opnsense_system_run.stdout | from_json).deferred | default([]) }}"
+        opnsense_changed_items: >-
+          {{ opnsense_changed_items | default([]) +
+             (opnsense_system_run.stdout | from_json).diff | dict2items
+             | map('combine', {'section': 'system'}) | list }}
+  always:
+    # check の実行は OPNsense に何も残さない。失敗しても消す
+    - name: apply_system | 差分取得用のスクリプトの置き場所を消す
+      ansible.builtin.file:
+        path: "{{ opnsense_system_check_dir }}"
+        state: absent
+      check_mode: false
+      changed_when: false
+      when: opnsense_system_check
 
 # 再起動は適用経路を切りうるので切り離して起動し、接続を張り直す。
 - name: apply_system | OpenSSH と Web GUI の再起動を切り離して起動する
@@ -55,7 +67,7 @@
       - -c
       - "sleep 2; {% for c in opnsense_system_deferred %}/usr/local/sbin/configctl {{ c }}; {% endfor %}"
   when:
-    - not ansible_check_mode
+    - not opnsense_system_check
     - opnsense_system_deferred | length > 0
     - not opnsense_system_defer_restarts
   changed_when: true

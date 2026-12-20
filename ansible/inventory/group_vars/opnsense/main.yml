@@ -6,7 +6,24 @@ opnsense_api_port: 443
 opnsense_api_ssl_verify: true
 
 opnsense_plugins: []
-opnsense_api_users: []
+opnsense_api_users:
+  - name: iac
+    privileges:
+      - page-filter-api
+      - page-filter-snat-api
+      - page-firewall-nat-portforward-edit
+      - page-firewall-alias-edit
+      - page-services-unbound
+      - page-services-dnsresolver
+      - page-tailscale-config
+      - page-services-nodeexporter
+      - page-hostdiscovery
+      - page-services-dnsforwarder
+      - page-system-firmware-manualupdate
+      - page-system-usermanager
+  - name: config-backup
+    privileges:
+      - page-diagnostics-configurationhistory
 opnsense_aliases: []
 opnsense_filter_rules: []
 opnsense_dnat_rules: []

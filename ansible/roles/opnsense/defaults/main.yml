@@ -31,6 +31,8 @@ opnsense_stage_conn:
   ssl_ca_file: "{{ opnsense_api_ca_file | default(omit) }}"
 
 # apply_system
+# true のとき保存も後続処理もせず差分だけを得る
+opnsense_system_check: false
 # check mode のスクリプトは複写 (opnsense_preapply_dir) とは別の場所に置く。複写を残さないため。
 opnsense_system_check_dir: /tmp/opnsense-iac-check
 # true のとき webgui/openssh の再起動をここで起動せず opnsense_system_deferred に残す (commit が 3b の切り離しにまとめる)
