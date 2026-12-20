@@ -1,0 +1,19 @@
+---
+# 入力: opnsense_migrate_pf_tag (before | after)。pf の規則と NAT の出力を作業機へ書く。
+- name: migrate_pf | Pfctl の出力を取る
+  ansible.builtin.command: /sbin/pfctl {{ item }}
+  loop: [-sr, -sn]
+  register: opnsense_migrate_pf
+  changed_when: false
+  check_mode: false
+
+- name: migrate_pf | 作業機へ書く
+  ansible.builtin.copy:
+    content: "{{ item.stdout }}\n"
+    dest: "{{ opnsense_migrate_dir }}/pf_{{ opnsense_migrate_pf_tag }}{{ item.item }}.txt"
+    mode: "0600"
+  delegate_to: localhost
+  check_mode: false
+  loop: "{{ opnsense_migrate_pf.results }}"
+  loop_control:
+    label: "{{ item.item }}"

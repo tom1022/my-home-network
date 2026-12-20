@@ -1,0 +1,14 @@
+---
+# legacy 規則と outbound NAT の MVC 形式への 1 回限りの移行 (P2)。site.yml に入れない。
+# 1 回目: -e opnsense_migrate_phase=export (CSV を opnsense_migrate_dir へ書く。説明が空の行へ一意の説明を書く)
+# 2 回目: -e opnsense_migrate_phase=apply -e opnsense_migration_rules_csv=<説明を書いた CSV>
+- name: Migrate legacy rules and outbound NAT to MVC
+  hosts: opnsense
+  gather_facts: false
+  vars:
+    opnsense_p2_migration: true
+  tasks:
+    - name: Run the migration
+      ansible.builtin.include_role:
+        name: opnsense
+        tasks_from: migrate.yml

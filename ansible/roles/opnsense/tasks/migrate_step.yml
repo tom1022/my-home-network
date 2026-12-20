@@ -1,0 +1,170 @@
+---
+# 入力: opnsense_migrate_kind (rules | outbound)。取り込み → 件数の確認 → legacy の削除 → pf と疎通の比較。
+# 予約は取り込みと削除のそれぞれの API を呼ぶ直前に掛け、確認の後に取り消す。比較が失敗したら予約を残したまま fail し、
+# migrate.yml の rescue が取り込み前の複写へ戻す。
+- name: migrate_step | 種類ごとの API と CSV を決める
+  ansible.builtin.set_fact:
+    opnsense_migrate_k: "{{ _kinds[opnsense_migrate_kind] }}"
+  vars:
+    _kinds:
+      rules:
+        csv: "{{ opnsense_migrate_dir }}/rules.import.csv"
+        rows: "{{ _n_rules }}"
+        upload: filter/upload_rules
+        apply: filter/apply
+        search: filter/search_rule
+        count: migration/count_rules
+        flush: migration/flush
+        apply_after_import: true
+      outbound:
+        csv: "{{ _outbound }}"
+        rows: "{{ _n_outbound }}"
+        upload: source_nat/upload_rules
+        apply: source_nat/apply
+        search: source_nat/search_rule
+        count: migration/count_outbound
+        flush: migration/flush_outbound
+        apply_after_import: false
+
+- name: migrate_step | 取り込みの前の MVC の件数を読む
+  ansible.builtin.uri:
+    url: "{{ _base }}/firewall/{{ opnsense_migrate_k.search }}"
+    method: POST
+    body_format: form-urlencoded
+    body: {rowCount: -1}
+    return_content: true
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+  register: opnsense_migrate_before
+
+- name: migrate_step | 取り込みの予約を掛ける
+  ansible.builtin.include_tasks:
+    file: reservation_arm.yml
+  vars:
+    opnsense_reservation_seconds: "{{ opnsense_stage_rollback_seconds }}"
+
+- name: migrate_step | 書き込みを始めたことを記録する
+  ansible.builtin.set_fact:
+    opnsense_migrate_written: true
+
+- name: migrate_step | CSV を取り込む
+  ansible.builtin.uri:
+    url: "{{ _base }}/firewall/{{ opnsense_migrate_k.upload }}"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      payload: "{{ lookup('ansible.builtin.file', opnsense_migrate_k.csv) }}"
+    return_content: true
+  delegate_to: localhost
+  changed_when: true
+  register: opnsense_migrate_upload
+
+- name: migrate_step | 取り込みの結果を確かめる
+  ansible.builtin.assert:
+    that:
+      - opnsense_migrate_upload.json.status | default('ok') == 'ok'
+      - opnsense_migrate_upload.json.validations | default({}) | length == 0
+    fail_msg: "取り込みに失敗した: {{ opnsense_migrate_upload.json | default(opnsense_migrate_upload.content) }}"
+    quiet: true
+
+# この時点で legacy と MVC の両方が pf にある
+- name: migrate_step | 反映する (取り込み後)
+  ansible.builtin.uri:
+    url: "{{ _base }}/firewall/{{ opnsense_migrate_k.apply }}"
+    method: POST
+  delegate_to: localhost
+  changed_when: true
+  when: opnsense_migrate_k.apply_after_import
+
+- name: migrate_step | 取り込み後の件数を読む
+  ansible.builtin.uri:
+    url: "{{ _base }}/firewall/{{ item }}"
+    method: "{{ 'GET' if item == opnsense_migrate_k.count else 'POST' }}"
+    body_format: "{{ omit if item == opnsense_migrate_k.count else 'form-urlencoded' }}"
+    body: "{{ omit if item == opnsense_migrate_k.count else {'rowCount': -1} }}"
+    return_content: true
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+  loop:
+    - "{{ opnsense_migrate_k.count }}"
+    - "{{ opnsense_migrate_k.search }}"
+  register: opnsense_migrate_after
+
+- name: migrate_step | 件数が合わなければ削除しない
+  ansible.builtin.assert:
+    that:
+      - opnsense_migrate_after.results[0].json.count | int == opnsense_migrate_k.rows | int
+      - _imported | int == opnsense_migrate_k.rows | int
+    fail_msg: >-
+      件数が合わない。legacy {{ opnsense_migrate_after.results[0].json.count }} 件、CSV {{ opnsense_migrate_k.rows }} 件、
+      取り込まれた MVC {{ _imported }} 件。削除しない
+    quiet: true
+  vars:
+    _imported: >-
+      {{ (opnsense_migrate_after.results[1].json.rows | selectattr('sequence', 'defined') | list | length)
+         - (opnsense_migrate_before.json.rows | selectattr('sequence', 'defined') | list | length) }}
+
+- name: migrate_step | 取り込みの予約を取り消す
+  ansible.builtin.include_tasks:
+    file: reservation_cancel.yml
+
+- name: migrate_step | 取り消しの前に予約が発火していたら失敗とする
+  ansible.builtin.fail:
+    msg: 予約が発火して戻しが走った。設定は取り込み前に戻っている
+  when: opnsense_reservation_state == 'fired_done'
+
+- name: migrate_step | 削除の予約を掛ける
+  ansible.builtin.include_tasks:
+    file: reservation_arm.yml
+  vars:
+    opnsense_reservation_seconds: "{{ opnsense_stage_rollback_seconds }}"
+
+- name: migrate_step | Legacy を削除する
+  ansible.builtin.uri:
+    url: "{{ _base }}/firewall/{{ opnsense_migrate_k.flush }}"
+    method: POST
+  delegate_to: localhost
+  changed_when: true
+
+- name: migrate_step | 反映する (削除後)
+  ansible.builtin.uri:
+    url: "{{ _base }}/firewall/{{ opnsense_migrate_k.apply }}"
+    method: POST
+  delegate_to: localhost
+  changed_when: true
+
+- name: migrate_step | Pf の出力を取る (移行後)
+  ansible.builtin.include_tasks:
+    file: migrate_pf.yml
+  vars:
+    opnsense_migrate_pf_tag: after
+
+- name: migrate_step | Pf の規則と NAT を正規化して比べる
+  ansible.builtin.command: >-
+    {{ _tool }} pfcompare {{ opnsense_migrate_dir }}/pf_before{{ item }}.txt {{ opnsense_migrate_dir }}/pf_after{{ item }}.txt
+  delegate_to: localhost
+  changed_when: false
+  check_mode: false
+  loop: [-sr, -sn]
+
+- name: migrate_step | 比較を意図的に失敗させる (検証専用)
+  ansible.builtin.fail:
+    msg: opnsense_migrate_force_compare_fail により比較を失敗させた
+  when: opnsense_migrate_force_compare_fail | bool
+
+- name: migrate_step | 疎通の確認を基準と比べる
+  ansible.builtin.include_role:
+    name: opnsense_verify
+  vars:
+    opnsense_verify_mode: compare
+
+- name: migrate_step | 削除の予約を取り消す
+  ansible.builtin.include_tasks:
+    file: reservation_cancel.yml
+
+- name: migrate_step | 取り消しの前に予約が発火していたら失敗とする
+  ansible.builtin.fail:
+    msg: 予約が発火して戻しが走った。設定は取り込み前に戻っている
+  when: opnsense_reservation_state == 'fired_done'

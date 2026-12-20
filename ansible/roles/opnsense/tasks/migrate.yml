@@ -1,0 +1,267 @@
+---
+# P2: legacy 規則と outbound NAT を MVC 形式へ移す。入力: opnsense_migrate_phase = export | apply。
+# export は CSV を作業機へ書くだけ。apply は説明を書いた CSV (opnsense_migration_rules_csv) を取り込む。
+# 取り込み前の複写へ戻す予約は、取り込み・削除・反映ごとに API を呼ぶ直前に掛ける。
+# どちらの実行も、終わりに成否に関わらず iac の page-all を外して読み直す。
+- name: migrate | 入力を確かめる
+  ansible.builtin.assert:
+    that:
+      - opnsense_migrate_phase in ['export', 'apply']
+      - opnsense_p2_migration | bool
+      - not ansible_check_mode
+      - opnsense_migrate_phase == 'export' or opnsense_migration_rules_csv | length > 0
+    fail_msg: opnsense_migrate.yml から opnsense_migrate_phase (export | apply) を指定して実行する。check mode は使えない。apply は opnsense_migration_rules_csv が要る
+    quiet: true
+
+- name: migrate | 変更の一覧を空にする
+  ansible.builtin.set_fact:
+    opnsense_changed_items: []
+    opnsense_new_plugins: []
+    opnsense_migrate_written: false
+
+- name: migrate | 事前確認
+  ansible.builtin.include_tasks:
+    file: preflight.yml
+
+- name: migrate | 作業機の置き場を作る
+  ansible.builtin.file:
+    path: "{{ opnsense_migrate_dir }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  check_mode: false
+
+- name: migrate | 移行の本体
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: "{{ opnsense_api_key }}"
+      url_password: "{{ opnsense_api_secret }}"
+      force_basic_auth: true
+      validate_certs: "{{ opnsense_api_ssl_verify | bool }}"
+      ca_path: "{{ opnsense_api_ca_file | default(omit, true) }}"
+      timeout: 120
+  vars:
+    _base: "https://{{ opnsense_api_host }}:{{ opnsense_api_port }}/api"
+    _tool: "{{ ansible_playbook_python }} -I {{ role_path }}/files/opnsense_migrate_tool.py"
+  block:
+    # apply は適用前の複写を page-all の付与より前に取る。戻した後の config.xml に page-all を持ち込まないため
+    - name: migrate | 取り込み前の複写を取る
+      when: opnsense_migrate_phase == 'apply'
+      block:
+        - name: migrate | CSV を確かめる (説明が空・重複なら始めない)
+          ansible.builtin.command: "{{ _tool }} describe {{ item }}"
+          delegate_to: localhost
+          loop:
+            - "{{ opnsense_migration_rules_csv }}"
+            - "{{ opnsense_migration_outbound_csv }}"
+          register: opnsense_migrate_csv_rows
+          changed_when: false
+          check_mode: false
+
+        - name: migrate | 複写と OPNsense の外の控えを取る
+          ansible.builtin.include_tasks:
+            file: commit.yml
+          vars:
+            opnsense_commit_phase: prepare
+
+        # prepare は予約も掛ける。予約は各呼び出しの直前に掛け直すのでここでは外す
+        - name: migrate | 予約を外す
+          ansible.builtin.include_tasks:
+            file: reservation_cancel.yml
+
+        - name: migrate | 複写の config.xml のハッシュを記録する
+          ansible.builtin.command: /sbin/sha256 -q {{ opnsense_preapply_dir }}/config.xml
+          register: opnsense_migrate_pre_sha
+          changed_when: false
+          check_mode: false
+
+    - name: migrate | Iac に page-all を足す
+      ansible.builtin.include_tasks:
+        file: stage_accounts.yml
+
+    - name: migrate | Export
+      when: opnsense_migrate_phase == 'export'
+      block:
+        - name: migrate | Legacy 規則と outbound NAT の CSV を取る
+          ansible.builtin.uri:
+            url: "{{ _base }}/firewall/migration/{{ item }}"
+            return_content: true
+          delegate_to: localhost
+          check_mode: false
+          changed_when: false
+          loop: [download_rules, download_outbound]
+          register: opnsense_migrate_dl
+
+        - name: migrate | CSV を書く
+          ansible.builtin.copy:
+            content: "{{ item.content }}"
+            dest: "{{ opnsense_migrate_dir }}/{{ 'rules.csv' if item.item == 'download_rules' else 'outbound.csv' }}"
+            mode: "0600"
+          delegate_to: localhost
+          loop: "{{ opnsense_migrate_dl.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+
+    - name: migrate | Apply
+      when: opnsense_migrate_phase == 'apply'
+      vars:
+        _rules: "{{ opnsense_migration_rules_csv }}"
+        _outbound: "{{ opnsense_migration_outbound_csv }}"
+        _n_rules: "{{ opnsense_migrate_csv_rows.results[0].stdout | trim | int }}"
+        _n_outbound: "{{ opnsense_migrate_csv_rows.results[1].stdout | trim | int }}"
+      block:
+        - name: migrate | Pf の出力を取る (移行前)
+          ansible.builtin.include_tasks:
+            file: migrate_pf.yml
+          vars:
+            opnsense_migrate_pf_tag: before
+
+        - name: migrate | 疎通の確認の基準を取る
+          ansible.builtin.include_role:
+            name: opnsense_verify
+          vars:
+            opnsense_verify_mode: baseline
+
+        - name: migrate | 基準の取得が長すぎたら始めない
+          ansible.builtin.assert:
+            that: opnsense_verify_seconds | float <= opnsense_migrate_baseline_max_seconds | float
+            fail_msg: >-
+              基準の取得に {{ opnsense_verify_seconds }} 秒かかった (上限 {{ opnsense_migrate_baseline_max_seconds }} 秒)。
+              比較が予約の待ち時間内に終わらないので始めない
+            quiet: true
+
+        # 26.7.11 の MVC はインタフェースが 1 つの規則を floating でも優先度 400000 で扱う (legacy の floating は 200000)
+        - name: migrate | インタフェースが 1 つの floating の legacy 規則を数える
+          ansible.builtin.command:
+            argv:
+              - /usr/local/bin/php
+              - -r
+              - >-
+                $x = simplexml_load_file('/conf/config.xml'); $n = 0;
+                foreach ($x->filter->rule as $r) { if ((string)$r->floating == 'yes' && strpos((string)$r->interface, ',') === false) { $n++; } }
+                echo $n;
+          register: opnsense_migrate_floating
+          changed_when: false
+          check_mode: false
+
+        - name: migrate | 該当があれば始めない
+          ansible.builtin.assert:
+            that: opnsense_migrate_floating.stdout | trim == '0'
+            fail_msg: >-
+              インタフェースが 1 つの floating の legacy 規則が {{ opnsense_migrate_floating.stdout }} 件ある。
+              移行後も floating のまま保てる表し方を決めてから始める
+            quiet: true
+
+        - name: migrate | MVC の既存の規則の sequence の最大値を読む
+          ansible.builtin.uri:
+            url: "{{ _base }}/firewall/filter/search_rule"
+            method: POST
+            body_format: form-urlencoded
+            body: {rowCount: -1}
+            return_content: true
+          delegate_to: localhost
+          check_mode: false
+          changed_when: false
+          register: opnsense_migrate_mvc
+
+        - name: migrate | Sequence を MVC の既存の規則の後ろへ振り直す
+          ansible.builtin.command: >-
+            {{ _tool }} sequence {{ _rules }} {{ opnsense_migrate_dir }}/rules.import.csv
+            {{ opnsense_migrate_mvc.json.rows | selectattr('sequence', 'defined') | map(attribute='sequence') | map('int') | max | default(0) }}
+          delegate_to: localhost
+          changed_when: false
+          check_mode: false
+
+        # ここから先は OPNsense に書く。失敗したら rescue が複写から戻す
+        # ここから先は OPNsense に書く。失敗したら rescue が複写から戻す
+        - name: migrate | Legacy 規則を移す
+          ansible.builtin.include_tasks:
+            file: migrate_step.yml
+          vars:
+            opnsense_migrate_kind: rules
+
+        - name: migrate | Outbound NAT を移す
+          ansible.builtin.include_tasks:
+            file: migrate_step.yml
+          vars:
+            opnsense_migrate_kind: outbound
+
+        - name: migrate | 複写を消す
+          ansible.builtin.file:
+            path: "{{ opnsense_preapply_dir }}"
+            state: absent
+  rescue:
+    - name: migrate | 書き込みの前なら複写を消すだけで止まる
+      when: not opnsense_migrate_written
+      block:
+        - name: migrate | 複写を消す
+          ansible.builtin.file:
+            path: "{{ opnsense_preapply_dir }}"
+            state: absent
+        - name: migrate | 止まる (OPNsense の設定は書き換えていない)
+          ansible.builtin.fail:
+            msg: >-
+              取り込みの前に止まった (OPNsense の設定は書き換えていない):
+              {{ ansible_failed_task.name | default('') }}: {{ ansible_failed_result.msg | default('') }}
+
+    - name: migrate | 取り込み前の複写へ戻す
+      when: opnsense_migrate_written
+      block:
+        # restore.yml は生きている予約を取り消してから戻す。比較の失敗など予約が無いときは短い予約を掛けてから取り消す
+        - name: migrate | 予約が生きているか見る
+          ansible.builtin.command: /bin/pgrep -qF {{ opnsense_reservation_prefix }}.sup.pid
+          register: opnsense_migrate_alive
+          changed_when: false
+          failed_when: false
+
+        - name: migrate | 予約が無ければ掛ける
+          ansible.builtin.include_tasks:
+            file: reservation_arm.yml
+          vars:
+            opnsense_reservation_seconds: "{{ opnsense_stage_rollback_seconds }}"
+          when: opnsense_migrate_alive.rc != 0
+
+        - name: migrate | 戻す
+          ansible.builtin.include_tasks:
+            file: restore.yml
+
+        - name: migrate | 戻した config.xml を複写と比べる
+          ansible.builtin.command: /sbin/sha256 -q /conf/config.xml
+          register: opnsense_migrate_post_sha
+          changed_when: false
+
+        - name: migrate | 戻して止まる
+          ansible.builtin.fail:
+            msg: >-
+              取り込み前へ戻した (config.xml のハッシュは複写と{{ '一致' if opnsense_migrate_post_sha.stdout == opnsense_migrate_pre_sha.stdout else '不一致' }})。
+              失敗: {{ ansible_failed_task.name | default('') }}: {{ ansible_failed_result.msg | default('') }}
+  always:
+    - name: migrate | Iac の page-all を外す
+      ansible.builtin.include_tasks:
+        file: stage_accounts.yml
+      vars:
+        opnsense_p2_migration: false
+
+    - name: migrate | Iac の権限を読み直す
+      ansible.builtin.uri:
+        url: "https://{{ opnsense_api_host }}:{{ opnsense_api_port }}/api/auth/user/search"
+        method: POST
+        body_format: form-urlencoded
+        body: {rowCount: -1}
+        url_username: "{{ opnsense_api_key }}"
+        url_password: "{{ opnsense_api_secret }}"
+        force_basic_auth: true
+        validate_certs: "{{ opnsense_api_ssl_verify | bool }}"
+        ca_path: "{{ opnsense_api_ca_file | default(omit, true) }}"
+        return_content: true
+      delegate_to: localhost
+      check_mode: false
+      changed_when: false
+      no_log: true
+      register: opnsense_migrate_users
+
+    - name: migrate | Page-all が残っていたら失敗とする
+      ansible.builtin.assert:
+        that: "'page-all' not in (opnsense_migrate_users.json.rows | selectattr('name', 'eq', 'iac') | map(attribute='priv') | join(',')).split(',')"
+        fail_msg: iac に page-all が残っている。権限を直ちに手で外す
+        quiet: true

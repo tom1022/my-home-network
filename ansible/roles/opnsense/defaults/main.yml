@@ -58,3 +58,18 @@ opnsense_stage_tasks:
   - stage_unbound
   - stage_services
   - stage_dhcp
+
+# migrate
+# export | apply。どちらも opnsense_migrate.yml が指定する
+opnsense_migrate_phase: ""
+# true の実行 (opnsense_migrate.yml) だけ stage_accounts が iac に page-all を足す
+opnsense_p2_migration: false
+# 作業機の一時ディレクトリ。export の CSV と pf の出力を置く
+opnsense_migrate_dir: /tmp/opnsense-iac-migrate
+# apply が受け取る、説明を書いた CSV。outbound は既定で同じ場所の outbound.csv
+opnsense_migration_rules_csv: ""
+opnsense_migration_outbound_csv: "{{ opnsense_migration_rules_csv | dirname }}/outbound.csv"
+# 基準の取得がこの秒数を超えたら始めない (比較が予約の待ち時間内に終わらないため)
+opnsense_migrate_baseline_max_seconds: 300
+# 検証専用: pf の比較の直後に失敗させる
+opnsense_migrate_force_compare_fail: false
