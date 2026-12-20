@@ -80,6 +80,16 @@ jobs:
 
       # yq (mikefarah) is preinstalled on ubuntu-latest; the script uses it to
       # read standalone Application names.
+      # `helm dependency build` resolves repository URLs only from the local
+      # repo list; ArgoCD resolves them itself, so register them here.
+      - name: Register Helm dependency repositories
+        run: |
+          i=0
+          yq -r '.dependencies[].repository' gitops/apps/*/Chart.yaml | sort -u | grep '^http' | while read -r url; do
+            i=$((i+1))
+            helm repo add "repo$i" "$url"
+          done
+
       - run: scripts/validate-manifests.sh
 
   terraform:
