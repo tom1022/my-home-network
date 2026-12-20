@@ -5,7 +5,21 @@ opnsense_api_host: 192.168.1.1
 opnsense_api_port: 443
 opnsense_api_ssl_verify: true
 
-opnsense_plugins: []
+# os-adguardhome-maxit は mimugmail の repo にあり、有無の確認だけにする。
+opnsense_plugins:
+  - {name: os-adguardhome-maxit, check_only: true}
+  - {name: os-c-icap}
+  - {name: os-clamav}
+  - {name: os-ddclient}
+  - {name: os-isc-dhcp}
+  - {name: os-node_exporter}
+  - {name: os-sensei}
+  - {name: os-sensei-agent}
+  - {name: os-sensei-updater}
+  - {name: os-squid}
+  - {name: os-sunnyvalley}
+  - {name: os-tailscale}
+  - {name: os-wol}
 opnsense_api_users:
   - name: iac
     privileges:
@@ -24,21 +38,104 @@ opnsense_api_users:
   - name: config-backup
     privileges:
       - page-diagnostics-configurationhistory
-opnsense_aliases: []
+opnsense_aliases:
+  - name: RFC1918
+    type: network
+    content: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+    description: ""
 opnsense_filter_rules: []
 opnsense_dnat_rules: []
+
 opnsense_snat_rules: []
-opnsense_unbound_host_overrides: []
-opnsense_unbound_general: {}
-opnsense_tailscale: {}
-opnsense_tailscale_subnets: []
-opnsense_node_exporter: {}
-opnsense_hostwatch: {}
+# 5353 番の Unbound の設定。クライアントには 53 番の AdGuard Home を経て届く。
+opnsense_unbound_host_overrides:
+  - {hostname: kd, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
+  - {hostname: argocd, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
+  - {hostname: apic, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
+  - {hostname: ha, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
+  - {hostname: mailu, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
+  - {hostname: garage, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
+  - {hostname: ldaps.kanidm, domain: fickledev.com, record_type: A, value: 192.168.1.151, description: ""}
+opnsense_unbound_general:
+  enabled: true
+  port: 5353
+  interfaces: []
+  dnssec: true
+  dns64: false
+  dns64_prefix: "64:ff9b::/96"
+  aaaa_only_mode: false
+  register_dhcp_leases: false
+  dhcp_domain: ""
+  register_dhcp_static_mappings: false
+  register_ipv6_link_local: true
+  register_system_records: true
+  txt_records: false
+  flush_dns_cache: false
+  local_zone_type: transparent
+  outgoing_interfaces: []
+  wpad: false
+opnsense_tailscale:
+  enabled: true
+  loginTimeout: 10
+  listenPort: 41641
+  acceptDNS: true
+  advertiseExitNode: true
+  useExitNode: ""
+  acceptSubnetRoutes: true
+  enableSSH: false
+  disableSNAT: false
+# 192.168.10.0/24 (Console) は広告しない。
+opnsense_tailscale_subnets:
+  - {subnet: 192.168.1.0/24, description: ""}
+opnsense_node_exporter:
+  enabled: true
+  listenaddress: 0.0.0.0
+  listenport: 9100
+  cpu: true
+  exec: true
+  filesystem: true
+  loadavg: true
+  meminfo: true
+  netdev: true
+  time: true
+  devstat: false
+  interrupts: false
+  ntp: false
+  zfs: false
+opnsense_hostwatch:
+  enabled: true
+  promisc: false
+  verbose: false
+  skip_nets: ""
+  expire4_interval: ""
+  expire6_interval: ""
+  interface: ""
 opnsense_dnsmasq: {}
 opnsense_dhcp_ranges: []
 opnsense_dhcp_options: []
 opnsense_isc_dhcp_disabled_interfaces: []
-opnsense_system: {}
+# 真偽値の false は「要素なし」と扱われるので、実機が "0" の項目は 0 で書く。
+opnsense_system:
+  hostname: OPNsense
+  domain: internal
+  dnsserver: [8.8.8.8, 8.8.4.4]
+  dnsallowoverride: 0
+  timezone: Asia/Tokyo
+  timeservers: 0.opnsense.pool.ntp.org 1.opnsense.pool.ntp.org 2.opnsense.pool.ntp.org 3.opnsense.pool.ntp.org
+  ntpd:
+    prefer: 0.opnsense.pool.ntp.org
+  webgui:
+    protocol: https
+    ssl_certref: 6b276cf23d785
+    althostnames: osr.fickledev.com
+  ssh:
+    enabled: enabled
+    port: 2222
+    permitrootlogin: 1
+    passwordauth: 1
+  primaryconsole: video
+  serialspeed: 115200
+  tailscale_login_server: https://controlplane.tailscale.com
 opnsense_config_sections:
   # 宣言する区分
   - {path: filter, managed: true}
@@ -104,9 +201,19 @@ opnsense_config_sections:
   - {path: openvpn, managed: false, reason: 無効または空}
   - {path: dhcpdv6, managed: false, reason: 無効または空}
   - {path: syslog, managed: false, reason: 無効または空}
-opnsense_rc_conf_local: ""
-opnsense_loader_conf_local: ""
-opnsense_mimugmail_repo_conf: ""
+opnsense_rc_conf_local: |
+  export TS_DEBUG_NETSTACK_SUBNETS=0
+opnsense_loader_conf_local: |
+  console="comconsole,vidconsole"
+  comconsole_speed="115200"
+# 実機のファイルは末尾に空行が 1 行ある。
+opnsense_mimugmail_repo_conf: |+
+  mimugmail: {
+    url: "https://opn-repo.routerperformance.net/repo/${ABI}",
+    priority: 5,
+    enabled: no
+  }
+
 opnsense_unmanaged_ignore: []
 # 疎通の確認項目。kind は tcp / https / api / dns / gatus / pf_states / listen (roles/opnsense_verify/templates)。
 # target: tcp は host:port、https・api・gatus は URL、dns は "<サーバー> <名前>"、pf_states は /24、listen は "<プロセス> <udp|tcp> <アドレス:ポート>"。

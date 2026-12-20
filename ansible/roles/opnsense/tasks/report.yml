@@ -35,7 +35,7 @@
            | map(attribute='description') | list }}
       alias: >-
         {{ opnsense_report_live.results[1].data
-           | rejectattr('name', 'in', (opnsense_aliases | map(attribute='name') | list) + opnsense_unmanaged_ignore)
+           | rejectattr('name', 'in', (opnsense_aliases | map(attribute='name') | list) + (opnsense_unmanaged_ignore | map(attribute='name') | list))
            | map(attribute='name') | list }}
       host_override: >-
         {%- set declared = [] -%}
@@ -65,7 +65,7 @@
       {%- for it in opnsense_changed_items -%}
       {%- set sec = it.section -%}
       {%- if sec in opnsense_report_targets -%}
-        {%- set rows = tmap[sec] if tmap[sec] is sequence else [tmap[sec]] -%}
+        {%- set rows = [tmap[sec]] if tmap[sec] is mapping else tmap[sec] -%}
         {%- if sec in ['alias', 'user'] -%}{%- set ident = it.name -%}
         {%- elif sec == 'unbound_host' -%}{%- set ident = it.hostname ~ '/' ~ it.domain ~ '/' ~ it.record_type -%}
         {%- elif sec in ['dnsmasq_general', 'unbound_general'] -%}{%- set ident = sec -%}

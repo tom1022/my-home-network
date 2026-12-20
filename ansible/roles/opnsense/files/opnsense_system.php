@@ -14,6 +14,8 @@ require_once('legacy_bindings.inc');
 
 use OPNsense\Core\Config;
 
+/* config.xml 直下の区分 (それ以外は <system> の下) */
+const ROOT_SECTIONS = ['dhcpd', 'OPNsense', 'ntpd'];
 const TS_DEFAULT = 'https://controlplane.tailscale.com';
 
 function out(array $r, int $code = 0): void
@@ -72,7 +74,7 @@ function actual($root, array $path)
         }
         return $r;
     }
-    $n = find($path[0] === 'dhcpd' || $path[0] === 'OPNsense' ? $root : $root->system, $path);
+    $n = find(in_array($path[0], ROOT_SECTIONS, true) ? $root : $root->system, $path);
     if ($n === null) {
         return $path[count($path) - 1] === 'loginServer' ? TS_DEFAULT : null;
     }
@@ -97,7 +99,7 @@ function apply($root, array $want, array $diff): void
         if (!isset($diff[implode('/', $path)])) {
             continue;
         }
-        $base = ($path[0] === 'dhcpd' || $path[0] === 'OPNsense') ? $root : $root->system;
+        $base = in_array($path[0], ROOT_SECTIONS, true) ? $root : $root->system;
         $leaf = array_pop($path);
         if ($path === [] && $leaf === 'dnsserver') {
             unset($base->dnsserver);
