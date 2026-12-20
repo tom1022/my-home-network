@@ -56,13 +56,13 @@
   - 完了状態: `argocd` namespace に `secret-type=repository` の Secret が無く、全 Application が引き続き Synced / Healthy
   - _Requirements: 5.3, 5.4_
 
-- [ ] 3.2 (P) ドリフトチェッカーを Gitea のリポジトリ URL から切り離す
+- [x] 3.2 (P) ドリフトチェッカーを Gitea のリポジトリ URL から切り離す
   - リポジトリ URL からホストを取り出す検査と、gitea のテストデータを削除する
   - 完了状態: ドリフトチェッカーと pytest が、切り替え後の宣言に対してローカルと CI の両方で成功する
   - _Requirements: 5.5_
   - _Boundary: ドリフトチェッカー_
 
-- [ ] 3.3 (P) README に ApplicationSet の初回投入手順を書く
+- [x] 3.3 (P) README に ApplicationSet の初回投入手順を書く
   - ArgoCD を新規構築したときに `gitops/apps/argocd/applicationset.yaml` を投入する手順を書く
   - 完了状態: README の手順どおりのコマンドが、現在のリポジトリのパスで成り立つ
   - _Requirements: 5.1_
