@@ -17,13 +17,12 @@ Proxmox 上での VM/LXC 作成は Terraform、各ホストの設定は Ansible 
 - Virtualization: Proxmox VE（VM / LXC）
 - OS / Runtime: Debian 系ゲスト, systemd
 - Edge/Proxy: Nginx, HAProxy, Cloudflare, Tailscale
-- Data/Backup: MariaDB, Proxmox Backup Server
+- Data/Backup: Proxmox Backup Server
 - Security / Secrets: Infisical
 - Quality Gate: ansible-lint, pre-commit (gitleaks)
 
 ## 主要ワークロード
 
-- Gitea（LXC）
 - NAS（OMV + NFS/SMB）
 - Proxmox Backup Server（PBS）
 - VPS Reverse Proxy（Nginx / HAProxy）
@@ -60,6 +59,7 @@ flowchart TB
         NET_INTERNET["インターネット"]
         NET_CFCDN["Cloudflare CDN"]
         NET_CFZT["Cloudflare Zero Trust"]
+        NET_GITHUB["GitHub<br>本リポジトリ (public)"]
   end
  subgraph NET_VPS["Conoha VPS"]
         VPS_NGINX["Nginx Reverse Proxy"]
@@ -84,8 +84,6 @@ flowchart TB
  subgraph HW_SERVER_MINIPC["Node: N100 MiniPC<br>[4C/4T, Max 32GB RAM]"]
         K3S_CP["VM: k3s Server<br>Control Plane"]
         K3S_AGENT_MINI["VM: k3s Agent<br>Worker Node 1"]
-        LXC_MARIADB["LXC: MariaDB"]
-        LXC_GITEA["LXC: Gitea"]
   end
  subgraph HW_SERVER_Z440["Node: Z440 Workstation<br>[Xeon 8C/16T+, ECC RAM]"]
         K3S_AGENT_Z440["VM: k3s Agent<br>Worker Node 2"]
@@ -145,13 +143,11 @@ flowchart TB
     POD_CLOUDFLARED --> POD_MINECRAFT
     STORAGE_HDD == ZFS === VM_NAS
     STORAGE_HDD === LXC_PBS
-    VM_NAS -- NFS --> LXC_GITEA & VM_REC & K3S_FLOATING
+    VM_NAS -- NFS --> VM_REC & K3S_FLOATING
     VM_NAS -- SMB --> HW_CLIENT_DEVICES
-    LXC_GITEA --> LXC_MARIADB
     STORAGE_NVME == PCIe Passthrough === VM_WINDOWS
     HW_SERVER_MINIPC <== Cluster Network ==> HW_SERVER_Z440
-    LXC_GITEA -. Terraform Apply .-> K3S_CP
-    LXC_GITEA -- Watch / Sync --> POD_ARGO
+    NET_GITHUB -- "Watch / Sync (gitops/apps)" --> POD_ARGO
     POD_ARGO -- Apply Manifests --> K3S_CP
     K3S_CP -. Schedule .-> K3S_AGENT_MINI & K3S_AGENT_Z440 & K3S_FLOATING
     NET_CFZT -- CF Tunnel --> HW_ADMIN_PC

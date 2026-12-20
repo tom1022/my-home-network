@@ -100,7 +100,7 @@ mailserver_enable_rspamd: true
 # clamd は VPS で動かさない。ClamAV は upstream が最低 3 GiB / 推奨 4 GiB のメモリを
 # 要求するのに対し VPS の物理メモリは 1.92 GiB で、clamd の常駐セットの最高到達点
 # (VmHWM 1.58 GiB) が物理メモリを上回り、Committed_AS が上限の 97% に達していた。
-# ウイルス検査そのものは維持し、k3s 側の Pod (gitops-apps/apps/mailbox/clamav.yaml) の
+# ウイルス検査そのものは維持し、k3s 側の Pod (gitops/apps/mailbox/clamav.yaml) の
 # clamd へ rspamd から TCP で接続する (templates/rspamd-antivirus.conf.j2)。
 mailserver_enable_clamav: false
 mailserver_enable_fail2ban: true

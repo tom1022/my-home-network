@@ -86,7 +86,7 @@ resource "kanidm_oauth2_public" "argocd" {
   }
 }
 
-# forward auth 判定ワークロード (apps/oauth2-proxy、gitops-apps) 向けの OIDC クライアント。
+# forward auth 判定ワークロード (gitops/apps/oauth2-proxy) 向けの OIDC クライアント。
 # 認証基盤は OIDC のみを提供し forward auth の終端を提供しないため、
 # Traefik の forwardAuth middleware の転送先となる oauth2-proxy をこのクライアントで
 # 認証させる。confidential クライアント (client_secret あり) とする。
@@ -130,7 +130,7 @@ resource "kanidm_oauth2_basic" "guacamole" {
   }
 }
 
-# 共有端末ゲートウェイ (gitops-apps の apps/devplatform、devworkspaces.fickledev.com) の
+# 共有端末ゲートウェイ (gitops/apps/devplatform、devworkspaces.fickledev.com) の
 # `/api/` 配下を呼ぶ統合開発環境クライアント (手元の CLI / VSCode 拡張) 向け。
 #
 # クライアント名はハイフン区切りの `devplatform-gateway` で固定する。他の

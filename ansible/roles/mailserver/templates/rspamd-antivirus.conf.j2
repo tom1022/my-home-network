@@ -1,7 +1,7 @@
 {{ ansible_managed | comment }}
 # documentation: https://rspamd.com/doc/modules/antivirus.html
 #
-# clamd は VPS ではなく k3s 側の Pod で動く (gitops-apps/apps/mailbox/clamav.yaml)。
+# clamd は VPS ではなく k3s 側の Pod で動く (gitops/apps/mailbox/clamav.yaml)。
 # ClamAV は upstream が最低 3 GiB のメモリを要求し、VPS の物理メモリ 1.92 GiB では
 # clamd の常駐セットの最高到達点が物理メモリを超えていた。
 #

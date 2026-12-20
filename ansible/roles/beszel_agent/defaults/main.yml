@@ -7,7 +7,7 @@
 beszel_agent_version: "0.19.0"
 
 # amd64/arm64 のみ対応 (この環境のホスト構成に必要な組は Proxmox の全ノード /
-# k3s 各ノード / nas / gitea / pbs / vps が x86_64、console-pi が aarch64)。
+# k3s 各ノード / nas / pbs / vps が x86_64、console-pi が aarch64)。
 beszel_agent_release_assets:
   x86_64:
     url: "https://github.com/henrygd/beszel/releases/download/v{{ beszel_agent_version }}/beszel-agent_linux_amd64.tar.gz"

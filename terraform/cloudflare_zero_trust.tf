@@ -54,7 +54,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "kubernetes" {
         }
       },
       {
-        # devplatform ワークスペース (gitops-apps の autonomous-parallel-dev-platform)。
+        # devplatform ワークスペース (gitops/apps/devplatform)。
         # ブランチごとの IngressRoute はクラスタ側 (Workspace Controller) が動的に
         # 生成・削除するため、ここは一括のワイルドカードルートで固定し、ワークスペースの
         # 払い出し・破棄のたびにこのトンネル設定を変更しなくて済むようにする。origin_server_name

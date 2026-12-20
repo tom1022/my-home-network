@@ -138,7 +138,7 @@ vps_proxy_mydns_ddns_netrc_path: /home/trvlr/.mydns_netrc
 # NXDOMAIN ではなく NODATA として返る。
 #
 # k3s ノードは NodePort (30636) で LDAPS を待ち受けている。Service の
-# externalTrafficPolicy が Local (gitops-apps/apps/kanidm/service.yaml) のため、
+# externalTrafficPolicy が Local (gitops/apps/kanidm/service.yaml) のため、
 # kanidm Pod を実際にホストするノード (PV の nodeAffinity で k3s-agent-minipc に固定)
 # だけが応答し、他ノードの NodePort は無応答になる。tailnet 限定の NetworkPolicy と
 # 組み合わせて送信元 IP を判定する都合上この構成を採っており、複数 IP を登録しても

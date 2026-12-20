@@ -40,7 +40,7 @@ vps_proxy_tcp_upstreams:
       - host: 192.168.1.152
         port: 24454
   # 取得 (IMAPS/993) の格納側中継先。格納側 Dovecot の NodePort
-  # 30993 は externalTrafficPolicy: Local (gitops-apps/apps/mailbox/service.yaml) の
+  # 30993 は externalTrafficPolicy: Local (gitops/apps/mailbox/service.yaml) の
   # ため、Pod を実際にホストするノード (mailserver ロールの LMTP 配送先と同じ
   # k3s-agent-minipc、192.168.1.151) のみが応答する。単一メンバーなのは LMTP の
   # mailserver_mailbox_lmtp_host と同じ理由 (Pod 固定、フェイルオーバーなし)。

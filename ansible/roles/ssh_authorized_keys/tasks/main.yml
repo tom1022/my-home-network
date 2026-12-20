@@ -12,7 +12,7 @@
     user: "{{ ansible_user }}"
     key: "{{ ssh_authorized_keys_public_key }}"
     state: present
-    # Proxmox auto-distributes its own cluster-management key into gitea/pbs
+    # Proxmox auto-distributes its own cluster-management key into pbs
     # inside a "# --- BEGIN/END PVE ---" block. exclusive=true would strip
     # that block on every run and fight Proxmox's own reconciliation, so this
     # definition only ever adds its own key and leaves other entries alone.

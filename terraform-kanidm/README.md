@@ -1,6 +1,6 @@
 # terraform-kanidm
 
-Kanidm (`gitops-apps/apps/kanidm/`) の利用者・グループ・OIDC クライアントを宣言的に
+Kanidm (`gitops/apps/kanidm/`) の利用者・グループ・OIDC クライアントを宣言的に
 管理する、独立した Terraform ルートモジュール。
 
 ## 適用手段が非公式である事実と固定した供給元
@@ -12,7 +12,7 @@ Kanidm には利用者・グループ・OIDC クライアントを宣言的に�
 - 配布: https://registry.terraform.io/providers/seanlatimer/kanidm
 - 固定バージョン: `0.1.10`（`versions.tf` で完全一致固定。`~>` 等の範囲指定は使わない）
 - 対応 Kanidm バージョン: provider README 記載の要求は `>= 1.8.5`。本環境の Kanidm は
-  `1.11.1`（`gitops-apps/apps/kanidm/deployment.yaml` のダイジェスト参照）で満たす。
+  `1.11.1`（`gitops/apps/kanidm/deployment.yaml` のダイジェスト参照）で満たす。
 
 比較検討した代替候補は `oddlama/kanidm-provision`。JSON 宣言 + 専用トラッキング
 グループによる差分検出で冪等性を持つが、(a) コンテナ配布物を持たずバイナリのみで
