@@ -35,12 +35,6 @@ locals {
       ip1  = "172.16.0.150"
     }
   }
-  containers = {
-    "gitea" = {
-      vmid = 200
-      ip0  = "192.168.1.200"
-    }
-  }
 }
 """
 
@@ -49,8 +43,6 @@ target_hosts:
   hosts:
     k3s-server:
       ansible_host: 192.168.1.150
-    gitea:
-      ansible_host: 192.168.1.200
 """
 
 INVENTORY_DRIFTED = """
@@ -58,8 +50,6 @@ target_hosts:
   hosts:
     k3s-server:
       ansible_host: 192.168.1.199
-    gitea:
-      ansible_host: 192.168.1.200
 """
 
 

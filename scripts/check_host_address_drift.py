@@ -2,7 +2,7 @@
 """Detect drift between duplicate host-address definitions.
 
 Cross-checks terraform/locals.tf against ansible/inventory/ (inventory.yml,
-host_vars/pbs, host_vars/vps, group_vars/all, group_vars/k3s). Free-form
+host_vars/pbs, host_vars/vps, group_vars/all). Free-form
 sources (.kiro/steering/, gitops/) are not machine-parseable and are out of
 scope for this checker.
 
@@ -27,7 +27,6 @@ INVENTORY_PATH = REPO_ROOT / "ansible" / "inventory" / "inventory.yml"
 PBS_VARS_PATH = REPO_ROOT / "ansible" / "inventory" / "host_vars" / "pbs" / "main.yml"
 VPS_VARS_PATH = REPO_ROOT / "ansible" / "inventory" / "host_vars" / "vps" / "main.yml"
 ALL_VARS_PATH = REPO_ROOT / "ansible" / "inventory" / "group_vars" / "all" / "main.yml"
-K3S_VARS_PATH = REPO_ROOT / "ansible" / "inventory" / "group_vars" / "k3s" / "main.yml"
 
 # Hosts whose address is defined outside Terraform: Ansible/Terraform can
 # disagree about these without it being a drift bug, so they're excluded
@@ -48,7 +47,6 @@ STATIC_UNMANAGED_HOSTS: frozenset[str] = frozenset({"mirakurun-epgstation", "tru
 _TF_GROUP_START = re.compile(r"^\s*(vms|containers)\s*=\s*\{")
 _TF_BLOCK_START = re.compile(r'^\s*"([A-Za-z0-9_-]+)"\s*=\s*\{')
 _TF_IP = re.compile(r'^\s*(ip0|ip1)\s*=\s*"([^"]+)"')
-_URL_IP_RE = re.compile(r"https?://([0-9]{1,3}(?:\.[0-9]{1,3}){3})")
 
 _VPS_UPSTREAM_KEYS = (
     "vps_proxy_upstream_main",
@@ -234,27 +232,6 @@ def parse_k3s_internal_ips(path: Path) -> list[AddressEntry]:
     return entries
 
 
-def parse_k3s_group_vars(path: Path) -> list[AddressEntry]:
-    root = _compose(path)
-    node = _map_get(root, "argocd_gitea_repo_url", path)
-    if node is None:
-        raise ParseError(f"{_rel(path)}: argocd_gitea_repo_url が見つからない")
-    m = _URL_IP_RE.search(node.value)
-    if not m:
-        raise ParseError(
-            f"{_rel(path)}: argocd_gitea_repo_url から IP を抽出できない: {node.value!r}"
-        )
-    return [
-        AddressEntry(
-            "ref:argocd_gitea_repo_url",
-            m.group(1),
-            _rel(path),
-            _line(node),
-            "reference",
-        )
-    ]
-
-
 def parse_vps_host_vars(path: Path) -> list[AddressEntry]:
     root = _compose(path)
     entries = []
@@ -311,14 +288,13 @@ def collect() -> Sequence[AddressEntry]:
     inv_entries = parse_inventory(INVENTORY_PATH)
     pbs_entries, _unmanaged = parse_pbs_backup_targets(PBS_VARS_PATH)
     internal_entries = parse_k3s_internal_ips(ALL_VARS_PATH)
-    gitea_ref = parse_k3s_group_vars(K3S_VARS_PATH)
     vps_entries = parse_vps_host_vars(VPS_VARS_PATH)
 
     known: dict[str, str] = {}
     for e in tf_entries + inv_entries + pbs_entries:
         known.setdefault(e.address, e.host)
 
-    resolved = [_resolve_role(e, known) for e in gitea_ref + vps_entries]
+    resolved = [_resolve_role(e, known) for e in vps_entries]
 
     return tf_entries + inv_entries + pbs_entries + internal_entries + resolved
 
