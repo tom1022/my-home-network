@@ -1,0 +1,66 @@
+---
+# 宣言 opnsense_plugins を実機へ合わせる。この実行で新たに入れたものを
+# opnsense_stage_new_plugins に残す (restore.yml が外す対象)。
+- name: stage_packages | 有無だけ確かめるプラグイン (check_only) を調べる
+  ansible.builtin.command:
+    argv: [pkg, info, -e, "{{ item.name }}"]
+  loop: "{{ opnsense_plugins }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.check_only | default(false)
+  register: opnsense_stage_check_only_probe
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# mimugmail の repo は無効なので、ファームウェアの API では入れられない。
+# 他の導入より前に止めて、導入手順を示す。
+- name: stage_packages | 有無だけ確かめるプラグインが無ければ導入手順を示して止まる
+  ansible.builtin.fail:
+    msg: >-
+      {{ item.item.name }} が導入されていない。
+      `pkg upgrade -r mimugmail {{ item.item.name }}` で導入する (manual-operations)。
+  loop: "{{ opnsense_stage_check_only_probe.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.rc | default(0) != 0
+
+- name: stage_packages | プラグインを宣言どおりにする
+  oxlorg.opnsense.package:
+    name: ["{{ item.name }}"]
+    action: "{{ 'remove' if (item.state | default('present')) == 'absent' else 'install' }}"
+  args: "{{ opnsense_stage_conn }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_plugins }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: not (item.check_only | default(false))
+  register: opnsense_stage_package_results
+
+# package モジュールは導入の完了を待たずに返る (3 秒の sleep のみ)。後続の stage が
+# プラグインの API を呼ぶので、導入が終わるまで待つ。
+- name: stage_packages | 新たに入れたプラグインの導入の完了を待つ
+  ansible.builtin.command:
+    argv: [pkg, info, -e, "{{ item.item.name }}"]
+  loop: "{{ opnsense_stage_package_results.results | selectattr('changed') | list }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: not ansible_check_mode and (item.item.state | default('present')) == 'present'
+  register: opnsense_stage_package_wait
+  until: opnsense_stage_package_wait.rc == 0
+  retries: 60
+  delay: 3
+  changed_when: false
+
+# restore.yml が外す対象。変更が無くても定義する。
+- name: stage_packages | この実行で新たに入れたプラグインを記録する
+  ansible.builtin.set_fact:
+    opnsense_new_plugins: >-
+      {{ opnsense_stage_package_results.results | selectattr('changed') | map(attribute='item.name') | list
+         | difference(opnsense_plugins | selectattr('state', 'defined') | selectattr('state', 'eq', 'absent')
+                      | map(attribute='name') | list) }}
+    opnsense_changed_packages: "{{ opnsense_stage_package_results.results | selectattr('changed') | list | length > 0 }}"
+    opnsense_changed_items: >-
+      {{ opnsense_changed_items | default([]) +
+         opnsense_stage_package_results.results | selectattr('changed') | map(attribute='item')
+         | map('combine', {'section': 'package'}) | list }}

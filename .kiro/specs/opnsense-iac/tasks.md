@@ -65,20 +65,20 @@
   - _Requirements: 3.7, 3.8_
 
 - [ ] 4. 宣言の stage
-- [ ] 4.1 (P) プラグインと利用者を stage する
+- [x] 4.1 (P) プラグインと利用者を stage する
   - 宣言のプラグインを導入し、この実行で新たに入れたものを記録する。`os-adguardhome-maxit` は導入せず `pkg info -e` で有無だけを確かめ、無ければ導入手順を示して止まる
   - 利用者の権限は `user` の `privilege:` だけで合わせ、パスワードは渡さない
   - 完了時、使い捨て VM で check の差分 → 適用 → 2 回目 `changed=0` を満たし、本番の check で 13 件のプラグインと 2 人の利用者の差分が 0 である
   - _Requirements: 1.2, 3.1, 3.3, 4.3_
   - _Boundary: opnsense role (stage_packages, stage_accounts)_
 
-- [ ] 4.2 (P) OPNsense 上の 3 ファイルを stage する
+- [x] 4.2 (P) OPNsense 上の 3 ファイルを stage する
   - `/etc/rc.conf.local`・`/boot/loader.conf.local`・mimugmail の repo の設定を宣言の内容で置き (0644、root:wheel)、`rc.conf.local` が変わったことを commit へ渡す
   - 完了時、本番の check で 3 ファイルの差分が 0 で、使い捨て VM で内容を変えると差分が出て、適用すると一致する
   - _Requirements: 3.2, 3.3_
   - _Boundary: opnsense role (stage_files)_
 
-- [ ] 4.3 (P) エイリアス・規則・NAT を stage する
+- [x] 4.3 (P) エイリアス・規則・NAT を stage する
   - エイリアス、規則 (説明で照合)、Destination NAT、Source NAT を反映なしで書く。`state: absent` の明示は規則・NAT を先、エイリアスを後に処理する
   - 完了時、使い捨て VM で check の差分 → 適用 → 2 回目 `changed=0` を満たし、stage の後も pf の規則が変わっていない
   - _Requirements: 2.4, 3.1, 3.3, 4.3_

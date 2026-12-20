@@ -1,0 +1,104 @@
+---
+# reload: false で config.xml だけに書く。pf は変わらない。
+# 順序: エイリアスの追加・更新 → 規則・NAT の削除 → 規則・NAT の追加・更新 → エイリアスの削除。
+# 規則が参照するエイリアスの削除は 500 で失敗するため、削除は参照する側が先。
+- name: stage_firewall | エイリアスを追加・更新する
+  oxlorg.opnsense.alias:
+  args: "{{ opnsense_stage_conn | combine(item, {'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_aliases }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: (item.state | default('present')) != 'absent'
+  register: opnsense_stage_alias_present
+
+- name: stage_firewall | 削除を明示した規則を消す
+  oxlorg.opnsense.rule:
+  args: "{{ opnsense_stage_conn | combine(item, {'match_fields': ['description'], 'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_filter_rules }}"
+  loop_control:
+    label: "{{ item.description }}"
+  when: (item.state | default('present')) == 'absent'
+  register: opnsense_stage_rule_absent
+
+- name: stage_firewall | 削除を明示した Destination NAT を消す
+  oxlorg.opnsense.nat_destination:
+  args: "{{ opnsense_stage_conn | combine(item, {'match_fields': ['description'], 'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_dnat_rules }}"
+  loop_control:
+    label: "{{ item.description }}"
+  when: (item.state | default('present')) == 'absent'
+  register: opnsense_stage_dnat_absent
+
+- name: stage_firewall | 削除を明示した Source NAT を消す
+  oxlorg.opnsense.nat_source:
+  args: "{{ opnsense_stage_conn | combine(item, {'match_fields': ['description'], 'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_snat_rules }}"
+  loop_control:
+    label: "{{ item.description }}"
+  when: (item.state | default('present')) == 'absent'
+  register: opnsense_stage_snat_absent
+
+- name: stage_firewall | 規則を追加・更新する
+  oxlorg.opnsense.rule:
+  args: "{{ opnsense_stage_conn | combine(item, {'match_fields': ['description'], 'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_filter_rules }}"
+  loop_control:
+    label: "{{ item.description }}"
+  when: (item.state | default('present')) != 'absent'
+  register: opnsense_stage_rule_present
+
+- name: stage_firewall | Destination NAT を追加・更新する
+  oxlorg.opnsense.nat_destination:
+  args: "{{ opnsense_stage_conn | combine(item, {'match_fields': ['description'], 'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_dnat_rules }}"
+  loop_control:
+    label: "{{ item.description }}"
+  when: (item.state | default('present')) != 'absent'
+  register: opnsense_stage_dnat_present
+
+- name: stage_firewall | Source NAT を追加・更新する
+  oxlorg.opnsense.nat_source:
+  args: "{{ opnsense_stage_conn | combine(item, {'match_fields': ['description'], 'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_snat_rules }}"
+  loop_control:
+    label: "{{ item.description }}"
+  when: (item.state | default('present')) != 'absent'
+  register: opnsense_stage_snat_present
+
+- name: stage_firewall | 削除を明示したエイリアスを消す
+  oxlorg.opnsense.alias:
+  args: "{{ opnsense_stage_conn | combine(item, {'reload': false}) }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_aliases }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: (item.state | default('present')) == 'absent'
+  register: opnsense_stage_alias_absent
+
+- name: stage_firewall | 変わった対象を記録する
+  ansible.builtin.set_fact:
+    opnsense_changed_alias: "{{ (opnsense_stage_alias_present.results + opnsense_stage_alias_absent.results) | selectattr('changed') | list | length > 0 }}"
+    opnsense_changed_rule: "{{ (opnsense_stage_rule_present.results + opnsense_stage_rule_absent.results) | selectattr('changed') | list | length > 0 }}"
+    opnsense_changed_nat_destination: >-
+      {{ (opnsense_stage_dnat_present.results + opnsense_stage_dnat_absent.results)
+         | selectattr('changed') | list | length > 0 }}
+    opnsense_changed_nat_source: >-
+      {{ (opnsense_stage_snat_present.results + opnsense_stage_snat_absent.results)
+         | selectattr('changed') | list | length > 0 }}
+    opnsense_changed_items: >-
+      {{ opnsense_changed_items | default([])
+         + opnsense_stage_alias_present.results | selectattr('changed') | map(attribute='item') | map('combine', {'section': 'alias'}) | list
+         + opnsense_stage_alias_absent.results | selectattr('changed') | map(attribute='item') | map('combine', {'section': 'alias'}) | list
+         + opnsense_stage_rule_present.results | selectattr('changed') | map(attribute='item') | map('combine', {'section': 'rule'}) | list
+         + opnsense_stage_rule_absent.results | selectattr('changed') | map(attribute='item') | map('combine', {'section': 'rule'}) | list
+         + opnsense_stage_dnat_present.results | selectattr('changed') | map(attribute='item') | map('combine', {'section': 'nat_destination'}) | list
+         + opnsense_stage_dnat_absent.results | selectattr('changed') | map(attribute='item') | map('combine', {'section': 'nat_destination'}) | list
+         + opnsense_stage_snat_present.results | selectattr('changed') | map(attribute='item') | map('combine', {'section': 'nat_source'}) | list
+         + opnsense_stage_snat_absent.results | selectattr('changed') | map(attribute='item') | map('combine', {'section': 'nat_source'}) | list }}

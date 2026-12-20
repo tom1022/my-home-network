@@ -1,0 +1,30 @@
+---
+# 空の宣言は管理しない扱い (空の内容で実機のファイルを潰さない)。
+- name: stage_files | OPNsense 上の 3 ファイルを宣言どおりにする
+  ansible.builtin.copy:
+    dest: "{{ item.dest }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: wheel
+    mode: "0644"
+  loop:
+    - {dest: /etc/rc.conf.local, content: "{{ opnsense_rc_conf_local }}"}
+    - {dest: /boot/loader.conf.local, content: "{{ opnsense_loader_conf_local }}"}
+    - {dest: /usr/local/etc/pkg/repos/mimugmail.conf, content: "{{ opnsense_mimugmail_repo_conf }}"}
+  loop_control:
+    label: "{{ item.dest }}"
+  when: item.content | length > 0
+  register: opnsense_stage_files_results
+
+# rc.conf.local の変更は commit が再起動で扱う。
+- name: stage_files | 変わったファイルを記録する
+  ansible.builtin.set_fact:
+    opnsense_changed_rc_conf_local: >-
+      {{ opnsense_stage_files_results.results
+         | selectattr('changed') | selectattr('item.dest', 'eq', '/etc/rc.conf.local') | list | length > 0 }}
+    opnsense_changed_files: >-
+      {{ opnsense_stage_files_results.results | selectattr('changed') | map(attribute='item.dest') | list }}
+    opnsense_changed_items: >-
+      {{ opnsense_changed_items | default([]) +
+         opnsense_stage_files_results.results | selectattr('changed') | map(attribute='item')
+         | map('combine', {'section': 'file'}) | list }}
