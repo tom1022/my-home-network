@@ -23,7 +23,6 @@ k3s クラスタ上のワークロードは、自宅 Gitea(LXC 200)の `giteaadm
   - 実装済み spec(`.kiro/specs/` 配下)の記述の書き換え
 - **Adjacent expectations**:
   - `gitops-apps` 側で進行中の spec(`autonomous-parallel-dev-platform` 等)は、取り込み後は `my-home-network` 側で継続される
-  - `gitops-monorepo` spec(要件生成済み・未承認)は本 spec の要件 1〜6 と同じ範囲を持つ
 
 ## Requirements
 
