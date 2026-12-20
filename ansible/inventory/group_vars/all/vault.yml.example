@@ -37,3 +37,7 @@ vault_portfolio_discord_webhook_url: "CHANGEME_DISCORD_WEBHOOK_URL"
 # NAS の SMB 認証用。Kanidm の idm_radius_servers に属する読み取り専用の
 # サービスアカウントトークン (nas role の smb_kanidm_sync.yml が参照する)。
 vault_nas_smb_sync_kanidm_token: "CHANGEME_KANIDM_READONLY_API_TOKEN"
+
+# 管理画面の証明書 (DNS-01) 専用の Cloudflare トークン。Zone.DNS:Edit・ゾーン fickledev.com のみ。
+# Infisical キーは TF_VAR_cloudflare_mgmt_dns01_api_token (Terraform も同じキーを読む)。
+vault_mgmt_cloudflare_dns01_api_token: "CHANGEME_CLOUDFLARE_MGMT_DNS01_API_TOKEN"

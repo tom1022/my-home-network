@@ -1,0 +1,21 @@
+---
+# 管理画面の証明書を扱う playbook が冒頭で import する検査。
+- name: Check mgmt_endpoints and the DNS-01 token
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Ensure every mgmt name is under .mgmt.fickledev.com and unique
+      ansible.builtin.assert:
+        that:
+          - mgmt_endpoints.values() | map(attribute='fqdns') | flatten | map(attribute='name') | select('match', '^[a-z0-9-]+\.mgmt\.fickledev\.com$') | list | length == mgmt_names | length
+          - mgmt_names | unique | length == mgmt_names | length
+        fail_msg: mgmt_endpoints の名前は .mgmt.fickledev.com で終わり、重複してはならない。
+      vars:
+        mgmt_names: "{{ mgmt_endpoints.values() | map(attribute='fqdns') | flatten | map(attribute='name') | list }}"
+    - name: Ensure the mgmt DNS-01 token is set
+      ansible.builtin.assert:
+        that: mgmt_cloudflare_dns01_api_token | length > 0
+        fail_msg: >-
+          TF_VAR_cloudflare_mgmt_dns01_api_token が空。
+          `infisical run -- ansible-playbook ...` で実行すること。
