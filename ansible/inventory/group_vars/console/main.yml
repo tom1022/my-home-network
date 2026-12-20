@@ -124,9 +124,6 @@ beszel_systems:
   - name: nas
     host: 192.168.1.201
     description: "KVM ゲスト。NAS"
-  - name: gitea
-    host: 192.168.1.200
-    description: "LXC コンテナ。Gitea"
   - name: vps
     host: 100.109.6.7
     description: "VPS。tailnet のアドレスで待ち受ける"
