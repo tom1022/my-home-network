@@ -14,7 +14,7 @@
 - 旧履歴に含まれる認証情報のローテーション
 - devplatform の Workspace に払い出す Git 資格情報の発行経路(利用者が用意する Secret のまま)
 - SOPS / ArgoCD Vault Plugin の残骸の撤去
-- `apps/hermes-agent` の変更。Gitea の撤去後、hermes-agent の PR 操作(Gitea API)は接続先を失う
+- `apps/devplatform` と `apps/hermes-agent` の変更。Gitea の撤去後、devplatform の保護対象リポジトリ指定(`192.168.1.200`)は存在しないリポジトリを指し、hermes-agent の PR 操作(Gitea API)は接続先を失う
 
 ## Boundary Commitments
 
@@ -22,12 +22,11 @@
 - `my-home-network/gitops/` 配下の配置と、ApplicationSet `apps` の定義(唯一の定義)
 - CI の manifests 検査ジョブ
 - ArgoCD のリポジトリ認証情報の除去
-- `apps/devplatform` の保護対象リポジトリ指定
 - 旧履歴の退避物と、その保管先・復元手順の文書
 - Gitea・MariaDB・`mariadb_dump`・Gitea 用 NFS 共有・マウントの宣言と実機からの撤去
 
 ### Out of Boundary
-- 取り込んだ各アプリのマニフェストの内容変更(パスの都合で必要なものと、要件 6 の 2 アプリを除く)
+- 取り込んだ各アプリのマニフェストの内容変更(パスの都合で必要なものを除く)
 - `gitops-apps` から取り込む 3 本の spec の内容(配置だけ移す)
 - PBS の他のバックアップ対象と保持設定
 
@@ -59,12 +58,10 @@ graph LR
   subgraph k3s
     AS[ApplicationSet apps]
     APPS[24 Applications]
-    DP[devplatform]
   end
   CI[GitHub Actions] --> MHN
   AS -->|匿名 HTTPS| MHN
   AS --> APPS
-  DP -->|protectedRepositories tom1022/my-home-network| MHN
   GITEA[Gitea LXC 200 撤去] -.->|退避のみ| ARC
 ```
 
@@ -120,7 +117,6 @@ ansible/playbooks/gitea_decommission.yml  # 一度だけ実行する撤去 playb
 ### Modified Files
 - `gitops/apps/argocd/applicationset.yaml` — repoURL を `https://github.com/tom1022/my-home-network.git`、generator の path を `gitops/apps/*`、除外を `gitops/apps/base`・`gitops/apps/tailscale-operator` に変える
 - `gitops/apps/gitops-apps-set.yaml` — 削除(古い複製)
-- `gitops/apps/devplatform/values.yaml` — `protectedRepositories: [tom1022/my-home-network]`
 - `.github/workflows/ci.yml` — `manifests` ジョブを追加
 - `.yamllint`・`.gitattributes`・`.gitignore` — 対応表の統合
 - `.ansible-lint` — `exclude_paths` に `gitops/` を足す。ansible-lint はパス指定なしでリポジトリ全体の YAML を検査し、マニフェストの `yaml[document-start]` で失敗するため。マニフェストの YAML 検査は yamllint が受け持つ
@@ -132,7 +128,7 @@ ansible/playbooks/gitea_decommission.yml  # 一度だけ実行する撤去 playb
 - `ansible/roles/{gitea,mariadb,mariadb_dump}/`、`ansible/playbooks/gitea.yml`、`host_vars/gitea/` — 削除
 - `ansible/playbooks/site.yml`・`pbs.yml`・`nas.yml`、`inventory.yml`、`roles/nas/`(`gitea_share`)、`roles/nfs_client/defaults` — Gitea 関連を削除
 - `host_vars/pbs/main.yml`(`pbs_backup_excluded_targets`)、`group_vars/console/main.yml`(`beszel_systems`)、`playbooks/host_health.yml` のコメント — gitea を削除
-- `.kiro/steering/*`、`README.md`、`.github/instructions/afternetwork.instructions.md` — 要件 9
+- `.kiro/steering/*`、`README.md`、`.github/instructions/afternetwork.instructions.md` — 要件 8
 - Gitea に言及するコード内コメント: `ansible/roles/beszel_agent/defaults/main.yml`、`ansible/roles/ssh_authorized_keys/tasks/main.yml`、`ansible/roles/beszel_alerts/tasks/main.yml`、`ansible/roles/argocd/defaults/main.yml`、`ansible/inventory/inventory.yml` — 要件 9.1
 
 ## System Flows
@@ -142,8 +138,7 @@ ansible/playbooks/gitea_decommission.yml  # 一度だけ実行する撤去 playb
 ```mermaid
 flowchart TD
   P1[1 取り込みと CI] --> P3[3 同期元の切り替え Gitea へ最後のコミット]
-  P3 --> P4[4 devplatform の切り替え]
-  P4 --> P5[5 旧履歴の退避と照合]
+  P3 --> P5[5 旧履歴の退避と照合]
   P5 -->|全 ref 一致| P6[6 Gitea と付随構成の撤去]
   P5 -->|不一致| STOP[停止して報告]
   P6 --> P7[7 文書の更新]
@@ -164,10 +159,9 @@ flowchart TD
 | 3.1–3.4 | CI 検査 | `manifests` ジョブ、`.yamllint` | 段階 1 |
 | 4.1–4.7 | 同期元の切り替え | ApplicationSet `apps` | 段階 3 |
 | 5.1–5.5 | 初回投入経路と認証情報 | `argocd` role、ドリフトチェッカー | 段階 3 の後 |
-| 6.1–6.2 | devplatform | devplatform values | 段階 4 |
-| 7.1–7.5 | 旧履歴の退避 | 退避物、`docs/gitea-history-archive.md` | 段階 5 |
-| 8.1–8.10 | 撤去 | Terraform、Ansible、撤去 playbook、Infisical | 段階 6 |
-| 9.1–9.5 | 文書 | steering、README | 段階 7 |
+| 6.1–6.5 | 旧履歴の退避 | 退避物、`docs/gitea-history-archive.md` | 段階 5 |
+| 7.1–7.10 | 撤去 | Terraform、Ansible、撤去 playbook、Infisical | 段階 6 |
+| 8.1–8.5 | 文書 | steering、README | 段階 7 |
 
 ## Components and Interfaces
 
@@ -176,9 +170,8 @@ flowchart TD
 | ApplicationSet `apps` | GitHub の `gitops/apps/*` から Application を生成 | 4, 5.2 |
 | CI `manifests` ジョブ | レンダリングと名前重複の検査 | 3 |
 | `argocd` role | ArgoCD 本体の投入、Gitea 向け Secret の除去 | 5 |
-| devplatform values | 保護対象リポジトリの指定 | 6.1 |
-| 旧履歴の退避物 | 2 リポジトリの全 ref | 7 |
-| 撤去 playbook | 実機に残る Gitea の痕跡の削除 | 8.8 |
+| 旧履歴の退避物 | 2 リポジトリの全 ref | 6 |
+| 撤去 playbook | 実機に残る Gitea の痕跡の削除 | 7.8 |
 
 ### ApplicationSet `apps`
 - 変更は repoURL(YAML アンカー 1 か所)と generator の `directories` の path 3 つだけ。`template.source.path` は `{{.path.path}}` のため自動的に `gitops/apps/<name>` になる
@@ -210,7 +203,7 @@ flowchart TD
 | pbs | `mariadb-dump-gitea.{service,timer}`、スクリプト、`/var/backups/mariadb-gitea/` |
 
 - 実行条件: LXC 200 が Terraform で削除済み。NFS 共有のデータ削除は退避の照合(段階 5)が一致した後に限る
-- NFS 共有には Gitea のリポジトリ実体が入っている。データを消す前に、そのデータを参照するゲストが LXC 200 以外に無いことを `pct config` で再確認する(要件 8.9)
+- NFS 共有には Gitea のリポジトリ実体が入っている。データを消す前に、そのデータを参照するゲストが LXC 200 以外に無いことを `pct config` で再確認する(要件 7.9)
 - 適用を確認した後、playbook を削除するコミットを入れる
 
 ### Infisical

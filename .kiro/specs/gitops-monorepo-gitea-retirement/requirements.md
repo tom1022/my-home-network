@@ -6,14 +6,13 @@ gitops-apps を my-home-network に統合し、ArgoCD の参照先を GitHub に
 ## Introduction
 k3s クラスタ上のワークロードは、自宅 Gitea(LXC 200)の `giteaadmin/gitops-apps` を ArgoCD の ApplicationSet `apps` が監視して同期している。Ansible / Terraform を持つ `my-home-network`(GitHub public)とは別リポジトリであり、ApplicationSet 定義の二重管理と、CI の無いマニフェスト変更が生じている。Gitea を使っているのは ArgoCD の同期元、`apps/devplatform` の保護対象リポジトリ指定、`apps/hermes-agent` の PR 操作(Gitea API)であり、Gitea Actions は無効で CI 起点としての実体は無い。
 
-本 spec は `gitops-apps` の現行ファイルを `my-home-network` に取り込み、ArgoCD と `apps/devplatform` を GitHub の `my-home-network` へ切り替えたうえで、旧履歴を非公開の保管先へ退避し、Gitea とそれに付随する構成(LXC・MariaDB・NFS 共有・DNS/トンネル・Kanidm クライアント・監視・バックアップ設定・シークレット)を撤去する。
+本 spec は `gitops-apps` の現行ファイルを `my-home-network` に取り込み、ArgoCD の同期元を GitHub の `my-home-network` へ切り替えたうえで、旧履歴を非公開の保管先へ退避し、Gitea とそれに付随する構成(LXC・MariaDB・NFS 共有・DNS/トンネル・Kanidm クライアント・監視・バックアップ設定・シークレット)を撤去する。
 
 ## Boundary Context
 - **In scope**:
   - `gitops-apps` の既定ブランチの追跡ファイルを、履歴なしの 1 コミットで `my-home-network` に取り込む
   - 取り込んだマニフェストを `my-home-network` の CI(GitHub Actions)の検査対象にする
   - ArgoCD の同期元を GitHub の `tom1022/my-home-network` に切り替え、リポジトリ認証情報を IaC とクラスタから外す
-  - `apps/devplatform` の Gitea 参照を GitHub の `my-home-network` へ切り替える
   - Gitea 上の `giteaadmin/gitops-apps` と `giteaadmin/network` の全履歴を、非公開の保管先へ退避する
   - Gitea と、Gitea のためだけに存在する構成・データ・シークレットの撤去
   - steering・README・コード内コメントなど、現行の仕様として読まれる文書の Gitea / `gitops-apps` 参照を更新する
@@ -21,7 +20,7 @@ k3s クラスタ上のワークロードは、自宅 Gitea(LXC 200)の `giteaadm
   - `gitops-apps` の旧履歴に含まれる認証情報のローテーション
   - クラスタに残る SOPS / ArgoCD Vault Plugin の残骸の撤去
   - 実装済み spec(`.kiro/specs/` 配下)の記述の書き換え
-  - `apps/hermes-agent`(Gitea への参照を含め、変更しない)
+  - `apps/devplatform` と `apps/hermes-agent`(Gitea への参照を含め、変更しない)
 - **Adjacent expectations**:
   - `gitops-apps` 側で進行中の spec(`autonomous-parallel-dev-platform` 等)は、取り込み後は `my-home-network` 側で継続される
 
@@ -78,14 +77,7 @@ k3s クラスタ上のワークロードは、自宅 Gitea(LXC 200)の `giteaadm
 4. When 切り替えが完了したとき, the クラスタ shall `argocd` namespace に Gitea 向けのリポジトリ Secret を残さない
 5. The ドリフトチェッカー(`scripts/check_host_address_drift.py`)shall Gitea のリポジトリ URL を前提にせず、切り替え後の宣言に対して成功する
 
-### Requirement 6: devplatform の切り替え
-**Objective:** As a ホームラボ運用者, I want devplatform が Gitea ではなく GitHub の my-home-network を保護対象にしたい, so that Gitea を止めても既定ブランチの保護が効き続ける
-
-#### Acceptance Criteria
-1. The `apps/devplatform` shall GitHub の `my-home-network` を保護対象リポジトリとして指定し、そのリポジトリの既定ブランチへの Git 資格情報の払い出しを Workspace に拒否する
-2. When 切り替えが完了したとき, the `apps/devplatform` shall `192.168.1.200` を参照しない
-
-### Requirement 7: 旧履歴の退避
+### Requirement 6: 旧履歴の退避
 **Objective:** As a ホームラボ運用者, I want Gitea 上の 2 リポジトリの全履歴を非公開の場所に残したい, so that Gitea を消しても過去の変更を参照でき、秘密情報を含む履歴を公開しない
 
 #### Acceptance Criteria
@@ -95,7 +87,7 @@ k3s クラスタ上のワークロードは、自宅 Gitea(LXC 200)の `giteaadm
 4. If 退避物の検証が一致しないとき, the 撤去作業 shall Gitea の停止とデータ削除に進まない
 5. The `my-home-network` shall 退避した履歴の保管先と復元手順を、秘密値を含めずに文書化する
 
-### Requirement 8: Gitea と付随構成の撤去
+### Requirement 7: Gitea と付随構成の撤去
 **Objective:** As a ホームラボ運用者, I want Gitea とそのためだけにある構成を IaC と実機の両方から消したい, so that 使われない基盤の保守・監視・シークレットを抱えない
 
 #### Acceptance Criteria
@@ -110,7 +102,7 @@ k3s クラスタ上のワークロードは、自宅 Gitea(LXC 200)の `giteaadm
 9. If Gitea のために存在すると見なした資源(MariaDB、NFS 共有、シークレット等)を Gitea 以外が使っていたとき, the 撤去作業 shall その資源を削除せず、利用者を報告して停止する
 10. The 撤去作業 shall Infisical のキー削除を除き、実機の変更を IaC の宣言の変更と適用を通じて行い、宣言に無い手作業の削除を残さない
 
-### Requirement 9: 参照と文書の更新
+### Requirement 8: 参照と文書の更新
 **Objective:** As a ホームラボ運用者, I want 現行の仕様として読まれる文書とコメントが新しい構成を指すようにしたい, so that Gitea や別リポジトリ前提の記述で判断を誤らない
 
 #### Acceptance Criteria

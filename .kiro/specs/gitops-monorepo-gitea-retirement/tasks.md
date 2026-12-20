@@ -68,89 +68,83 @@
   - _Requirements: 5.1_
   - _Boundary: README_
 
-- [ ] 4. devplatform の GitHub への切り替え
-- [ ] 4.1 devplatform の保護対象リポジトリを GitHub の `my-home-network` にする
-  - 保護対象リポジトリを `tom1022/my-home-network` に変え、保護対象ブランチは `main` のまま保つ
-  - push 後、ArgoCD で devplatform を手動同期する運用(自動同期なし)を変えずに、値が反映されたことを確かめる
-  - 完了状態: devplatform の values に `192.168.1.200` が無く、マニフェスト検査が成功する
-  - _Requirements: 6.1, 6.2_
 
 
-- [ ] 5. 旧履歴の退避
-- [ ] 5.1 2 リポジトリの全履歴を GitHub の private リポジトリへ mirror する
+- [ ] 4. 旧履歴の退避
+- [ ] 4.1 2 リポジトリの全履歴を GitHub の private リポジトリへ mirror する
   - `tom1022/gitops-apps-archive` と `tom1022/network-archive` を private で作る
   - Gitea の 2 リポジトリを `--mirror` で clone し、それぞれへ `push --mirror` する(`refs/pull/*` を含む)
   - 完了状態: 2 つの private リポジトリに全 ref があり、未認証のアクセスでは到達できない
-  - _Requirements: 7.1, 7.2_
+  - _Requirements: 6.1, 6.2_
 
-- [ ] 5.2 退避物を照合し、撤去に進めるかを判定する
+- [ ] 4.2 退避物を照合し、撤去に進めるかを判定する
   - 保管先から改めて clone した全 ref とハッシュを、Gitea 上の `git for-each-ref` の結果と突き合わせる
-  - 要件 4・6 の完了(タスク 2・4)と照合の一致を、撤去へ進む条件として確かめる。1 つでも満たさなければ停止して報告する
+  - 要件 4 の完了(タスク 2)と照合の一致を、撤去へ進む条件として確かめる。1 つでも満たさなければ停止して報告する
   - 完了状態: 両リポジトリの全 ref のハッシュが一致した照合結果がある
-  - _Depends: 2.2, 4.1_
-  - _Requirements: 7.3, 7.4, 8.1_
+  - _Depends: 2.2_
+  - _Requirements: 6.3, 6.4, 7.1_
 
-- [ ] 5.3 退避の保管先と復元手順を文書にする
+- [ ] 4.3 退避の保管先と復元手順を文書にする
   - 保管先・リポジトリ名・照合の手順・復元コマンドを、秘密値を含めずに書く
   - 完了状態: 文書の手順どおりに、保管先から 2 リポジトリを復元できる
-  - _Requirements: 7.5_
+  - _Requirements: 6.5_
 
-- [ ] 6. Gitea と付随構成の撤去
-- [ ] 6.1 (P) Kanidm の Gitea 用 OAuth2 クライアントを撤去する
+- [ ] 5. Gitea と付随構成の撤去
+- [ ] 5.1 (P) Kanidm の Gitea 用 OAuth2 クライアントを撤去する
   - `terraform-kanidm/` から `gitea` クライアントと output を削除し、plan を示してユーザーの確認を取ってから apply する
   - 完了状態: Kanidm に `gitea` クライアントが無く、`terraform-kanidm/` の plan が差分なし
-  - _Requirements: 8.5, 8.10_
+  - _Requirements: 7.5, 7.10_
   - _Boundary: terraform-kanidm_
 
-- [ ] 6.2 (P) 監視とバックアップの宣言から Gitea を外す
+- [ ] 5.2 (P) 監視とバックアップの宣言から Gitea を外す
   - Beszel の監視対象と PBS の明示的除外から gitea を削除し、食い違っていたコメントも直す
   - 該当する playbook を適用し、Beszel と PBS のジョブ定義から gitea が消えたことを確かめる
   - 完了状態: 監視とバックアップの宣言・実機のどちらにも gitea が現れない
-  - _Requirements: 8.6, 8.10_
+  - _Requirements: 7.6, 7.10_
   - _Boundary: 監視とバックアップの宣言_
 
-- [ ] 6.3 Terraform から Gitea の DNS・トンネル経路・LXC 200 を撤去する
+- [ ] 5.3 Terraform から Gitea の DNS・トンネル経路・LXC 200 を撤去する
   - `terraform/` から gitea のコンテナ定義・bind mount・DNS レコード・トンネルの ingress を削除する
   - plan を示してユーザーの確認を取ってから apply する
   - 完了状態: Proxmox に LXC 200 が無く、`gitea.fickledev.com` が名前解決できず、`terraform/` の plan が差分なし
-  - _Depends: 5.2_
-  - _Requirements: 8.1, 8.2, 8.4, 8.10_
+  - _Depends: 4.2_
+  - _Requirements: 7.1, 7.2, 7.4, 7.10_
 
-- [ ] 6.4 Ansible から Gitea のためだけにある宣言を削除する
+- [ ] 5.4 Ansible から Gitea のためだけにある宣言を削除する
   - `gitea`・`mariadb`・`mariadb_dump` の role と playbook、inventory のホスト定義と host_vars、NAS の Gitea 用 NFS 共有、Proxmox ノードの Gitea 用 NFS マウント、`site.yml`・`pbs.yml`・`nas.yml` の関連箇所、vault 例示の Gitea 系変数名を削除する
   - 完了状態: `ansible-playbook --syntax-check` と `ansible-lint` が全 playbook で成功し、リポジトリ内に Gitea を前提とする Ansible の宣言が無い
-  - _Requirements: 8.3_
+  - _Requirements: 7.3_
 
-- [ ] 6.5 撤去 playbook で実機に残る Gitea の痕跡を消す
+- [ ] 5.5 撤去 playbook で実機に残る Gitea の痕跡を消す
   - NFS 共有を参照するゲストが LXC 200 以外に無いことを、両ノードの `pct config` / `qm config` で再確認する。他の利用者がいれば停止して報告する
   - NAS の export とデータディレクトリと gitea ユーザー、両 Proxmox ノードの fstab 行とマウント、PBS のダンプのタイマー・スクリプト・出力を `state: absent` で消す一度限りの playbook を作って適用する
   - 2 回目の適用が変更なしで終わることを確かめてから、playbook を削除するコミットを入れる
   - 完了状態: 実機に Gitea 用 NFS 共有のデータ・マウント・ダンプのタイマーが無く、撤去 playbook がリポジトリに残っていない
-  - _Requirements: 8.8, 8.9, 8.10_
+  - _Requirements: 7.8, 7.9, 7.10_
 
-- [ ] 6.6 Infisical から Gitea のためだけにあるキーを削除する
+- [ ] 5.6 Infisical から Gitea のためだけにあるキーを削除する
   - 設計の一覧のキー 12 件を、参照する IaC が消えたことを確かめてから削除する。値は表示しない
   - 完了状態: Infisical `prod` のキー名一覧に、一覧のキーが 1 件も無い
-  - _Requirements: 8.7_
+  - _Requirements: 7.7_
 
-- [ ] 7. 文書の更新
-- [ ] 7.1 steering を現在の構成に合わせる
+- [ ] 6. 文書の更新
+- [ ] 6.1 steering を現在の構成に合わせる
   - Gitea の稼働、`gitops-apps` の別リポジトリ・非公開、Gitea からの Terraform apply、GitHub へのオフサイトミラーの記述を除き、マニフェストが `gitops/` で GitHub public に置かれることを書く
   - 取り込んだ 3 本の spec を Active Specifications に反映し、`gitops-apps` 側の steering にあった現行の事実のうち `my-home-network` に無いものだけを足す
   - 実装済み spec の本文は書き換えない
   - 完了状態: steering に Gitea と `gitops-apps` リポジトリを前提とする記述が無く、同じ対象について矛盾する規則が無い
-  - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5_
+  - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5_
 
-- [ ] 7.2 (P) README・`.github/instructions/`・コード内コメントを現在の構成に合わせる
+- [ ] 6.2 (P) README・`.github/instructions/`・コード内コメントを現在の構成に合わせる
   - 構成図と本文から Gitea と `gitops-apps` を除き、設計に列挙したコード内コメントを直す
-  - 完了状態: steering と実装済み spec を除くリポジトリ全体で `gitea`・`gitops-apps`・`192.168.1.200` を検索し、残る箇所が退避の文書・取り込みコミットのメッセージ・`gitops/apps/hermes-agent/` だけである
-  - _Requirements: 9.1, 9.3_
+  - 完了状態: steering と実装済み spec を除くリポジトリ全体で `gitea`・`gitops-apps`・`192.168.1.200` を検索し、残る箇所が退避の文書・取り込みコミットのメッセージ・`gitops/apps/hermes-agent/`・`gitops/apps/devplatform/` だけである
+  - _Requirements: 8.1, 8.3_
   - _Boundary: README・instructions・コメント_
 
-- [ ] 8. 撤去後の全体検証
+- [ ] 7. 撤去後の全体検証
   - `terraform/` と `terraform-kanidm/` の plan が差分なし、`site.yml` の `--check` が差分なし
   - CI の全ジョブと `secret-scan` が成功
   - 全 Application が GitHub から同期され、切り替え前の記録と同じ Sync / Health
   - `gitea.fickledev.com` が名前解決できず、`192.168.1.200` が応答しない
   - 完了状態: 上記がすべて成り立つことの実測結果がある
-  - _Requirements: 4.4, 4.6, 8.2, 8.3, 8.4, 8.6, 8.8_
+  - _Requirements: 4.4, 4.6, 7.2, 7.3, 7.4, 7.6, 7.8_
