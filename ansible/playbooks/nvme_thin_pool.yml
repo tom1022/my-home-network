@@ -1,0 +1,65 @@
+---
+# 破壊的 (NVMe の旧インストールを消して初期化する)。site.yml には含めず、手で実行する。
+- name: Create the LVM-thin pool nvme/data on akishima
+  hosts: akishima
+  become: true
+  vars:
+    nvme_vg_name: nvme
+    nvme_thin_pool_name: data
+    nvme_device: /dev/disk/by-id/nvme-eui.002538c471b0fdf2
+    # 旧インストールの残骸。これ以外の名前の VG が NVMe 上にあれば何も消さず止める。
+    nvme_old_vg_name: pve-OLD-9AF522E1
+  tasks:
+    - name: Read every VG name
+      ansible.builtin.command: vgs --noheadings -o vg_name
+      register: nvme_vgs
+      changed_when: false
+      check_mode: false
+
+    - name: Read the VGs that sit on the NVMe disk
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          pvs --noheadings -o pv_name,vg_name | grep -E "^\s*$(readlink -f {{ nvme_device }})" | awk '{print $2}' | sort -u
+        executable: /bin/bash
+      register: nvme_disk_vgs
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Decide what to do
+      ansible.builtin.set_fact:
+        nvme_vg_exists: "{{ nvme_vg_name in nvme_vgs.stdout.split() }}"
+        nvme_foreign_vgs: "{{ nvme_disk_vgs.stdout.split() | difference([nvme_vg_name, nvme_old_vg_name]) }}"
+
+    - name: Stop if the NVMe disk holds a VG other than the expected ones
+      ansible.builtin.assert:
+        that: nvme_foreign_vgs | length == 0
+        fail_msg: "{{ nvme_device }} holds unexpected VG(s): {{ nvme_foreign_vgs }}"
+
+    - name: Remove the old VG and wipe the disk
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          dev=$(readlink -f {{ nvme_device }})
+          vgremove -ff -y {{ nvme_old_vg_name }}
+          pvremove -ff -y "${dev}p3"
+          wipefs -a "${dev}p1" "${dev}p2" "${dev}p3" "$dev"
+          blockdev --rereadpt "$dev"
+        executable: /bin/bash
+      when:
+        - not nvme_vg_exists
+        - nvme_old_vg_name in nvme_disk_vgs.stdout.split()
+      changed_when: true
+
+    - name: Create the VG
+      ansible.builtin.command: >-
+        vgcreate {{ nvme_vg_name }} {{ nvme_device }}
+      when: not nvme_vg_exists
+      changed_when: true
+
+    - name: Create the thin pool on all free space
+      ansible.builtin.command: >-
+        lvcreate --type thin-pool -l 100%FREE -n {{ nvme_thin_pool_name }} {{ nvme_vg_name }}
+      when: not nvme_vg_exists
+      changed_when: true
