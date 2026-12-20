@@ -29,19 +29,19 @@
 
 ## Phase 2: bootstrap (手作業、manual-operations に記録)
 
-- [ ] 2. 版の更新の記録と適用経路の資格情報
+- [x] 2. 版の更新の記録と適用経路の資格情報
 - [x] 2.1 手動で行った版の更新を記録する
   - 25.7.11_9 → 26.1.2 → 26.1.11 → 26.7.7 → 26.7.11 の経路 (運用者が Web UI の System: Firmware で実施) と、各段の後に確かめた項目 (版・サービスの稼働・DNS の応答)、各段の前に OPNsense の外へ `config.xml` を退避したかどうかを `manual-operations.md` に書く
   - 完了時、`manual-operations.md` に 4 段すべての経路・確認項目・退避の有無がある
   - _Requirements: 2.1, 2.2_
 
-- [ ] 2.2 Web GUI の証明書を作り直す
+- [x] 2.2 Web GUI の証明書を作り直す
   - SAN を `IP:192.168.1.1`・`IP:192.168.10.1`・`DNS:OPNsense.internal` とした自己署名の証明書を作り、Web GUI の証明書をそれに切り替える
   - 証明書 (公開情報) を `opnsense_webgui_cert_pem` に書く。戻し方 (元の証明書へ切り替える) を記録する
   - 完了時、作業機からその証明書で `https://192.168.1.1/` の検証が通り、Gatus の `opnsense` と Caddy の `opnsense-admin` が引き続き up である
   - _Requirements: 1.1_
 
-- [ ] 2.3 API 用の利用者とキー、root の接続鍵を用意する
+- [x] 2.3 API 用の利用者とキー、root の接続鍵を用意する
   - 利用者 `iac` と `config-backup` を design の権限で作り、API キーを発行して `OPNSENSE_API_KEY`・`OPNSENSE_API_SECRET`・`OPNSENSE_CONFIG_BACKUP_API_KEY`・`OPNSENSE_CONFIG_BACKUP_API_SECRET` として Infisical に値を表示せずに登録する
   - root の Authorized keys (Web UI の欄) に作業機の接続鍵の公開鍵を足す
   - 完了時、Infisical に 4 つのキーが名前で揃い、`iac` のキーで `GET /api/core/firmware/status` が 200 を返し、作業機から `192.168.1.1:2222` に鍵で SSH できる

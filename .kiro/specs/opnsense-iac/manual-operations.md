@@ -45,3 +45,27 @@
 | 4 | 無し (同上) |
 
 OPNsense 内の `/conf/backup/` は各段で自動的に世代が増えるが、OPNsense の外ではない。
+
+## 適用経路の用意 (タスク 2.2、2.3)
+
+2026-12-20 に実施。
+
+### Web GUI の証明書 (2.2)
+
+- System: Trust: Certificates で自己署名の証明書「webgui OPNsense.internal」を作った。CN `OPNsense.internal`、SAN `DNS:OPNsense.internal`・`IP:192.168.1.1`・`IP:192.168.10.1`、RSA-2048、SHA256、有効期間 397 日、種別はサーバー証明書。
+- System: Settings: Administration の SSL Certificate をこの証明書に切り替えた。切り替え前は「Web GUI TLS certificate」(2026-10-01 で期限切れ)。
+- 証明書 (公開情報) は `ansible/inventory/group_vars/all/main.yml` の `opnsense_webgui_cert_pem` に置いた。
+- 確認: 作業機からこの証明書を CA として `https://192.168.1.1/` が検証付きで 200 を返す。切り替え後も Gatus の `opnsense` は成功、Caddy の `opnsense-admin` は証明書を検証しない設定のため影響なし。
+- 戻し方: Administration の SSL Certificate を「Web GUI TLS certificate」に切り替える。
+
+### API 用の利用者とキー、root の接続鍵 (2.3)
+
+- 利用者 `iac` (design の 12 権限、admins には入れない) と `config-backup` (`page-diagnostics-configurationhistory` のみ) を作った。パスワードはどちらも無作為な値のまま使わない。
+- root の Authorized keys (`config.xml` の `authorizedkeys`) に作業機の接続鍵 (`ANSIBLE_SSH_PRIVATE_KEY` の公開鍵、注記 `opnsense-iac`) を足した。API `POST /api/auth/user/set/<uuid>` で保存した。`/root/.ssh/authorized_keys` への反映 (`auth sync user`) は送る値に `name` が含まれるときだけ走るため、`name` を付けて保存する。
+- API キーは root の SSH で OPNsense 上の PHP (`OPNsense\Auth\User` の `apikeys->add()`、Web UI のキー発行と同じ処理) から発行した。キーは OPNsense 上の 0600 の一時ファイルから作業機へ移し、`infisical secrets set --file` で `OPNSENSE_API_KEY`・`OPNSENSE_API_SECRET`・`OPNSENSE_CONFIG_BACKUP_API_KEY`・`OPNSENSE_CONFIG_BACKUP_API_SECRET` として登録した。一時ファイルは OPNsense 側・作業機側とも削除した。値はどこにも表示していない。
+- 確認:
+  - Infisical に 4 つのキーが名前で揃っている
+  - `iac` のキーで `GET /api/core/firmware/status` が 200
+  - `config-backup` のキーで `GET /api/core/backup/download/this` が 200、`GET /api/core/firmware/status` が 403
+  - 作業機から `192.168.1.1:2222` に root で鍵の SSH が通る
+- 戻し方: System: Access: Users で各利用者の API キーを削除する。root の Authorized keys から注記 `opnsense-iac` の行を消して保存する。
