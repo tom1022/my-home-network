@@ -16,12 +16,14 @@ k3s_agent: true
 # with the agent-scoped token.
 
 # Data Storage Settings
+# iSCSI 上のディスクは network が上がる前にマウントすると boot が止まるため、移設対象の 3 項目に _netdev,nofail を付ける。
 agent_data_disks:
   - name: "nextcloud"
     scsi_address: "0:0:0:2"
     partition_number: 1
     filesystem_type: "xfs"
     mount_path: "/var/lib/nextcloud"
+    mount_opts: "_netdev,nofail"
   # Garage の metadata_dir (索引)。SSD (local-lvm) 上の追加ディスク。
   # name は xfs label としても使われ 12 文字までのため mount_path と別名にする。
   - name: "garage-meta"
@@ -35,12 +37,14 @@ agent_data_disks:
     partition_number: 1
     filesystem_type: "xfs"
     mount_path: "/var/lib/garage-data"
+    mount_opts: "_netdev,nofail"
   # 宅内の退避先 (zfs-backup 上の仮想ディスク)。参照するのは退避の CronJob だけ。
   - name: "nc-backup"
     scsi_address: "0:0:0:4"
     partition_number: 1
     filesystem_type: "xfs"
     mount_path: "/var/lib/nextcloud-backup"
+    mount_opts: "_netdev,nofail"
 
 # rsync は VM 105 から /var/lib/nextcloud への Nextcloud の取り出しと切り替え時の差分同期に使う。
 # nfs-common は kubelet が Nextcloud の Pod に NAS の共有を NFS でマウントするために使う。
