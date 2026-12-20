@@ -128,7 +128,7 @@
   - _Requirements: 7.7_
 
 - [ ] 6. 文書の更新
-- [ ] 6.1 steering を現在の構成に合わせる
+- [x] 6.1 steering を現在の構成に合わせる
   - Gitea の稼働、`gitops-apps` の別リポジトリ・非公開、Gitea からの Terraform apply、GitHub へのオフサイトミラーの記述を除き、マニフェストが `gitops/` で GitHub public に置かれることを書く
   - 取り込んだ 3 本の spec を Active Specifications に反映し、`gitops-apps` 側の steering にあった現行の事実のうち `my-home-network` に無いものだけを足す
   - 実装済み spec の本文は書き換えない
