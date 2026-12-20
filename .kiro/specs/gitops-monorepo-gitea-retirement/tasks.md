@@ -33,14 +33,14 @@
   - 完了状態: GitHub の main に取り込みが入り、CI と `secret-scan`(差分・全履歴)がすべて成功している
   - _Requirements: 2.1, 2.2, 2.3, 2.4_
 
-- [ ] 2. ArgoCD の同期元の切り替え
-- [ ] 2.1 切り替え前の状態を記録し、取り込み元が最新であることを確かめる
+- [x] 2. ArgoCD の同期元の切り替え
+- [x] 2.1 切り替え前の状態を記録し、取り込み元が最新であることを確かめる
   - 24 の Application の名前・namespace・syncPolicy・Sync / Health・source を記録する
   - `gitops-apps` の origin/main が取り込み元コミットのままであることを確かめる。進んでいたら、差分を `my-home-network` に取り込み直してから進む
   - 完了状態: 切り替え前の状態の記録があり、`gitops-apps` の main と取り込み元コミットが一致している
   - _Requirements: 1.4, 4.4_
 
-- [ ] 2.2 Gitea の `gitops-apps` に最後のコミットを入れて同期元を切り替える
+- [x] 2.2 Gitea の `gitops-apps` に最後のコミットを入れて同期元を切り替える
   - `my-home-network` と同じ ApplicationSet の変更を、Gitea の `gitops-apps` に 1 コミットで入れて push する
   - `argocd` Application の同期で ApplicationSet が GitHub を読むようになるのを待つ。`kubectl` / `argocd` で ArgoCD 管理下のリソースを直接書き換えない
   - 切り替え中に管理対象のリソースの削除・再作成が起きていないことを、ArgoCD のイベントとリソースの作成時刻で確かめる
