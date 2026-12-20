@@ -127,7 +127,7 @@
   - 完了状態: Infisical `prod` のキー名一覧に、一覧のキーが 1 件も無い
   - _Requirements: 7.7_
 
-- [ ] 6. 文書の更新
+- [x] 6. 文書の更新
 - [x] 6.1 steering を現在の構成に合わせる
   - Gitea の稼働、`gitops-apps` の別リポジトリ・非公開、Gitea からの Terraform apply、GitHub へのオフサイトミラーの記述を除き、マニフェストが `gitops/` で GitHub public に置かれることを書く
   - 取り込んだ 3 本の spec を Active Specifications に反映し、`gitops-apps` 側の steering にあった現行の事実のうち `my-home-network` に無いものだけを足す
@@ -135,9 +135,9 @@
   - 完了状態: steering に Gitea と `gitops-apps` リポジトリを前提とする記述が無く、同じ対象について矛盾する規則が無い
   - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5_
 
-- [ ] 6.2 (P) README・`.github/instructions/`・コード内コメントを現在の構成に合わせる
+- [x] 6.2 (P) README・`.github/instructions/`・コード内コメントを現在の構成に合わせる
   - 構成図と本文から Gitea と `gitops-apps` を除き、設計に列挙したコード内コメントを直す
-  - 完了状態: steering と実装済み spec を除くリポジトリ全体で `gitea`・`gitops-apps`・`192.168.1.200` を検索し、残る箇所が退避の文書・取り込みコミットのメッセージ・`gitops/apps/hermes-agent/`・`gitops/apps/devplatform/` だけである
+  - 完了状態: steering と実装済み spec を除くリポジトリ全体で `gitea`・`gitops-apps`・`192.168.1.200` を検索し、残る箇所が退避の文書・取り込みコミットのメッセージ・`gitops/apps/hermes-agent/`・`gitops/apps/devplatform/`・`argocd` role の旧リポジトリ Secret(`repo-gitops-apps`)の削除タスクだけである
   - _Requirements: 8.1, 8.3_
   - _Boundary: README・instructions・コメント_
 
