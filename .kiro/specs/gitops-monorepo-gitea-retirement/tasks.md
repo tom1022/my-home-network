@@ -1,7 +1,7 @@
 # Implementation Plan
 
 - [ ] 1. gitops-apps の取り込みと CI
-- [ ] 1.1 取り込み対応表どおりのスナップショットコミットを作る
+- [x] 1.1 取り込み対応表どおりのスナップショットコミットを作る
   - `gitops-apps` の origin/main を fetch し、取り込み元のコミットハッシュを確定する
   - 対応表のどの行にも当たらない追跡ファイルがあれば、取り込まずに停止してパスを列挙する
   - 取り込むファイルの置き先が `my-home-network` の既存パスと衝突したら、上書きせずに停止してパスを列挙する
@@ -10,7 +10,7 @@
   - 完了状態: ローカルの main に取り込みコミットが 1 つあり、その差分が対応表の取り込み対象だけからなる
   - _Requirements: 1.1, 1.2, 1.3, 1.5, 1.6_
 
-- [ ] 1.2 取り込んだ内容を `my-home-network` の配置に合わせる
+- [x] 1.2 取り込んだ内容を `my-home-network` の配置に合わせる
   - ApplicationSet の repoURL を GitHub の `my-home-network` にし、generator の path と除外を `gitops/apps/` 配下に直す
   - 古い複製の ApplicationSet 定義を削除し、定義を 1 か所にする
   - manifests 検査スクリプトの走査パスと除外パターンを `gitops/apps/` に直す
@@ -19,13 +19,13 @@
   - 完了状態: ローカルで manifests 検査スクリプト・`yamllint .`・`ansible-lint` がすべて成功する
   - _Requirements: 3.3, 4.1, 5.2_
 
-- [ ] 1.3 CI に manifests 検査ジョブを足す
+- [x] 1.3 CI に manifests 検査ジョブを足す
   - push と pull_request で、kubectl・helm・yq を用意して manifests 検査スクリプトを実行するジョブを足す
   - kustomize と Helm のレンダリング、Application 名の重複検出が、取り込み前の pre-commit hook と同じ範囲で行われるようにする
   - 完了状態: 意図的に壊したアプリを含めたローカルの一時ブランチで、検査スクリプトが失敗してアプリ名を出し、元に戻すと成功する
   - _Requirements: 3.1, 3.2, 3.4_
 
-- [ ] 1.4 公開前の検査をして push する
+- [x] 1.4 公開前の検査をして push する
   - 取り込み後の作業ツリーと未 push のコミットに `my-home-network` の gitleaks 設定(`--redact`)を掛け、0 件を確かめる。1 件以上なら push せず、ファイル名とルール名だけを報告して停止する
   - 平文の `kind: Secret` マニフェストが無いことを確かめる
   - main へ push し、CI の全ジョブと `secret-scan` の差分検査が成功することを確かめる
