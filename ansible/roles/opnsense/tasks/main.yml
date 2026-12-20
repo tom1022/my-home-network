@@ -1,0 +1,109 @@
+---
+# 事前確認 → 区分の検査 → (変更の有無を check mode で調べる) → 複写・予約 → stage → commit → 報告。
+# 変更が無ければ複写・予約・反映をしない (2 回目の適用が changed=0 になる)。check mode は変更の有無を調べる部分だけを行う。
+- name: 変更の一覧を空にする
+  ansible.builtin.set_fact:
+    opnsense_changed_items: []
+    opnsense_new_plugins: []
+
+- name: 事前確認
+  ansible.builtin.include_tasks:
+    file: preflight.yml
+
+- name: 区分の検査
+  ansible.builtin.include_tasks:
+    file: sections.yml
+
+# 何も書かない。失敗したらこの時点で止まる (書き込みが無いので戻しは要らない)
+- name: 変更の有無を調べる
+  check_mode: true
+  block:
+    - name: 変更の有無 | スクリプトの置き場所
+      ansible.builtin.file:
+        path: "{{ opnsense_system_check_dir }}"
+        state: directory
+        owner: root
+        group: wheel
+        mode: "0700"
+      check_mode: false
+      changed_when: false
+
+    - name: 変更の有無 | stage を check mode で行う
+      ansible.builtin.include_tasks:
+        file: "{{ item }}.yml"
+      loop: "{{ opnsense_stage_tasks }}"
+
+    # apply_system.yml は ansible_check_mode で保存するかを決めるが、task に check_mode: false を付けると
+    # その値が false になり、ここ (block の check_mode) では保存してしまう。差分だけを得る呼び出しはここに持つ
+    - name: 変更の有無 | システムの設定の差分を得るスクリプトを置く
+      ansible.builtin.copy:
+        src: opnsense_system.php
+        dest: "{{ opnsense_system_check_dir }}/opnsense_system.php"
+        owner: root
+        group: wheel
+        mode: "0700"
+      check_mode: false
+      changed_when: false
+
+    - name: 変更の有無 | システムの設定の差分を得る
+      ansible.builtin.command:
+        argv: [/usr/local/bin/php, "{{ opnsense_system_check_dir }}/opnsense_system.php", --check]
+        stdin: >-
+          {{ {'system': opnsense_system,
+              'isc_dhcp_disabled_interfaces': opnsense_isc_dhcp_disabled_interfaces} | to_json }}
+      check_mode: false
+      changed_when: false
+      register: opnsense_system_plan
+
+    - name: 変更の有無 | システムの設定の差分を記録する
+      ansible.builtin.set_fact:
+        opnsense_system_diff: "{{ (opnsense_system_plan.stdout | from_json).diff }}"
+        opnsense_changed_items: >-
+          {{ opnsense_changed_items +
+             (opnsense_system_plan.stdout | from_json).diff | dict2items | map('combine', {'section': 'system'}) | list }}
+
+# block の when は中の各 task で評価し直されるので、結果を消す前に真偽を固定する
+- name: 適用の要否を決める
+  ansible.builtin.set_fact:
+    opnsense_apply_needed: "{{ not ansible_check_mode and opnsense_changed_items | length > 0 }}"
+
+- name: 適用する
+  when: opnsense_apply_needed
+  block:
+    - name: 適用する | 検査の結果を消す
+      ansible.builtin.set_fact:
+        opnsense_changed_items: []
+        opnsense_new_plugins: []
+
+    - name: 適用する | 複写と戻しの予約
+      ansible.builtin.include_tasks:
+        file: commit.yml
+      vars:
+        opnsense_commit_phase: prepare
+
+    - name: 適用する | stage
+      block:
+        - name: 適用する | stage を順に行う
+          ansible.builtin.include_tasks:
+            file: "{{ item }}.yml"
+          loop: "{{ opnsense_stage_tasks }}"
+      rescue:
+        - name: 適用する | 適用前へ戻す
+          ansible.builtin.include_tasks:
+            file: restore.yml
+
+        - name: 適用する | stage の失敗で止まる
+          ansible.builtin.fail:
+            msg: >-
+              stage が失敗したので適用前へ戻した:
+              {{ ansible_failed_task.name | default('') }}: {{ ansible_failed_result.msg | default('') }}
+
+    - name: 適用する | 反映と確認
+      ansible.builtin.include_tasks:
+        file: commit.yml
+      vars:
+        opnsense_commit_phase: apply
+
+- name: 報告
+  ansible.builtin.include_tasks:
+    file: report.yml

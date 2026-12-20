@@ -1,0 +1,82 @@
+---
+# stage の失敗時に適用前の複写へ戻す。入力: 適用前の複写、opnsense_new_plugins (この実行で入れたプラグイン)。
+# 予約が発火済みなら reservation_cancel.yml が done を待つ。待てないときはそこで手動の復元手順を表示して fail する。
+- name: restore | 予約を取り消す
+  ansible.builtin.include_tasks:
+    file: reservation_cancel.yml
+
+# 予約の本体と同じ書き戻し。stage の途中で外部の事象により稼働中の設定へ載った分も、適用前から読み直す。
+- name: restore | 戻しの本体を同期で実行する
+  ansible.builtin.command: /bin/sh {{ opnsense_preapply_dir }}/opnsense_rollback.sh
+  changed_when: true
+
+- name: restore | この実行で入れたプラグインを外す
+  oxlorg.opnsense.package:
+    name: ["{{ item }}"]
+    action: remove
+  args: "{{ opnsense_stage_conn }}"
+  delegate_to: localhost
+  loop: "{{ opnsense_new_plugins | default([]) }}"
+
+- name: restore | 接続を張り直す
+  ansible.builtin.meta: reset_connection
+
+- name: restore | 戻した内容を複写と比べる
+  ansible.builtin.shell: |
+    set -o pipefail
+    d={{ opnsense_preapply_dir }}
+    rc=0
+    for p in rc.conf.local:/etc/rc.conf.local loader.conf.local:/boot/loader.conf.local mimugmail.conf:/usr/local/etc/pkg/repos/mimugmail.conf; do
+      n=${p%%:*}; t=${p##*:}
+      if [ -e "$d/$n.absent" ]; then
+        [ ! -e "$t" ] || { echo "$t は元に無かったのに残っている"; rc=1; }
+      else
+        cmp -s "$d/$n" "$t" || { echo "$t が複写と違う"; rc=1; }
+      fi
+    done
+    latest=$(ls -1t /conf/backup/config-*.xml | head -n 1)
+    cmp -s "$d/config.xml" "$latest" || { echo "/conf/backup の最新の世代が複写と違う"; rc=1; }
+    /usr/local/bin/php $d/opnsense_sections_compare.php $d/config.xml /conf/config.xml $d/managed_sections.txt || { echo "宣言する区分が複写と違う"; rc=1; }
+    exit $rc
+  register: opnsense_restore_compare
+  changed_when: false
+  failed_when: opnsense_restore_compare.rc != 0
+
+- name: restore | 事前確認の 3 区間が通る (workstation->opnsense:443)
+  ansible.builtin.wait_for:
+    host: "{{ opnsense_api_host }}"
+    port: "{{ opnsense_api_port }}"
+    timeout: 60
+  delegate_to: localhost
+  check_mode: false
+
+- name: restore | 事前確認の 3 区間が通る (opnsense api auth)
+  ansible.builtin.uri:
+    url: "https://{{ opnsense_api_host }}:{{ opnsense_api_port }}/api/core/firmware/status"
+    url_username: "{{ opnsense_api_key }}"
+    url_password: "{{ opnsense_api_secret }}"
+    force_basic_auth: true
+    validate_certs: "{{ opnsense_api_ssl_verify | bool }}"
+    ca_path: "{{ opnsense_api_ca_file | default(omit, true) }}"
+    status_code: 200
+    timeout: 15
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: restore | 事前確認の 3 区間が通る (workstation->opnsense:2222)
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: "{{ ansible_port | default(22) }}"
+    timeout: 60
+  delegate_to: localhost
+  check_mode: false
+
+- name: restore | 新しい SSH の接続で入れる
+  ansible.builtin.ping:
+
+- name: restore | 適用前の複写を消す
+  ansible.builtin.file:
+    path: "{{ opnsense_preapply_dir }}"
+    state: absent

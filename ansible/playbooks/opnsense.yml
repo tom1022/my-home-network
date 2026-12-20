@@ -1,0 +1,8 @@
+---
+# OPNsense の宣言の適用。site.yml に入れない (適用経路を切りうるため独立した入口にする)。
+# --check --diff は事前確認・区分の検査・差分の表示だけを行い、OPNsense に書かない。
+- name: Apply the OPNsense declaration
+  hosts: opnsense
+  gather_facts: false
+  roles:
+    - opnsense

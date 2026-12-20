@@ -44,4 +44,6 @@
 # argocd.yml (post-bootstrap, one-time Argo CD install),
 # fetch-kubeconfig.yml (local-machine utility),
 # setup_agent_storage.yml (disk provisioning via the storage_disk role, run
-# on demand, not on every site.yml pass).
+# on demand, not on every site.yml pass),
+# opnsense*.yml (OPNsense declaration: an apply can cut the management path,
+# so each one is run on its own and guards itself with a rollback reservation).

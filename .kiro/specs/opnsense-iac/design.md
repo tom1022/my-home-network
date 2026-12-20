@@ -212,6 +212,7 @@ sequenceDiagram
 - 複写の直後、stage の前に戻しを予約する (待ち時間は `opnsense_stage_rollback_seconds`、既定 900 秒)。stage の途中で作業機・tailnet のどれかが切れて `restore.yml` が届かなくても、予約が適用前の設定へ戻す。
 - stage のどれかが失敗したら `restore.yml` が予約を取り消し、`opnsense_rollback.sh` で適用前の複写を `/conf/config.xml` と 3 ファイルに戻して稼働中の設定を読み直し、この実行で入れたプラグインを外して止まる (4.2)。stage は `reload: false` で書くが、stage 中の PPPoE の再接続などで `rc.newwanip` が走ると、その時点の `config.xml` が pf・Unbound・sshd・Web GUI に載るため、書き戻しだけでなく読み直しも行う。
 - commit で予約した戻しは、管理経路の確認がすべて成功してから解除する。反映の途中や確認で失敗したら解除せずに失敗を報告し、120 秒後に OPNsense 自身が戻す (4.1)。
+- 適用の実行でも、事前確認の後にまず stage 群を check mode で走らせて変更の有無を調べ、変更が無ければ複写・予約・反映を行わずに終わる (予約の掛け外しは常に変更になるため、これが無いと 2 回目の `changed=0` を満たせない)。
 - check mode では事前確認だけを行い、複写・予約・反映を行わない。各モジュールが差分を返す (3.4)。例外として、`apply_system.yml` は `opnsense_system.php --check` を `check_mode: false` の `ansible.builtin.command` で実行して差分だけを得る (`command` は check mode では実行されないため)。
 
 ## Requirements Traceability

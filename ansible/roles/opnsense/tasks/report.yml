@@ -1,0 +1,121 @@
+---
+# 宣言外のものを表示するだけで削除しない (4.3)。check mode では changed になった宣言の要素ごとに
+# 実機の値と宣言の値を項目単位で並べる (多くのモジュールは check mode で diff の本文を返さないため)。
+- name: report | 未分類の区分
+  ansible.builtin.debug:
+    msg: >-
+      {{ ('未分類の区分: ' ~ (opnsense_unclassified_sections | join(', ')))
+         if opnsense_unclassified_sections | default([]) else '未分類の区分: 0 件' }}
+
+# 要素の section から list の target への対応。照合キーは alias・user が name、unbound_host が
+# hostname・domain・record_type、他は description。
+- name: report | 差分を並べる対象を決める
+  ansible.builtin.set_fact:
+    opnsense_report_targets: >-
+      {{ opnsense_changed_items | map(attribute='section')
+         | select('in', ['alias', 'rule', 'nat_destination', 'nat_source', 'unbound_host', 'dnsmasq_range',
+                         'dnsmasq_option', 'dnsmasq_general', 'unbound_general', 'user'])
+         | unique | list if ansible_check_mode else [] }}
+
+- name: report | 実機の一覧を読む
+  oxlorg.opnsense.list:
+    target: "{{ item }}"
+  args: "{{ opnsense_stage_conn }}"
+  delegate_to: localhost
+  check_mode: false
+  loop: "{{ ['rule', 'alias', 'unbound_host'] + (opnsense_report_targets | difference(['rule', 'alias', 'unbound_host'])) }}"
+  register: opnsense_report_live
+
+- name: report | 宣言外のものを求める
+  ansible.builtin.set_fact:
+    opnsense_report_undeclared:
+      rule: >-
+        {{ opnsense_report_live.results[0].data
+           | rejectattr('description', 'in', opnsense_filter_rules | map(attribute='description') | list)
+           | map(attribute='description') | list }}
+      alias: >-
+        {{ opnsense_report_live.results[1].data
+           | rejectattr('name', 'in', (opnsense_aliases | map(attribute='name') | list) + opnsense_unmanaged_ignore)
+           | map(attribute='name') | list }}
+      host_override: >-
+        {%- set declared = [] -%}
+        {%- for o in opnsense_unbound_host_overrides -%}
+        {%- set _ = declared.append(o.hostname ~ '|' ~ o.domain ~ '|' ~ o.record_type) -%}
+        {%- endfor -%}
+        {%- set out = [] -%}
+        {%- for h in opnsense_report_live.results[2].data -%}
+        {%- set k = h.hostname ~ '|' ~ h.domain ~ '|' ~ h.record_type -%}
+        {%- if k not in declared %}{% set _ = out.append(k) %}{% endif -%}
+        {%- endfor -%}
+        {{ out }}
+      route: "{{ opnsense_undeclared_tailscale_subnets | default([]) | map(attribute='subnet') | list }}"
+
+- name: report | 宣言外の規則・エイリアス・host override・ルート (削除しない)
+  ansible.builtin.debug:
+    msg: "{{ opnsense_report_undeclared }}"
+
+# 値の表し方をそろえて比べる: 真偽値は 1/0、一覧は昇順に , で結ぶ、選択式 ({値: {value, selected}}) は選択中のキー。
+- name: report | 変更のあった要素の実機の値と宣言の値を項目単位で並べる
+  when: ansible_check_mode
+  vars:
+    _pairs: >-
+      {%- set out = [] -%}
+      {%- set tmap = {} -%}
+      {%- for r in opnsense_report_live.results -%}{%- set _ = tmap.update({r.item: r.data}) -%}{%- endfor -%}
+      {%- for it in opnsense_changed_items -%}
+      {%- set sec = it.section -%}
+      {%- if sec in opnsense_report_targets -%}
+        {%- set rows = tmap[sec] if tmap[sec] is sequence else [tmap[sec]] -%}
+        {%- if sec in ['alias', 'user'] -%}{%- set ident = it.name -%}
+        {%- elif sec == 'unbound_host' -%}{%- set ident = it.hostname ~ '/' ~ it.domain ~ '/' ~ it.record_type -%}
+        {%- elif sec in ['dnsmasq_general', 'unbound_general'] -%}{%- set ident = sec -%}
+        {%- else -%}{%- set ident = it.description -%}{%- endif -%}
+        {%- set want = it.declared if sec in ['dnsmasq_general', 'unbound_general'] else it -%}
+        {%- set live = {} -%}
+        {%- for row in rows -%}
+          {%- if sec in ['alias', 'user'] and row.name == it.name -%}{%- set _ = live.update(row) -%}
+          {%- elif sec == 'unbound_host' and row.hostname == it.hostname and row.domain == it.domain
+                   and row.record_type == it.record_type -%}{%- set _ = live.update(row) -%}
+          {%- elif sec in ['dnsmasq_general', 'unbound_general'] -%}{%- set _ = live.update(row) -%}
+          {%- elif sec not in ['alias', 'user', 'unbound_host'] and row.description == it.description -%}{%- set _ = live.update(row) -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- set fields = [] -%}
+        {%- for k, v in want.items() if k not in ['section', 'state', 'match_fields', 'reload'] -%}
+          {%- set lk = 'privilege' if (sec == 'user' and k == 'privileges') else k -%}
+          {%- set d = v -%}
+          {%- if d is mapping -%}{%- set dn = d | dict2items | map(attribute='key') | sort | join(',') -%}
+          {%- elif d is sequence and d is not string -%}{%- set dn = d | map('string') | sort | join(',') -%}
+          {%- elif d is sameas true -%}{%- set dn = '1' -%}
+          {%- elif d is sameas false -%}{%- set dn = '0' -%}
+          {%- else -%}{%- set dn = d | string -%}{%- endif -%}
+          {%- if lk not in live -%}{%- set ln = '(実機に無い)' -%}
+          {%- else -%}
+            {%- set a = live[lk] -%}
+            {%- if a is mapping -%}
+              {%- set ln = a | dict2items | selectattr('value.selected', 'in', [1, '1', true]) | map(attribute='key') | sort | join(',') -%}
+            {%- elif a is sequence and a is not string -%}{%- set ln = a | map('string') | sort | join(',') -%}
+            {%- elif a is sameas true -%}{%- set ln = '1' -%}
+            {%- elif a is sameas false -%}{%- set ln = '0' -%}
+            {%- else -%}{%- set ln = a | string -%}{%- endif -%}
+          {%- endif -%}
+          {%- if ln != dn -%}{%- set _ = fields.append(k ~ ': 実機=' ~ ln ~ ' / 宣言=' ~ dn) -%}{%- endif -%}
+        {%- endfor -%}
+        {%- set _ = out.append(sec ~ ' ' ~ ident ~ (' (実機に無い)' if not live else '') ~ ' | ' ~ (fields | join(' ; '))) -%}
+      {%- elif sec == 'services' -%}
+        {%- set _ = out.append(sec ~ ' ' ~ it.name ~ ' | 実機=' ~ it.before ~ ' / 宣言=' ~ it.after) -%}
+      {%- elif sec in ['tailscale_subnet_add', 'tailscale_subnet_set'] -%}
+        {%- set _ = out.append(sec ~ ' ' ~ it.subnet ~ ' | 実機=' ~ (it.before | default('(実機に無い)')) ~ ' / 宣言=' ~ (it.after | default(it))) -%}
+      {%- elif sec == 'system' -%}
+        {%- set _ = out.append('system ' ~ it.key ~ ' | ' ~ it.value) -%}
+      {%- elif sec == 'package' -%}
+        {%- set _ = out.append('package ' ~ it.name ~ ' | ' ~ (it.state | default('present'))) -%}
+      {%- elif sec == 'file' -%}
+        {%- set _ = out.append('file ' ~ it.dest ~ ' | 内容が宣言と違う') -%}
+      {%- else -%}
+        {%- set _ = out.append(sec ~ ' ' ~ (it | to_json)) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ out | to_json }}
+  ansible.builtin.debug:
+    msg: "{{ _pairs | from_json }}"

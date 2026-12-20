@@ -35,3 +35,24 @@ opnsense_stage_conn:
 opnsense_system_check_dir: /tmp/opnsense-iac-check
 # true のとき webgui/openssh の再起動をここで起動せず opnsense_system_deferred に残す (commit が 3b の切り離しにまとめる)
 opnsense_system_defer_restarts: false
+
+# commit / restore
+opnsense_stage_rollback_seconds: 900
+opnsense_rollback_seconds: 120
+# 検証専用: 管理経路の確認を意図的に失敗させる
+opnsense_commit_force_fail: false
+# P2' 用: 確認に成功しても適用前の複写を消さない
+opnsense_keep_preapply: false
+# 手順 4 の <WS> (作業機の tailnet のアドレス)。VM の検証では host-only のアドレスで上書きする
+opnsense_workstation_addr: "{{ lookup('ansible.builtin.pipe', 'tailscale ip -4') | trim }}"
+# 手順 1 の OPNsense の外の控えを取る console-pi と、手順 4 (c) の発信元。空なら控えは取らない
+opnsense_external_backup_host: console-pi
+opnsense_console_host: console-pi
+opnsense_stage_tasks:
+  - stage_packages
+  - stage_accounts
+  - stage_files
+  - stage_firewall
+  - stage_unbound
+  - stage_services
+  - stage_dhcp

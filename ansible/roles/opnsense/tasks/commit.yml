@@ -1,0 +1,271 @@
+---
+# 入力: opnsense_commit_phase = prepare (複写・控え・stage 用の予約) | apply (反映・確認・予約の解除)。
+# apply の途中で失敗したら予約を解除せずに fail し、OPNsense 自身が戻す。
+- name: commit | 複写と予約 (stage の前)
+  when: opnsense_commit_phase == 'prepare'
+  block:
+    - name: commit | 時刻を記録する
+      ansible.builtin.set_fact:
+        opnsense_ts: "{{ {'prepare': now().timestamp()} }}"
+
+    # 複写の時点で無かったファイルは <名前>.absent の目印にする。opnsense_rollback.sh が stage の作ったファイルを消すため。
+    - name: commit | 複写を取る (config.xml と 3 ファイル)
+      ansible.builtin.shell: |
+        set -e
+        d={{ opnsense_preapply_dir }}
+        mkdir -p $d
+        chmod 0700 $d
+        cp -p /conf/config.xml $d/config.xml
+        for p in /etc/rc.conf.local:rc.conf.local /boot/loader.conf.local:loader.conf.local /usr/local/etc/pkg/repos/mimugmail.conf:mimugmail.conf; do
+          if [ -e "${p%%:*}" ]; then cp -p "${p%%:*}" "$d/${p##*:}"; else touch "$d/${p##*:}.absent"; fi
+        done
+      changed_when: true
+
+    - name: commit | OPNsense の外の控えを取る
+      ansible.builtin.systemd:
+        name: opnsense-config-backup.service
+        state: started
+      delegate_to: "{{ opnsense_external_backup_host | default(inventory_hostname, true) }}"
+      when: opnsense_external_backup_host | length > 0
+      # AdGuardHome.yaml の取得だけが失敗しても止めない。config.xml の控えは下で確かめる
+      failed_when: false
+
+    - name: commit | 控えの config.xml を探す
+      ansible.builtin.find:
+        paths: /var/backups/opnsense-config
+        patterns: "config-*.xml"
+      delegate_to: "{{ opnsense_external_backup_host | default(inventory_hostname, true) }}"
+      when: opnsense_external_backup_host | length > 0
+      register: opnsense_external_backup
+
+    - name: commit | 控えが無ければ止まる
+      ansible.builtin.fail:
+        msg: "{{ opnsense_external_backup_host }} に config.xml の控えが無い。stage の前なので OPNsense へ書き込みはしていない"
+      when: opnsense_external_backup_host | length > 0 and opnsense_external_backup.files | length == 0
+
+    - name: commit | 予約を掛ける (stage の間の戻し)
+      ansible.builtin.include_tasks:
+        file: reservation_arm.yml
+      vars:
+        opnsense_reservation_seconds: "{{ opnsense_stage_rollback_seconds }}"
+
+- name: commit | 反映と確認
+  when: opnsense_commit_phase == 'apply'
+  vars:
+    # Tailscale の再起動は適用経路を切るので、webgui/openssh の再起動もこの切り離しにまとめる
+    opnsense_commit_detach: "{{ (opnsense_changed_rc_conf_local | default(false)) or (opnsense_changed_tailscale | default(false)) }}"
+  block:
+    - name: commit | 反映の直前に予約を掛け直す
+      ansible.builtin.include_tasks:
+        file: reservation_rearm.yml
+      vars:
+        opnsense_reservation_seconds: "{{ opnsense_rollback_seconds }}"
+
+    # stage が待ち時間を超えて予約が発火していたら、発火の後に書いた分が config.xml に残るので戻して止まる
+    - name: commit | 予約が発火済みなら戻して止まる
+      when: opnsense_reservation_state == 'fired_done'
+      block:
+        - name: commit | 適用前へ戻す
+          ansible.builtin.include_tasks:
+            file: restore.yml
+        - name: commit | 止まる
+          ansible.builtin.fail:
+            msg: stage の間に戻しの予約が発火したので、適用前へ戻して止まった
+
+    - name: commit | 時刻を記録する (反映の開始)
+      ansible.builtin.set_fact:
+        opnsense_ts: "{{ opnsense_ts | combine({'rearm1': now().timestamp()}) }}"
+
+    - name: commit | 反映する (alias・rule・NAT・Unbound・dnsmasq のうち変更のあった対象)
+      oxlorg.opnsense.reload:
+        target: "{{ item.target }}"
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      loop:
+        - {target: alias, run: "{{ opnsense_changed_alias | default(false) }}"}
+        - {target: rule, run: "{{ opnsense_changed_rule | default(false) }}"}
+        - {target: nat_destination, run: "{{ opnsense_changed_nat_destination | default(false) }}"}
+        - {target: nat_source, run: "{{ opnsense_changed_nat_source | default(false) }}"}
+        - {target: unbound, run: "{{ (opnsense_changed_unbound | default(false)) or (opnsense_changed_unbound_general | default(false)) }}"}
+        - {target: dnsmasq, run: "{{ opnsense_changed_dnsmasq | default(false) }}"}
+      loop_control:
+        label: "{{ item.target }}"
+      when: item.run | bool
+
+    - name: commit | サービスを reconfigure する (node_exporter・Hostwatch)
+      oxlorg.opnsense.raw:
+        module: "{{ item.module }}"
+        controller: service
+        command: reconfigure
+        action: post
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      loop:
+        - {module: nodeexporter, run: "{{ opnsense_changed_node_exporter | default(false) }}"}
+        - {module: hostdiscovery, run: "{{ opnsense_changed_hostwatch | default(false) }}"}
+      loop_control:
+        label: "{{ item.module }}"
+      when: item.run | bool
+
+    - name: commit | 時刻を記録する (手順 3 の反映の終わり)
+      ansible.builtin.set_fact:
+        opnsense_ts: "{{ opnsense_ts | combine({'reload': now().timestamp()}) }}"
+
+    - name: commit | システムの設定を適用する
+      ansible.builtin.include_tasks:
+        file: apply_system.yml
+      vars:
+        opnsense_system_defer_restarts: "{{ opnsense_commit_detach }}"
+
+    - name: commit | 時刻を記録する (手順 3a の終わり)
+      ansible.builtin.set_fact:
+        opnsense_ts: "{{ opnsense_ts | combine({'system': now().timestamp()}) }}"
+
+    - name: commit | Tailscale の再起動を切り離して起動する
+      ansible.builtin.command:
+        argv:
+          - /usr/sbin/daemon
+          - -f
+          - /bin/sh
+          - -c
+          - >-
+            sleep 2;
+            /usr/local/sbin/configctl template reload OPNsense/Tailscale;
+            /usr/local/sbin/configctl tailscale restart;
+            {% for c in opnsense_system_deferred | default([]) %}/usr/local/sbin/configctl {{ c }}; {% endfor %}
+            /sbin/pfctl -k {{ opnsense_workstation_addr }};
+            /sbin/pfctl -k 0.0.0.0/0 -k {{ opnsense_workstation_addr }}
+      when: opnsense_commit_detach | bool
+      changed_when: true
+
+    - name: commit | 再起動を待って接続を張り直す
+      when: opnsense_commit_detach | bool
+      block:
+        - name: commit | 待つ
+          ansible.builtin.pause:
+            seconds: 30
+        - name: commit | 接続を張り直す
+          ansible.builtin.meta: reset_connection
+
+    - name: commit | 時刻を記録する (手順 3b の終わり)
+      ansible.builtin.set_fact:
+        opnsense_ts: "{{ opnsense_ts | combine({'tailscale': now().timestamp()}) }}"
+
+    # 手順 3〜3b に使った時間を確認の待ち時間から差し引かないため
+    - name: commit | 新しい接続で予約を掛け直す
+      ansible.builtin.include_tasks:
+        file: reservation_rearm.yml
+      vars:
+        opnsense_reservation_seconds: "{{ opnsense_rollback_seconds }}"
+
+    - name: commit | 予約が掛け直せなかったら止まる
+      ansible.builtin.fail:
+        msg: 掛け直しの前に予約が発火済みになった。復元を確かめる
+      when: opnsense_reservation_state != 'armed'
+
+    - name: commit | 時刻を記録する (確認の開始)
+      ansible.builtin.set_fact:
+        opnsense_ts: "{{ opnsense_ts | combine({'rearm2': now().timestamp()}) }}"
+
+    - name: commit | 管理経路の確認
+      block:
+        # pf の reload は既存の状態を残すので、作業機の状態を消して新しい経路で確かめる。
+        # Ansible 自身の SSH もこの状態の 1 つなので、切り離して起動する。3b を走らせたときは 3b が既に消している
+        - name: commit | 作業機の状態を消す処理を切り離して起動する
+          ansible.builtin.command:
+            argv:
+              - /usr/sbin/daemon
+              - -f
+              - /bin/sh
+              - -c
+              - "sleep 2; /sbin/pfctl -k {{ opnsense_workstation_addr }}; /sbin/pfctl -k 0.0.0.0/0 -k {{ opnsense_workstation_addr }}"
+          when: not (opnsense_commit_detach | bool)
+          changed_when: true
+
+        - name: commit | 状態の消去を待って接続を張り直す
+          when: not (opnsense_commit_detach | bool)
+          block:
+            - name: commit | 待つ
+              ansible.builtin.pause:
+                seconds: 5
+            - name: commit | 接続を張り直す
+              ansible.builtin.meta: reset_connection
+
+        - name: commit | (a) 新しい SSH で入れる
+          ansible.builtin.command:
+            cmd: >-
+              ssh -o ControlPath=none -o ControlMaster=no -o BatchMode=yes -o ConnectTimeout=10
+              {{ ansible_ssh_common_args | default('') }}
+              {{ ('-i ' ~ ansible_ssh_private_key_file) if ansible_ssh_private_key_file is defined else '' }}
+              -p {{ ansible_port }} {{ ansible_user }}@{{ ansible_host }} true
+          delegate_to: localhost
+          changed_when: false
+
+        - name: commit | (b) 新しい接続で API の一覧が取れる
+          oxlorg.opnsense.list:
+            target: alias
+          args: "{{ opnsense_stage_conn }}"
+          delegate_to: localhost
+          check_mode: false
+          register: opnsense_commit_list
+
+        # 新しい pf の状態と outbound NAT を通るので、既存の状態に隠れる WAN 側の規則・nat_source の誤りを検出する
+        - name: commit | (c) console-pi から新しい接続で外部へ HTTPS が通る
+          ansible.builtin.command:
+            argv: [curl, -sS, -o, /dev/null, --max-time, "15", -w, "%{http_code}", "{{ item.url }}"]
+          delegate_to: "{{ opnsense_console_host }}"
+          loop: "{{ opnsense_verify_checks | selectattr('from', 'defined') | selectattr('from', 'eq', opnsense_console_host)
+                    | selectattr('type', 'defined') | selectattr('type', 'eq', 'https')
+                    | selectattr('url', 'defined') | selectattr('url', 'match', '^https://(?!127[.]|localhost)') | list }}"
+          loop_control:
+            label: "{{ item.url }}"
+          changed_when: false
+          register: opnsense_commit_https
+          failed_when: opnsense_commit_https.rc != 0 or opnsense_commit_https.stdout == '000'
+
+        - name: commit | (c) の項目が無ければ失敗とする
+          ansible.builtin.assert:
+            that: opnsense_commit_https.results | length > 0
+            fail_msg: opnsense_verify_checks に {{ opnsense_console_host }} の外部 HTTPS の項目が無い
+            quiet: true
+
+        - name: commit | 確認を意図的に失敗させる (検証専用)
+          ansible.builtin.fail:
+            msg: opnsense_commit_force_fail により確認を失敗させた
+          when: opnsense_commit_force_fail | bool
+
+        - name: commit | 時刻を記録する (確認の終わり)
+          ansible.builtin.set_fact:
+            opnsense_ts: "{{ opnsense_ts | combine({'verify': now().timestamp()}) }}"
+      rescue:
+        - name: commit | 確認に失敗した
+          ansible.builtin.fail:
+            msg: >-
+              管理経路の確認に失敗した。予約を解除しない。{{ opnsense_rollback_seconds }} 秒以内に OPNsense が適用前へ戻す。
+              戻った後に preflight が通ることを確かめる。失敗した確認: {{ ansible_failed_result.msg | default('') }}
+
+    - name: commit | 予約を取り消す
+      ansible.builtin.include_tasks:
+        file: reservation_cancel.yml
+
+    - name: commit | 取り消しの前に予約が発火していたら失敗とする
+      ansible.builtin.fail:
+        msg: 確認の間に予約が発火して戻しが走った。設定は適用前に戻っている
+      when: opnsense_reservation_state == 'fired_done'
+
+    - name: commit | 適用前の複写を消す
+      ansible.builtin.file:
+        path: "{{ opnsense_preapply_dir }}"
+        state: absent
+      when: not (opnsense_keep_preapply | bool)
+
+    - name: commit | 各手順の所要時間 (秒) を表示する
+      ansible.builtin.debug:
+        msg:
+          - "複写から手順 2 の掛け直しまで (stage を含む): {{ (opnsense_ts.rearm1 - opnsense_ts.prepare) | round(1) }}"
+          - "反映 (手順 3): {{ (opnsense_ts.reload - opnsense_ts.rearm1) | round(1) }}"
+          - "システムの設定 (手順 3a): {{ (opnsense_ts.system - opnsense_ts.reload) | round(1) }}"
+          - "Tailscale の再起動 (手順 3b): {{ (opnsense_ts.tailscale - opnsense_ts.system) | round(1) }}"
+          - "予約の掛け直し (手順 3c): {{ (opnsense_ts.rearm2 - opnsense_ts.tailscale) | round(1) }}"
+          - "確認 (手順 4): {{ (opnsense_ts.verify - opnsense_ts.rearm2) | round(1) }}"
+          - "手順 3〜3b の合計: {{ (opnsense_ts.tailscale - opnsense_ts.rearm1) | round(1) }}"
