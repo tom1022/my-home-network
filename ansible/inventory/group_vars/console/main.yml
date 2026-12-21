@@ -184,7 +184,9 @@ gatus_endpoints:
       query-type: "A"
     conditions:
       - "[BODY] == {{ mgmt_endpoints.pbs.fqdns[0].address }}"
-    description: "OPNsense の host override (opnsense_unbound_host_overrides が mgmt_endpoints から導く)。消えると名前は公開ワイルドカードに解決され、名前で接続する経路 (PVE から PBS へのバックアップ等) が TLS の名前不一致で止まる。期限監視は検知できない"
+    description: "OPNsense の host override (opnsense_unbound_host_overrides が mgmt_endpoints から導く)。
+      消えると名前は公開ワイルドカードに解決され、名前で接続する経路 (PVE から PBS へのバックアップ等) が
+      TLS の名前不一致で止まる。期限監視は検知できない"
   - name: opnsense
     url: "https://{{ mgmt_endpoints.opnsense.fqdns[1].name }}/"
     conditions:

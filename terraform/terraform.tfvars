@@ -1,6 +1,6 @@
 # 非機密の構成値はこのファイルで管理します。
 
-# TF_VAR_proxmox_api_url (Infisical) は IP のため、tfvars で名前に上書きする。
+# 接続先は秘密ではないため Infisical ではなくここで宣言する。
 proxmox_api_url = "https://hp-z440.mgmt.fickledev.com:8006/"
 
 gateway     = "192.168.1.1"
