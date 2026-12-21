@@ -29,9 +29,12 @@
       - "{{ mgmt_cert_contact_email }}"
       - --directory
       - "{{ mgmt_cert_acme_directory }}"
+    # 規約同意と外部アカウント紐付け (EAB) の 2 問を対話で尋ねるため、stdin で y (同意) と n (EAB 不使用) を渡す。
+    stdin: "y\nn"
+  changed_when: true
   when: pbs_acme_account_name not in (pbs_acme_accounts_cmd.stdout | from_json | map(attribute='name') | list)
 
-# plugin config の data は base64。plugin set は data の差分比較ができないため、読み取って比較する。
+# plugin config の data は平文で返り、plugin set は base64 を受け取る。差分比較ができないため、読み取って比較する。
 - name: Read PBS ACME plugins
   ansible.builtin.command: proxmox-backup-manager acme plugin list --output-format json
   register: pbs_acme_plugins_cmd
@@ -60,7 +63,7 @@
     pbs_acme_plugin_stale: >-
       {{
         not pbs_acme_plugin_exists
-        or (pbs_acme_plugin_cmd.stdout | from_json).data | default('') | b64decode | trim
+        or (pbs_acme_plugin_cmd.stdout | from_json).data | default('') | trim
            != pbs_acme_plugin_data | trim
         or (pbs_acme_plugin_cmd.stdout | from_json).api | default('') != pbs_acme_dns_api
       }}
@@ -91,6 +94,7 @@
       - --data
       - "{{ pbs_acme_data_path }}"
   no_log: true
+  changed_when: true
   when:
     - pbs_acme_plugin_stale
     - not pbs_acme_plugin_exists
@@ -108,6 +112,7 @@
       - --data
       - "{{ pbs_acme_plugin_data | b64encode }}"
   no_log: true
+  changed_when: true
   when:
     - pbs_acme_plugin_stale
     - pbs_acme_plugin_exists
@@ -134,6 +139,7 @@
       - "account={{ pbs_acme_account_name }}"
       - --acmedomain0
       - "domain={{ pbs_acme_domain }},plugin={{ pbs_acme_plugin_id }}"
+  changed_when: true
   when: >-
     (pbs_acme_node_cmd.stdout | from_json).acme | default('') != 'account=' ~ pbs_acme_account_name
     or (pbs_acme_node_cmd.stdout | from_json).acmedomain0 | default('')
@@ -145,7 +151,9 @@
   changed_when: false
   check_mode: false
 
-# 発行は proxy.pem を置き換え、proxmox-backup-proxy を再読込する。
+# 発行は proxy.pem を置き換え、proxmox-backup-proxy を再読込する。--force が無いと、
+# 自己署名証明書の有効期限が遠いため「更新不要」として何もせず成功を返す。
 - name: Order PBS ACME certificate when not yet issued by Let's Encrypt
-  ansible.builtin.command: proxmox-backup-manager acme cert order
+  ansible.builtin.command: proxmox-backup-manager acme cert order --force
+  changed_when: true
   when: "\"Let's Encrypt\" not in pbs_acme_issuer_cmd.stdout"

@@ -485,6 +485,7 @@ MgmtEndpoint:
 - 名前解決への依存: console-pi の控えと Gatus は、名前で接続するため AdGuard / Unbound に依存する。Caddy だけは upstream を IP のままにして、AdGuard が壊れたときに直す経路を名前解決から切り離す既存の方針を保つ。控えと Gatus は直す経路ではない。また、DNS の障害は ExpiryMonitoring の DNS チェックで区別できる。そのため、この依存を受け入れる。opnsense-iac の戻しは、適用前に機器上で複製した config.xml を使い、console-pi の控えには依存しない。
 - 接続先の名前はすべてリポジトリに書き、Infisical から外す。秘密ではないため。使われなくなった Infisical のキー (`TF_VAR_proxmox_api_url`、`PROXMOX_API_HOST`、`PROXMOX_PBS_FINGERPRINT`) は削除する。削除は本番のシークレットの削除なので、実装時に事前承認を取る。
 - `fingerprint` の削除方法 (実測・ソースで確定): `PUT /api2/json/storage/pbs-zfs-pool` に `delete=fingerprint` を送る。`fingerprint` の schema は 32 バイトの 16 進表記の正規表現で、空文字は受け付けない。`proxmox_backup` role は、fingerprint の assert を外し、`community.proxmox.proxmox_storage` には fingerprint を渡さず、既存の同期タスク (GET と比較して PUT) を「GET の結果に fingerprint があれば `delete=fingerprint` を PUT する」に置き換える (`proxmox_storage` は既存ストレージを更新しないため)。
+- `server` は PBS ストレージの作成後に変更できない (`PUT` が schema で拒否する)。IP を指す既存のストレージは、`proxmox_backup` role が DELETE (PVE の設定のみ、PBS のデータは残る) してから名前で再作成する。PBS の証明書を替えてから 4.4 を適用するまでの間、ストレージは fingerprint の不一致で一時的に inactive になる。
 - fingerprint を外した後の検証: PVE の API 経路 (`PVE::APIClient::LWP`) は固定の指紋が無いとホスト名検証とシステムの信頼ストアで検証する。バックアップの経路 (proxmox-backup-client) の `PBS_FINGERPRINT` は「システムの CA 証明書で検証できない場合にだけ使われる」(PBS 4.2 のドキュメント)。したがって、Let's Encrypt の証明書なら fingerprint 無しで検証が通る。
 
 **Contracts**: State [x]

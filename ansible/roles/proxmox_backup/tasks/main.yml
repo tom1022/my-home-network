@@ -97,6 +97,36 @@
 # API calls; it has to be done via `pveum acl modify/delete` as root over SSH. This role only
 # keeps the target role definition itself idempotent.
 
+# `server` is fixed once a PBS storage is created (PUT rejects it), and proxmox_storage never
+# updates an existing storage. A storage that still points at the PBS IP is therefore removed here
+# (configuration only, the PBS datastore is untouched) and recreated below with the name.
+- name: Read current PBS storage server
+  ansible.builtin.uri:
+    url: "https://{{ proxmox_backup_api_host }}:8006/api2/json/storage/{{ proxmox_backup_pbs_storage_name }}"
+    method: GET
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_backup_api_token_identifier }}={{ proxmox_backup_api_token_secret }}"
+    validate_certs: "{{ proxmox_backup_api_validate_certs }}"
+    status_code: [200, 500]
+    return_content: true
+  register: proxmox_backup_pbs_server_probe
+  changed_when: false
+  no_log: "{{ proxmox_backup_sensitive_no_log | bool }}"
+
+- name: Remove PBS storage that points at a different server
+  ansible.builtin.uri:
+    url: "https://{{ proxmox_backup_api_host }}:8006/api2/json/storage/{{ proxmox_backup_pbs_storage_name }}"
+    method: DELETE
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_backup_api_token_identifier }}={{ proxmox_backup_api_token_secret }}"
+    validate_certs: "{{ proxmox_backup_api_validate_certs }}"
+    status_code: 200
+  when:
+    - proxmox_backup_pbs_server_probe.status == 200
+    - proxmox_backup_pbs_server_probe.json.data.server != proxmox_backup_pbs_server
+  changed_when: true
+  no_log: "{{ proxmox_backup_sensitive_no_log | bool }}"
+
 - name: Ensure Proxmox VE can use PBS storage via API
   community.proxmox.proxmox_storage:
     api_host: "{{ proxmox_backup_api_host }}"

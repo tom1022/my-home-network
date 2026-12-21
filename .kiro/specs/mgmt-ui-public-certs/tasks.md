@@ -16,7 +16,7 @@
   - 完了状態: `infisical run` の子プロセスでキーが空でないこと (値は出力しない) と、トークンの権限が DNS 編集・単一ゾーンであることを Cloudflare の検証 API で確認できる
   - _Requirements: 3.4, 6.1, 6.2_
 
-- [ ] 2. PVE・PBS・TrueNAS の ACME と初回発行
+- [x] 2. PVE・PBS・TrueNAS の ACME と初回発行
 - [x] 2.1 (P) PVE クラスタの ACME を宣言し 3 ノードで発行する
   - クラスタ共通の ACME アカウントと Cloudflare の DNS プラグインを宣言し、ノードごとに一覧の名前をドメインとして登録して初回発行する新しい role と薄い playbook を作る。ACME API は root@pam のトークンを拒否するため、SSH でノード上の pvesh / pvenode を実行する。、全体の playbook で PBS ストレージの設定より前に取り込む
   - 更新は製品の日次ジョブに任せ、role は期限による再発行をしない
@@ -24,7 +24,7 @@
   - _Requirements: 1.1, 1.3, 3.1, 4.1, 4.2, 4.3_
   - _Boundary: PveAcme_
 
-- [ ] 2.2 PBS の ACME を宣言し発行する
+- [x] 2.2 PBS の ACME を宣言し発行する
   - 3.1 の後に行い、続けて 4.4 を適用する。PVE の PBS ストレージが IP 接続で旧証明書の fingerprint を固定しており、発行だけを先に行うと接続が切れる見込みのため
   - 既存の PBS の role に、ACME アカウント・DNS プラグイン・ノードのドメインを JSON で読んで差分があるときだけ設定する手順を足す
   - 初回発行は、現在の証明書の発行者が Let's Encrypt でないときだけ行う
@@ -87,7 +87,7 @@
   - _Depends: 2.3, 3.1_
   - _Boundary: ClientTrust (terraform-truenas)_
 
-- [ ] 4.4 (P) Ansible の PVE API と PBS ストレージを名前と検証付きにする
+- [x] 4.4 (P) Ansible の PVE API と PBS ストレージを名前と検証付きにする
   - PVE API の接続先を一覧の hp-z440 の名前に替え、PBS ストレージの設定の role で検証を有効にする
   - PBS ストレージのサーバーを PBS の名前に替える。fingerprint の検査を外し、作成時に渡さず、既存の同期手順を「現在値に fingerprint があれば削除の指定を送る」に置き換える
   - 完了状態: 再適用が 2 回目で changed 0、PVE の PBS ストレージの設定に fingerprint が無くサーバーが名前、3 ノードでストレージが有効、PBS への手動バックアップ 1 件が成功する
