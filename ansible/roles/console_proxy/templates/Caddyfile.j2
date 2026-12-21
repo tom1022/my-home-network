@@ -33,9 +33,14 @@ http://:{{ target.caddy_port }} {
 		# 平文で書かない。
 		header_up Authorization "Basic {$ADGUARD_BASIC_AUTH}"
 {% endif %}
-{% if target.tls_insecure %}
+{% if target.tls_insecure or target.tls_server_name is defined %}
 		transport http {
+{% if target.tls_server_name is defined %}
+			tls_server_name {{ target.tls_server_name }}
+{% endif %}
+{% if target.tls_insecure %}
 			tls_insecure_skip_verify
+{% endif %}
 		}
 {% endif %}
 	}

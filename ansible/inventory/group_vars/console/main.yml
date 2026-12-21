@@ -13,11 +13,14 @@ console_proxy_targets:
     service_name: opnsense-admin
     public_hostname: osr
     upstream: "https://192.168.10.1:443"
-    tls_insecure: true
+    tls_insecure: false
+    # upstream は IP のまま (名前解決に依存させない)。証明書の名前は IP と一致しないため、
+    # TLS の検証で使う名前だけを指定する。
+    tls_server_name: "{{ mgmt_endpoints.opnsense.fqdns[1].name }}"
     # OPNsense の Web UI はセッションベースのフォームログイン専用で
     # Authorization: Basic を受け付けないため、代理ログインを行わず手動ログインのまま残す。
     auth_mode: none
-    description: "ルータの管理画面。自己署名証明書のため tls_insecure が要る"
+    description: "ルータの管理画面。upstream は IP のまま、証明書は tls_server_name で検証する"
   - name: adguard
     caddy_port: 8082
     service_name: adguard
@@ -175,9 +178,7 @@ gatus_endpoints:
       - "[DNS_RCODE] == NOERROR"
     description: "OPNsense の host override (group_vars/opnsense の opnsense_unbound_host_overrides で宣言)。壊れると経路1のKanidm認証が成立しない"
   - name: opnsense
-    url: "https://192.168.10.1/"
-    client:
-      insecure: true
+    url: "https://{{ mgmt_endpoints.opnsense.fqdns[1].name }}/"
     conditions:
       - "[STATUS] == 200"
     description: "Beszel の agent を置かない対象 (FreeBSD)。到達不能を見る担い手が他に無い"
