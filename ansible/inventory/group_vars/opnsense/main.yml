@@ -274,7 +274,6 @@ opnsense_system:
     prefer: 0.opnsense.pool.ntp.org
   webgui:
     protocol: https
-    ssl_certref: 6b276cf23d785
     althostnames: osr.fickledev.com opnsense.mgmt.fickledev.com opnsense-console.mgmt.fickledev.com
   ssh:
     enabled: enabled

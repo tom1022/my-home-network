@@ -20,6 +20,30 @@
   ansible.builtin.set_fact:
     opnsense_acme_api_ready: "{{ opnsense_acme_pkg.rc == 0 and not (opnsense_acme_dry and (opnsense_changed_accounts | default(false))) }}"
 
+# 読み取りは check mode でも行い、実機の証明書の参照を Web GUI の指定の合成に使う。権限の変更が残って 403 のときは空のままにし、
+# 合成せず実機の値を比べない。
+- name: stage_acme | 実機の証明書の参照を読む
+  oxlorg.opnsense.raw:
+    module: acmeclient
+    controller: settings
+    command: get
+  args: "{{ opnsense_stage_conn }}"
+  delegate_to: localhost
+  register: opnsense_acme_settings_early
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when: opnsense_acme_pkg.rc == 0
+
+- name: stage_acme | 実機の証明書の参照を求める
+  ansible.builtin.set_fact:
+    opnsense_acme_certref: >-
+      {{ (opnsense_acme_settings_early.response.acmeclient.certificates.certificate | default({}) | dict2items
+          | selectattr('value.description', 'eq', 'mgmt') | map(attribute='value.certRefId') | list | first) | default('') }}
+  when: opnsense_acme_settings_early.response is defined
+  no_log: true
+
 - name: stage_acme | 宣言を実機へ合わせる
   when: opnsense_acme_api_ready | bool
   block:

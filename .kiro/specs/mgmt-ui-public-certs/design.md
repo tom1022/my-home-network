@@ -440,7 +440,7 @@ MgmtEndpoint:
   - `acme_certificate`: `mgmt`、名前 `opnsense.mgmt.fickledev.com`、別名 `opnsense-console.mgmt.fickledev.com`、`renew_interval = 60`、restart action `restart-gui`
   - 更新の cron を作る API `api/acmeclient/settings/fetch_cron_integration` を呼ぶ。collection が呼ばないため、既存の API 呼び出しの方式で呼ぶ。
   - 初回発行: 証明書の `certRefId` が空のときだけ、API `api/acmeclient/certificates/sign/<uuid>` を呼ぶ。
-- `ssl_certref` は group_vars に直書きしない。stage_acme が証明書 `mgmt` の `certRefId` を API で読み、`opnsense_system_effective` (apply_system が `opnsense_system` の代わりに使う) の `webgui.ssl_certref` に実行時に合成する。`certRefId` が空 (未発行) なら、またはフラグ `opnsense_webgui_acme_cert` が偽なら、合成せず既存の値のままにする。直書きすると、作り直したときに refid が変わり要件 4.3 を満たせないため。
+- `ssl_certref` は group_vars に直書きしない。stage_acme が証明書 `mgmt` の `certRefId` を API で読み、`opnsense_system_effective` (apply_system が `opnsense_system` の代わりに使う) の `webgui.ssl_certref` に実行時に合成する。`certRefId` が空 (未発行) なら、またはフラグ `opnsense_webgui_acme_cert` が偽なら、合成せず、宣言に `ssl_certref` を持たないので実機の値を比べない。参照の読み取りは check mode でも行う (iac の権限の変更が残って 403 のときだけ空になる)。直書きすると、作り直したときに refid が変わり要件 4.3 を満たせないため。
 - フラグ `opnsense_webgui_acme_cert` は、段 3a の間は偽で、段 3b の宣言で真にする。段 3b 以降の既定が最終状態で、通常の適用に追加の指定は要らない。割当を段 3b まで遅らせるのは、旧 PEM で検証する接続が、新証明書の割当後の commit の確認 (b) で失敗するため。
 - プラグインの API とモジュールの扱い:
   - `acme_general` は `enabled` の切り替えで `KeyError: 'toggle'` になる。`api/acmeclient/settings/set` を直接呼んで有効にする。
