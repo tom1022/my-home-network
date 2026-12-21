@@ -5,7 +5,7 @@ proxmox_backup_api_host: "{{ proxmox_api_host }}"
 proxmox_backup_api_user: "{{ proxmox_api_user }}"
 proxmox_backup_api_token_id: "{{ proxmox_api_token_id }}"
 proxmox_backup_api_token_secret: "{{ proxmox_api_token_secret }}"
-proxmox_backup_api_validate_certs: false
+proxmox_backup_api_validate_certs: true
 proxmox_backup_sensitive_no_log: true
 proxmox_backup_api_token_name: "{{ proxmox_backup_api_token_id | regex_replace('^.*!', '') }}"
 proxmox_backup_api_token_identifier: "{{ proxmox_backup_api_user }}!{{ proxmox_backup_api_token_name }}"
@@ -36,11 +36,10 @@ proxmox_backup_job_comment: managed-by-ansible-home-backup
 proxmox_backup_job_enabled: true
 
 proxmox_backup_pbs_storage_name: pbs-zfs-pool
-proxmox_backup_pbs_server: "{{ hostvars[proxmox_backup_target_host].ansible_host | default('') }}"
+proxmox_backup_pbs_server: "{{ mgmt_endpoints.pbs.fqdns[0].name }}"
 proxmox_backup_pbs_datastore: "{{ hostvars[proxmox_backup_target_host].pbs_backup_target_datastore_id | default('') }}"
 proxmox_backup_pbs_username: "{{ proxmox_pbs_username }}"
 proxmox_backup_pbs_password: "{{ proxmox_pbs_password }}"
-proxmox_backup_pbs_fingerprint: "{{ proxmox_pbs_fingerprint }}"
 
 proxmox_backup_pbs_storage_nodes:
   - n100

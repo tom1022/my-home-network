@@ -5,7 +5,7 @@ k3s_master_group: k3s_master
 k3s_agent_group: k3s_agent
 k3s_master_port: 6443
 
-proxmox_api_host: "{{ lookup('env', 'PROXMOX_API_HOST') }}"
+proxmox_api_host: "{{ mgmt_endpoints['hp-z440'].fqdns[0].name }}"
 proxmox_api_user: "{{ lookup('env', 'PROXMOX_API_USER') }}"
 proxmox_api_token_id: "{{ lookup('env', 'PROXMOX_API_TOKEN_ID') }}"
 proxmox_api_token_secret: "{{ lookup('env', 'PROXMOX_API_TOKEN_SECRET') }}"

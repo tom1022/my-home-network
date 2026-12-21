@@ -8,7 +8,7 @@
       - proxmox_backup_api_token_secret | length > 0
     fail_msg: >-
       Proxmox API credentials are required.
-      Supply them via Infisical (PROXMOX_API_HOST, PROXMOX_API_USER,
+      Supply them via Infisical (PROXMOX_API_USER,
       PROXMOX_API_TOKEN_ID, PROXMOX_API_TOKEN_SECRET).
 
 - name: Ensure PBS storage settings are provided
@@ -19,12 +19,11 @@
       - proxmox_backup_pbs_datastore | length > 0
       - proxmox_backup_pbs_username | length > 0
       - proxmox_backup_pbs_password | length > 0
-      - proxmox_backup_pbs_fingerprint | length > 0
     fail_msg: >-
       PBS storage settings are required.
       Define proxmox_backup_pbs_storage_name, proxmox_backup_pbs_server, proxmox_backup_pbs_datastore.
-      Supply proxmox_backup_pbs_username, proxmox_backup_pbs_password and proxmox_backup_pbs_fingerprint
-      via Infisical (PROXMOX_PBS_USERNAME, PROXMOX_PBS_PASSWORD, PROXMOX_PBS_FINGERPRINT).
+      Supply proxmox_backup_pbs_username and proxmox_backup_pbs_password
+      via Infisical (PROXMOX_PBS_USERNAME, PROXMOX_PBS_PASSWORD).
 
 - name: Ensure backup targets are provided
   ansible.builtin.assert:
@@ -115,7 +114,6 @@
       datastore: "{{ proxmox_backup_pbs_datastore }}"
       username: "{{ proxmox_backup_pbs_username }}"
       password: "{{ proxmox_backup_pbs_password }}"
-      fingerprint: "{{ proxmox_backup_pbs_fingerprint }}"
     state: present
   register: proxmox_backup_storage_present_result
   failed_when: false
@@ -173,12 +171,11 @@
     proxmox_backup_api_call: "{{ proxmox_backup_pbs_storage_enable_result }}"
     proxmox_backup_api_call_context: Ensure PBS storage is enabled
 
-# community.proxmox.proxmox_storage silently reports changed=False whenever the storage
-# already exists (it only ever POSTs and treats "already defined" as success), so it never
-# detects or corrects drift between the configured fingerprint and the PBS server's actual
-# certificate. Compare against the same GET result used for the disable check above and
-# correct it here so drift is caught instead of masked.
-- name: Ensure PBS storage fingerprint matches the configured value
+# PBS presents a publicly trusted certificate, so PVE verifies it against the system trust store
+# and a pinned fingerprint is dead weight that would break on renewal. `fingerprint` is an
+# optional storage property and can only be removed with `delete=fingerprint` (an empty value
+# fails schema validation). proxmox_storage never updates an existing storage, so drop it here.
+- name: Ensure PBS storage has no pinned fingerprint
   ansible.builtin.uri:
     url: "https://{{ proxmox_backup_api_host }}:8006/api2/json/storage/{{ proxmox_backup_pbs_storage_name }}"
     method: PUT
@@ -186,20 +183,20 @@
       Authorization: "PVEAPIToken={{ proxmox_backup_api_token_identifier }}={{ proxmox_backup_api_token_secret }}"
     body_format: form-urlencoded
     body:
-      fingerprint: "{{ proxmox_backup_pbs_fingerprint }}"
+      delete: fingerprint
     validate_certs: "{{ proxmox_backup_api_validate_certs }}"
     status_code: 200
-  register: proxmox_backup_pbs_fingerprint_sync_result
-  when: (proxmox_backup_pbs_storage_config.json.data.fingerprint | default('')) != proxmox_backup_pbs_fingerprint
+  register: proxmox_backup_pbs_fingerprint_delete_result
+  when: (proxmox_backup_pbs_storage_config.json.data.fingerprint | default('')) | length > 0
   changed_when: true
   failed_when: false
   no_log: "{{ proxmox_backup_sensitive_no_log | bool }}"
 
-- name: "Report API failure: Ensure PBS storage fingerprint matches the configured value"
+- name: "Report API failure: Ensure PBS storage has no pinned fingerprint"
   ansible.builtin.include_tasks: report_api_failure.yml
   vars:
-    proxmox_backup_api_call: "{{ proxmox_backup_pbs_fingerprint_sync_result }}"
-    proxmox_backup_api_call_context: Ensure PBS storage fingerprint matches the configured value
+    proxmox_backup_api_call: "{{ proxmox_backup_pbs_fingerprint_delete_result }}"
+    proxmox_backup_api_call_context: Ensure PBS storage has no pinned fingerprint
 
 # community.proxmox.proxmox_storage does not update the nodes of an existing storage.
 - name: Ensure PBS storage nodes match the configured list
@@ -229,7 +226,7 @@
 
 # PVE stores the PBS bind password separately from storage.cfg (/etc/pve/priv/storage/*.pw) and
 # never returns it via GET, so drift can't be detected by comparing config fields like disable/
-# fingerprint above. Instead probe whether PVE can actually authenticate to the datastore right
+# nodes above. Instead probe whether PVE can actually authenticate to the datastore right
 # now, and only re-send the password (the one write GET can't corroborate) when it can't.
 - name: Check current PBS storage authentication status
   ansible.builtin.uri:
