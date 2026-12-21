@@ -8,6 +8,7 @@ opnsense_api_ssl_verify: true
 # os-adguardhome-maxit は mimugmail の repo にあり、有無の確認だけにする。
 opnsense_plugins:
   - {name: os-adguardhome-maxit, check_only: true}
+  - {name: os-acme-client}
   - {name: os-c-icap}
   - {name: os-clamav}
   - {name: os-ddclient}
