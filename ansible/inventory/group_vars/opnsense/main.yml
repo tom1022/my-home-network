@@ -4,6 +4,8 @@
 opnsense_api_host: 192.168.1.1
 opnsense_api_port: 443
 opnsense_api_ssl_verify: true
+# true のとき Web GUI の証明書を ACME の証明書 (certRefId) に割り当てる。
+opnsense_webgui_acme_cert: false
 
 # os-adguardhome-maxit は mimugmail の repo にあり、有無の確認だけにする。
 opnsense_plugins:
@@ -36,6 +38,7 @@ opnsense_api_users:
       - page-services-dnsforwarder
       - page-system-firmware-manualupdate
       - page-system-usermanager
+      - page-services-acmeclient
   - name: config-backup
     privileges:
       - page-diagnostics-configurationhistory
@@ -251,7 +254,7 @@ opnsense_system:
   webgui:
     protocol: https
     ssl_certref: 6b276cf23d785
-    althostnames: osr.fickledev.com
+    althostnames: osr.fickledev.com opnsense.mgmt.fickledev.com opnsense-console.mgmt.fickledev.com
   ssh:
     enabled: enabled
     port: 2222
@@ -271,6 +274,7 @@ opnsense_config_sections:
   - {path: OPNsense/NodeExporter, managed: true}
   - {path: OPNsense/Hostwatch, managed: true}
   - {path: dnsmasq, managed: true}
+  - {path: OPNsense/AcmeClient, managed: true}
   - {path: ntpd, managed: true}
   - {path: system, managed: true}
   # 宣言しない区分
@@ -289,15 +293,15 @@ opnsense_config_sections:
   - {path: OPNsense/Gateways, managed: false, reason: 要件の範囲外 (管理経路を失う)}
   - {path: OPNsense/Zenarmor, managed: false, reason: 他の製品が自動で書く (Zenarmor の netmap の tunable、ids の更新と Zenarmor の periodicals)}
   - {path: sysctl, managed: false, reason: 他の製品が自動で書く (Zenarmor の netmap の tunable、ids の更新と Zenarmor の periodicals)}
-  - {path: OPNsense/cron, managed: false, reason: 他の製品が自動で書く (Zenarmor の netmap の tunable、ids の更新と Zenarmor の periodicals)}
+  - {path: OPNsense/cron, managed: false, reason: 他の製品が自動で書く (Zenarmor の netmap の tunable、ids の更新と Zenarmor の periodicals、ACME の更新 cron)}
   - {path: OPNsense/proxy, managed: false, reason: 要件の範囲外 (設定内容)}
   - {path: OPNsense/clamav, managed: false, reason: 要件の範囲外 (設定内容)}
   - {path: OPNsense/cicap, managed: false, reason: 要件の範囲外 (設定内容)}
   - {path: OPNsense/adguardhome, managed: false, reason: 要件の範囲外 (設定内容)}
   - {path: dhcpd, managed: false, reason: P2 後は使わない (ISC DHCP は無効化する)}
-  - {path: cert, managed: false, reason: Web GUI の証明書。秘密鍵を含み P0 の手作業で作る}
-  - {path: ca, managed: false, reason: Web GUI の証明書。秘密鍵を含み P0 の手作業で作る}
-  - {path: OPNsense/trust, managed: false, reason: Web GUI の証明書。秘密鍵を含み P0 の手作業で作る}
+  - {path: cert, managed: false, reason: Web GUI の証明書は ACME が書く。宣言の正は OPNsense/AcmeClient}
+  - {path: ca, managed: false, reason: Web GUI の証明書は ACME が書く。宣言の正は OPNsense/AcmeClient}
+  - {path: OPNsense/trust, managed: false, reason: Web GUI の証明書は ACME が書く。宣言の正は OPNsense/AcmeClient}
   - {path: OPNsense/monit, managed: false, reason: 無効または空}
   - {path: OPNsense/IDS, managed: false, reason: 無効または空}
   - {path: OPNsense/Kea, managed: false, reason: 無効または空}

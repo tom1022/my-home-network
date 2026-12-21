@@ -440,7 +440,15 @@ MgmtEndpoint:
   - `acme_certificate`: `mgmt`、名前 `opnsense.mgmt.fickledev.com`、別名 `opnsense-console.mgmt.fickledev.com`、`renew_interval = 60`、restart action `restart-gui`
   - 更新の cron を作る API `api/acmeclient/settings/fetch_cron_integration` を呼ぶ。collection が呼ばないため、既存の API 呼び出しの方式で呼ぶ。
   - 初回発行: 証明書の `certRefId` が空のときだけ、API `api/acmeclient/certificates/sign/<uuid>` を呼ぶ。
-- `ssl_certref` は group_vars に直書きしない。stage_acme が証明書 `mgmt` の `certRefId` を API で読み、`opnsense_system.webgui.ssl_certref` に実行時に合成する。`certRefId` が空 (未発行) なら、`ssl_certref` を合成せず既存の値のままにする。直書きすると、作り直したときに refid が変わり要件 4.3 を満たせないため。
+- `ssl_certref` は group_vars に直書きしない。stage_acme が証明書 `mgmt` の `certRefId` を API で読み、`opnsense_system_effective` (apply_system が `opnsense_system` の代わりに使う) の `webgui.ssl_certref` に実行時に合成する。`certRefId` が空 (未発行) なら、またはフラグ `opnsense_webgui_acme_cert` が偽なら、合成せず既存の値のままにする。直書きすると、作り直したときに refid が変わり要件 4.3 を満たせないため。
+- フラグ `opnsense_webgui_acme_cert` は、段 3a の間は偽で、段 3b の宣言で真にする。段 3b 以降の既定が最終状態で、通常の適用に追加の指定は要らない。割当を段 3b まで遅らせるのは、旧 PEM で検証する接続が、新証明書の割当後の commit の確認 (b) で失敗するため。
+- プラグインの API とモジュールの扱い:
+  - `acme_general` は `enabled` の切り替えで `KeyError: 'toggle'` になる。`api/acmeclient/settings/set` を直接呼んで有効にする。
+  - `acme_account` の `register` は `accounts/register` を uuid 無しで呼び 404 になる。登録は `api/acmeclient/accounts/register/<uuid>` を直接呼び、登録後のアカウントの `statusCode` が 200 であることで確かめる。
+  - `acme_validation` は `description` と `method` しか比べず毎回 changed になる。全項目を並べた diff の前後が違うときだけ changed とする。
+  - `sign` の応答は発行の完了より先に返る。証明書の取り込み (`certRefId`) と GUI の再起動はその後なので、`certRefId` が埋まるまで読み直し、GUI が戻るのを待つ。
+  - 更新の cron は `settings.UpdateCron` の選択が空のときだけ `fetch_cron_integration` で作る。
+  - プラグインの導入は、ファームウェアが更新済みでないと拒否される。
 - `althostnames` に 2 つの名前を足す。更新では certref が変わらないため、合成値は発行後ずっと同じになる。
 
 **Dependencies**
@@ -558,6 +566,7 @@ graph TB
 - 前提 (console-pi から DMZ への到達、PVE と PBS の resolver、TrueNAS の現状) は設計段階で実測済み。
 - 段 2 の発行は DNS-01 で、宅内の名前解決に依存しない。段 2 の確認は、IP へ接続して SNI に名前を指定する `openssl s_client -connect <IP>:<port> -servername <名前>` で行う。
 - host override (段 3h) と OPNsense の ACME (段 3a〜3c) は opnsense-iac の適用経路 (反映・時限の戻し) で入る。opnsense-iac の実装が完了していない場合は、段 3h の前で止めて報告する。
+- 段 3a は 2 回に分ける。preflight が宣言の権限 ID を実機の一覧と照合するため、`page-services-acmeclient` はプラグインの導入前には実機に無く、権限と ACME の宣言を同じ実行に入れられない。1 回目 (3a-0) は `opnsense_plugins` に `os-acme-client` を足すだけで適用する。2 回目 (3a) で権限・`opnsense_required_privileges`・`stage_acme` を適用する。
 - 段 3b は 1 回限り、`-e opnsense_api_ssl_verify=false` を付けて実行する。この 1 回で、`ssl_certref` の合成、`opnsense_api_host` の名前化、`opnsense_webgui_cert_pem` 由来の `ca_path` の除去を同時に適用する。opnsense-iac の時限の戻しの予約で保護する。旧証明書と新証明書を 1 回の実行で両方は検証できないため、この 1 回だけ検証を外す。
 - 利用側の切り替え (段 5) の条件は「接続先の機器の検証成功」で、全機器の検証成功ではない。PVE・TrueNAS の利用側 (Terraform 2 ルートと Ansible の PVE API) は、段 3h の後に、OPNsense・PBS の証明書を待たず切り替える。段 4 の全名前の実測は残し、console-pi の切り替えと固定値・キーの削除より前に行う。
 - PBS の発行 (段 2 の PBS 分) は段 3h の後に行い、続けて PBS ストレージの切り替え (4.4) を適用する。PVE の PBS ストレージは IP 接続で旧証明書の fingerprint を固定しているため、発行だけを先に行うと接続が切れる見込み。

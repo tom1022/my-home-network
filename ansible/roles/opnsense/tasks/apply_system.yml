@@ -31,7 +31,7 @@
               (opnsense_system_check_dir if opnsense_system_check else opnsense_preapply_dir) ~ '/opnsense_system.php']
              + (['--check'] if opnsense_system_check else []) }}
         stdin: >-
-          {{ {'system': opnsense_system,
+          {{ {'system': opnsense_system_effective | default(opnsense_system),
               'isc_dhcp_disabled_interfaces': opnsense_isc_dhcp_disabled_interfaces} | to_json }}
       check_mode: false
       register: opnsense_system_run

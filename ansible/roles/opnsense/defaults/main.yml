@@ -20,6 +20,7 @@ opnsense_required_privileges:
   - page-services-dnsforwarder
   - page-system-firmware-manualupdate
   - page-system-usermanager
+  - page-services-acmeclient
 
 # stage_packages / stage_accounts / stage_files / stage_firewall (oxlorg.opnsense の接続引数。stage_* 共通)
 opnsense_stage_conn:
@@ -52,12 +53,15 @@ opnsense_workstation_addr: "{{ lookup('ansible.builtin.pipe', 'tailscale ip -4')
 # 手順 1 の OPNsense の外の控えを取る console-pi と、手順 4 (c) の発信元。空なら控えは取らない
 opnsense_external_backup_host: console-pi
 opnsense_console_host: console-pi
+# main.yml の「変更の有無を調べる」block の中だけ真
+opnsense_check_phase: false
 opnsense_stage_tasks:
   - stage_packages
   - stage_accounts
   - stage_files
   - stage_firewall
   - stage_unbound
+  - stage_acme
   - stage_services
   - stage_dhcp
 

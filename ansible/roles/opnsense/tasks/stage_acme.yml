@@ -1,0 +1,280 @@
+---
+# os-acme-client の宣言 (OPNsense/AcmeClient) と初回の発行。プラグインの導入は stage_packages が行う。
+# 発行は証明書の certRefId が空のときだけ行う (再適用で再発行すると Let's Encrypt の重複証明書の上限に当たる)。
+# Web GUI の証明書の指定は、発行済みの certRefId から opnsense_system_effective に合成する。
+- name: stage_acme | プラグインの導入を確かめる
+  ansible.builtin.command:
+    argv: [pkg, info, -e, os-acme-client]
+  register: opnsense_acme_pkg
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# check mode では stage_accounts が iac の権限を書かないので、権限の変更が残る間は ACME の API が 403 になる。
+# その間は調べず、権限の変更が適用の要否を決める。
+- name: stage_acme | 書き込まない実行かを決める
+  ansible.builtin.set_fact:
+    opnsense_acme_dry: "{{ ansible_check_mode or opnsense_check_phase | bool }}"
+
+- name: stage_acme | API を呼べるかを決める
+  ansible.builtin.set_fact:
+    opnsense_acme_api_ready: "{{ opnsense_acme_pkg.rc == 0 and not (opnsense_acme_dry and (opnsense_changed_accounts | default(false))) }}"
+
+- name: stage_acme | 宣言を実機へ合わせる
+  when: opnsense_acme_api_ready | bool
+  block:
+    # acme_general は enabled を toggle で切り替えようとして KeyError になるので、有効化は API で直接行う
+    - name: stage_acme | 全般設定の有効化を読む
+      oxlorg.opnsense.raw:
+        module: acmeclient
+        controller: settings
+        command: get
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_acme_settings_pre
+      check_mode: false
+      changed_when: false
+      no_log: true
+
+    - name: stage_acme | 全般設定を有効にする
+      oxlorg.opnsense.raw:
+        module: acmeclient
+        controller: settings
+        command: set
+        action: post
+        data: {acmeclient: {settings: {enabled: "1"}}}
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      when: opnsense_acme_settings_pre.response.acmeclient.settings.enabled | string != '1' and not opnsense_acme_dry
+      register: opnsense_acme_enable
+
+    - name: stage_acme | 全般設定
+      oxlorg.opnsense.acme_general:
+        auto_renewal: true
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_acme_general
+
+    # acme_account の register は存在しない endpoint (accounts/register を uuid 無しで) を呼ぶので使わない
+    - name: stage_acme | アカウント
+      oxlorg.opnsense.acme_account:
+        name: default
+        description: default
+        email: "{{ mgmt_cert_contact_email }}"
+        ca: letsencrypt
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_acme_account
+
+    - name: stage_acme | 検証方式 (Cloudflare の DNS-01)
+      oxlorg.opnsense.acme_validation:
+        name: cloudflare
+        description: cloudflare
+        method: dns01
+        dns_service: dns_cf
+        dns_cf_token: "{{ mgmt_cloudflare_dns01_api_token }}"
+        dns_cf_zone_id: "{{ mgmt_cloudflare_zone_id }}"
+        dns_cf_account_id: "{{ mgmt_cloudflare_account_id }}"
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_acme_validation
+      # モジュールは description と method しか比べず、実機が正規化した値との差で毎回 changed になる。全項目を並べた diff で判定する。
+      changed_when: opnsense_acme_validation.diff.before | default({}) != opnsense_acme_validation.diff.after | default({})
+      no_log: true
+
+    - name: stage_acme | 更新後の自動処理 (Web GUI の再起動)
+      oxlorg.opnsense.acme_action:
+        name: restart-gui
+        description: restart-gui
+        type: configd_restart_gui
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_acme_action
+
+    # 証明書のモジュールは参照先 (アカウント・検証方式・自動処理) が実機にあることを要求する。
+    # check mode では前の 3 つが作られないので、変更があるなら証明書も変更とみなして呼ばない。
+    - name: stage_acme | 参照先が実機に無い check mode かを決める
+      ansible.builtin.set_fact:
+        opnsense_acme_prereq_pending: >-
+          {{ opnsense_acme_dry and
+             (opnsense_acme_account.changed or opnsense_acme_validation.changed or opnsense_acme_action.changed) }}
+
+    - name: stage_acme | 証明書
+      oxlorg.opnsense.acme_certificate:
+        description: mgmt
+        name: "{{ mgmt_endpoints.opnsense.fqdns[0].name }}"
+        alt_names: "{{ mgmt_endpoints.opnsense.fqdns[1:] | map(attribute='name') | list }}"
+        account: default
+        validation: cloudflare
+        auto_renewal: true
+        renew_interval: 60
+        restart_actions: [restart-gui]
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_acme_certificate
+      when: not opnsense_acme_prereq_pending
+
+    - name: stage_acme | 実機の設定を読む
+      oxlorg.opnsense.raw:
+        module: acmeclient
+        controller: settings
+        command: get
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_acme_settings
+      check_mode: false
+      changed_when: false
+      no_log: true
+
+    - name: stage_acme | 証明書の uuid と参照、更新 cron の有無を求める
+      ansible.builtin.set_fact:
+        opnsense_acme_cert_uuid: >-
+          {{ (opnsense_acme_settings.response.acmeclient.certificates.certificate | default({}) | dict2items
+              | selectattr('value.description', 'eq', 'mgmt') | map(attribute='key') | list | first) | default('') }}
+        opnsense_acme_certref: >-
+          {{ (opnsense_acme_settings.response.acmeclient.certificates.certificate | default({}) | dict2items
+              | selectattr('value.description', 'eq', 'mgmt') | map(attribute='value.certRefId') | list | first) | default('') }}
+        # UpdateCron は選択式の項目で、cron が無いと空のキーが選択された状態で返る
+        opnsense_acme_cron_missing: >-
+          {{ (opnsense_acme_settings.response.acmeclient.settings.UpdateCron | default({}) | dict2items
+              | selectattr('value.selected', 'eq', 1) | map(attribute='key') | list | first | default('')) == '' }}
+      no_log: true
+
+    - name: stage_acme | アカウントの登録状態を求める
+      ansible.builtin.set_fact:
+        opnsense_acme_account_uuid: >-
+          {{ (opnsense_acme_settings.response.acmeclient.accounts.account | default({}) | dict2items
+              | selectattr('value.name', 'eq', 'default') | map(attribute='key') | list | first) | default('') }}
+        opnsense_acme_account_status: >-
+          {{ (opnsense_acme_settings.response.acmeclient.accounts.account | default({}) | dict2items
+              | selectattr('value.name', 'eq', 'default') | map(attribute='value.statusCode') | list | first) | default('') | string }}
+      no_log: true
+
+    - name: stage_acme | アカウントを登録する (未登録のときだけ。規約への同意を含む)
+      oxlorg.opnsense.raw:
+        module: acmeclient
+        controller: accounts
+        command: register
+        parameters: ["{{ opnsense_acme_account_uuid }}"]
+        action: post
+        timeout: 120
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      when: opnsense_acme_account_uuid != '' and opnsense_acme_account_status != '200' and not opnsense_acme_dry
+      register: opnsense_acme_register
+
+    - name: stage_acme | 登録後の状態を読む
+      oxlorg.opnsense.raw:
+        module: acmeclient
+        controller: settings
+        command: get
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_acme_settings_reg
+      when: opnsense_acme_register is not skipped
+      no_log: true
+
+    - name: stage_acme | 登録できたことを確かめる
+      ansible.builtin.assert:
+        that: _status == '200'
+        fail_msg: "アカウントの登録後の statusCode が {{ _status }} (200 が登録済み)。応答: {{ opnsense_acme_register.response | default({}) }}"
+        quiet: true
+      vars:
+        _status: >-
+          {{ (opnsense_acme_settings_reg.response.acmeclient.accounts.account | default({}) | dict2items
+              | selectattr('value.name', 'eq', 'default') | map(attribute='value.statusCode') | list | first) | default('') | string }}
+      when: opnsense_acme_register is not skipped
+
+    # fetch_cron_integration は cron の作成か既存の確認を行う。collection が呼ばないので raw で呼ぶ。
+    - name: stage_acme | 更新の cron を作る
+      oxlorg.opnsense.raw:
+        module: acmeclient
+        controller: settings
+        command: fetch_cron_integration
+        action: post
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      when: opnsense_acme_cron_missing | bool and not opnsense_acme_dry
+      register: opnsense_acme_cron
+
+    - name: stage_acme | 初回の発行 (参照が空のときだけ)
+      oxlorg.opnsense.raw:
+        module: acmeclient
+        controller: certificates
+        command: sign
+        parameters: ["{{ opnsense_acme_cert_uuid }}"]
+        action: post
+        timeout: 600
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      when: opnsense_acme_certref == '' and opnsense_acme_cert_uuid != '' and not opnsense_acme_dry
+      register: opnsense_acme_sign
+
+    # sign の応答は発行の完了より先に返り、証明書の取り込み (certRefId) と GUI の再起動はその後に終わる。
+    # 取り込みが済むまで読み直す。読み取りが GUI の再起動と重なって失敗した回も再試行に含める。
+    - name: stage_acme | 発行後の参照を読み直す
+      oxlorg.opnsense.raw:
+        module: acmeclient
+        controller: settings
+        command: get
+      args: "{{ opnsense_stage_conn }}"
+      delegate_to: localhost
+      register: opnsense_acme_settings_after
+      until: >-
+        opnsense_acme_settings_after is succeeded and
+        ((opnsense_acme_settings_after.response.acmeclient.certificates.certificate | default({}) | dict2items
+          | selectattr('value.description', 'eq', 'mgmt') | map(attribute='value.certRefId') | list | first) | default('')) != ''
+      retries: 36
+      delay: 10
+      when: opnsense_acme_sign is not skipped
+      no_log: true
+
+    - name: stage_acme | 発行後の参照を記録する
+      ansible.builtin.set_fact:
+        opnsense_acme_certref: >-
+          {{ (opnsense_acme_settings_after.response.acmeclient.certificates.certificate | default({}) | dict2items
+              | selectattr('value.description', 'eq', 'mgmt') | map(attribute='value.certRefId') | list | first) | default('') }}
+      when: opnsense_acme_sign is not skipped
+      no_log: true
+
+    # 取り込みの直後に自動処理 (restart-gui) が Web GUI を再起動する。後続の API 呼び出しと重ならないよう待つ。
+    - name: stage_acme | Web GUI の再起動を待つ
+      ansible.builtin.pause:
+        seconds: 20
+      when: opnsense_acme_sign is not skipped
+
+    - name: stage_acme | Web GUI が戻るのを待つ
+      ansible.builtin.wait_for:
+        host: "{{ opnsense_api_host }}"
+        port: "{{ opnsense_api_port }}"
+        timeout: 120
+      delegate_to: localhost
+      when: opnsense_acme_sign is not skipped
+
+    - name: stage_acme | 発行されたことを確かめる
+      ansible.builtin.assert:
+        that: opnsense_acme_certref != ''
+        fail_msg: ACME の発行を指示したが certRefId が空のまま。acme-client のログを読む
+        quiet: true
+      when: opnsense_acme_sign is not skipped
+
+    - name: stage_acme | 変わった対象を記録する
+      ansible.builtin.set_fact:
+        opnsense_changed_items: >-
+          {{ opnsense_changed_items | default([]) +
+             [{'section': 'acme', 'name': 'general'} if (opnsense_acme_general.changed or opnsense_acme_enable is not skipped
+                                                        or opnsense_acme_settings_pre.response.acmeclient.settings.enabled | string != '1') else none,
+              {'section': 'acme', 'name': 'account'} if opnsense_acme_account.changed else none,
+              {'section': 'acme', 'name': 'validation'} if opnsense_acme_validation.changed else none,
+              {'section': 'acme', 'name': 'action'} if opnsense_acme_action.changed else none,
+              {'section': 'acme', 'name': 'certificate'} if (opnsense_acme_prereq_pending or opnsense_acme_certificate.changed | default(false)) else none,
+              {'section': 'acme', 'name': 'cron'} if (opnsense_acme_cron_missing | bool) else none,
+              {'section': 'acme', 'name': 'sign'} if (opnsense_acme_certref == '' and opnsense_acme_cert_uuid != '') else none]
+             | select | list }}
+
+# 割当はフラグが真のときだけ。3b の前に割り当てると、旧 PEM の検証が commit の確認 (b) で失敗する。
+- name: stage_acme | Web GUI の証明書の指定を合成する
+  ansible.builtin.set_fact:
+    opnsense_system_effective: >-
+      {{ opnsense_system | combine({'webgui': opnsense_system.webgui | combine({'ssl_certref': opnsense_acme_certref})})
+         if (opnsense_webgui_acme_cert | bool and (opnsense_acme_certref | default('')) != '') else opnsense_system }}

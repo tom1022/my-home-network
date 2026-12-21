@@ -17,6 +17,9 @@
 # 何も書かない。失敗したらこの時点で止まる (書き込みが無いので戻しは要らない)
 - name: 変更の有無を調べる
   check_mode: true
+  # ansible_check_mode は block 単位の check_mode では真にならないので、stage が書き込みの要否を判断する印を別に渡す
+  vars:
+    opnsense_check_phase: true
   block:
     - name: 変更の有無 | stage を check mode で行う
       ansible.builtin.include_tasks:
