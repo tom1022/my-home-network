@@ -5,7 +5,8 @@
 | 機器 | メーカー・型番 | BIOS の版 | 項目名 | 設定した値 | 確かめた日 |
 | --- | --- | --- | --- | --- | --- |
 | hp-z440 | Hewlett-Packard HP Z440 Workstation | M60 v02.61 | Power state after power loss | Power On (変更前は Previous State) | 2026-12-21 |
-| n100 | 未確認 | 未確認 | 未確認 | 未確認 | — |
+| n100 | DMI は `Default string` (型番なし)。BIOS は AMI | NYM.N195REV30.001_15W | 未確認 | 未確認 | — |
+| akishima | Dell Inc. OptiPlex 3010 | A11 | 未確認 | 未確認 | — |
 | OPNsense (N150 機) | 未確認 | 未確認 | 未確認 | 未確認 | — |
 | TrueNAS (HPE MicroServer Gen10) | 未確認 | 未確認 | 未確認 | 未確認 | — |
 
@@ -34,5 +35,5 @@ logind の停止の開始から `Journal stopped` までを journal で測った
   LXC に他ノードの NFS を渡すと、同じことが起きる。
 - **196 秒は今も起きうる**。VM 152 が 180 秒の上限で強制停止された。
 - 通常の停止のうち約 90 秒は、k3s の VM の中で SIGTERM に反応しないコンテナを待つ時間。
-- corosync は 3 ノード・quorum 2。n100 と hp-z440 が止まると akishima は quorum を失うが、2 台の停止は quorum を待たない。
-  3 ノードでの同時停止は未実測。
+- akishima はゲストを載せた後の停止が未実測。2026-12-20 の 13 秒はゲストが無いときの値。
+- corosync は 3 ノード・quorum 2。各ノードの停止は quorum を待たない。3 ノードでの同時停止は未実測。

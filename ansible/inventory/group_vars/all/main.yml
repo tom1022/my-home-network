@@ -67,6 +67,7 @@ tailscale_node_tailscaled_flags: ""
 ups_secondaries:
   - 192.168.1.3   # n100
   - 192.168.1.2   # hp-z440
+  - 192.168.1.4   # akishima
   - 192.168.1.10  # TrueNAS
 nut_monitor_password: "{{ lookup('env', 'OPNSENSE_NUT_MONITOR_PASSWORD') }}"
 

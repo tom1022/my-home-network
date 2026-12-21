@@ -3,7 +3,7 @@
 前提: `opnsense-iac` の適用 (インベントリ・`opnsense` role・`group_vars/opnsense`) が済み、TrueNAS が導入済みで `terraform-truenas/` があること。どちらかが無ければ、該当するタスクに着手せず止まる。
 
 - [x] 1. 共通の値と秘匿値を宣言する
-  - secondary の 3 台の IP (`192.168.1.3`・`192.168.1.2`・`192.168.1.10`) と monuser のパスワードの参照を、OPNsense と Proxmox ノードの両方から使える場所に宣言する
+  - secondary の 4 台の IP (`192.168.1.3`・`192.168.1.2`・`192.168.1.4`・`192.168.1.10`) と monuser のパスワードの参照を、OPNsense と Proxmox ノードの両方から使える場所に宣言する
   - NUT の admin と monuser のパスワードを Infisical の 3 つのキーに登録する (monuser の値は terraform 用のキーにも同じ値で入れる)。値を会話や出力に出さない
   - `vault.yml.example` に新しい秘匿値の名前を載せる
   - 完了の状態: `infisical run` の下の `ansible-inventory --host` で、パスワードの変数が空でない値に解決される (値は表示せず、長さだけを確かめる)
@@ -18,7 +18,7 @@
   - _Requirements: 1.1, 1.2, 5.1, 5.3_
 
 - [ ] 2.2 3493/tcp を通すフィルタ規則を宣言する
-  - DMZ の secondary の 3 台から `192.168.1.1` の 3493/tcp、k3s-agent-z440 `192.168.1.152` から `192.168.1.1` の 3493/tcp、console-pi `192.168.10.100` から `192.168.10.1` の 3493/tcp を通す 3 件を、それぞれのインタフェースの self 宛ての block より前に置く
+  - DMZ の secondary の 4 台から `192.168.1.1` の 3493/tcp、k3s-agent-z440 `192.168.1.152` から `192.168.1.1` の 3493/tcp、console-pi `192.168.10.100` から `192.168.10.1` の 3493/tcp を通す 3 件を、それぞれのインタフェースの self 宛ての block より前に置く
   - 完了の状態: `--check --diff` で 3 件だけが追加として表示され、既存の規則の順序に差分が無い
   - _Requirements: 1.2, 1.3, 6.1_
 
@@ -50,7 +50,7 @@
 - [ ] 4. (P) Proxmox ノードを NUT の secondary にする
   - Proxmox ノードに nut-client を入れ、`MODE=netclient`、`MONITOR ups@192.168.1.1 1 monuser … secondary`、`SHUTDOWNCMD "/sbin/shutdown -h +0"` を設定する role と playbook を作り、`site.yml` から import する
   - `upsmon.conf` は 0640 root:nut。設定が変わったら nut-monitor を再起動する
-  - 完了の状態: 両ノードで `upsc ups@192.168.1.1` が読め、nut-monitor が起動していて、2 回目の適用が `changed=0`
+  - 完了の状態: 全ノードで `upsc ups@192.168.1.1` が読め、nut-monitor が起動していて、2 回目の適用が `changed=0`
   - _Requirements: 1.2, 2.5, 2.6, 5.1, 5.2, 5.3_
   - _Boundary: nut_client_
   - _Depends: 2.4_
@@ -65,7 +65,7 @@
 - [ ] 6. 停止の待ち合わせと UPS の出力断を入れる
 - [ ] 6.1 閾値と待ち時間を実測から決める
   - OPNsense で平常の負荷のもとの `battery.runtime`・`battery.charge` を読む
-  - Proxmox 2 台と TrueNAS の過去の停止の journal から停止の時間を測る
+  - Proxmox 3 台と TrueNAS の過去の停止の journal から停止の時間を測る
   - TrueNAS の待ち時間、停止フックの上限、`override.battery.runtime.low` を design の手順で決め、宣言の仮の値を置き換える。閾値が満充電の `battery.runtime` の半分を超えるなら、止まって報告する
   - preflight に「閾値 > 停止フックの上限 + 20 + 60 + 90」の assert を足す
   - 完了の状態: 読んだ値・決めた値・根拠が `manual-operations.md` にあり、宣言のコメントがそこを指し、assert が通る
@@ -73,7 +73,7 @@
   - _Depends: 4, 5_
 
 - [ ] 6.2 停止フックを作り、NUT の stage で置く
-  - design の停止フックの判定と動作 (`/etc/killpower` が無ければすぐ返る、2 回目はすぐ返る、ICMP で 3 台の停止を待つ、猶予、上限での打ち切り、syslog への記録) をテンプレートにし、NUT の stage が置くようにする
+  - design の停止フックの判定と動作 (`/etc/killpower` が無ければすぐ返る、2 回目はすぐ返る、ICMP で 4 台の停止を待つ、猶予、上限での打ち切り、syslog への記録) をテンプレートにし、NUT の stage が置くようにする
   - OPNsense を止めずに試せる形にし、3 つの分岐 (印が無い、印がある、上限で打ち切る) を OPNsense 上で実行して確かめる
   - 完了の状態: フックが `/usr/local/etc/rc.syshook.d/stop/` に root:wheel 0755 で置かれ、3 つの分岐が期待どおりの時間で返り、syslog に記録が残る
   - _Requirements: 2.2, 2.3_
@@ -84,22 +84,22 @@
   - 完了の状態: `/etc/rc.conf.local` にその行があり、普段の停止の経路 (`/etc/killpower` が無い) では `upsdrvctl shutdown` が走らない条件であることを、nut の rc スクリプトの読み取りで確かめてある
   - _Requirements: 3.1, 3.2_
 
-- [ ] 7. 4 台の BIOS を「通電で起動」に揃えて記録する
+- [ ] 7. 5 台の BIOS を「通電で起動」に揃えて記録する
   - hp-z440 の `Power state after power loss` を `Power On` にする
-  - n100・OPNsense の N150 機・Gen10 は現地で BIOS 画面を見て、AC 復電時の起動を `Power On` 相当にする (運用者の作業)
-  - 完了の状態: 4 台のメーカー・型番・項目名・設定した値・確かめた日が `manual-operations.md` に記録されている
+  - n100・akishima・OPNsense の N150 機・Gen10 は現地で BIOS 画面を見て、AC 復電時の起動を `Power On` 相当にする (運用者の作業)
+  - 完了の状態: 5 台のメーカー・型番・項目名・設定した値・確かめた日が `manual-operations.md` に記録されている
   - _Requirements: 3.1, 3.4_
 
 - [ ] 8. 実機で全体の試験を行う (運用者の承認を得た時間帯に、全台が止まる前提で行う)
 - [ ] 8.1 商用電源があるまま連動停止を起こす
-  - OPNsense で `upsmon -c fsd` を実行し、Proxmox 2 台 → TrueNAS → OPNsense の順に止まること、停止フックの待った時間、UPS が出力を切るまでと戻すまでの秒数、4 台が自動で起動すること、Proxmox の `onboot` のゲストが起動すること、`ups-shutdown` の通知が届くことを確かめる
+  - OPNsense で `upsmon -c fsd` を実行し、Proxmox 3 台 → TrueNAS → OPNsense の順に止まること、停止フックの待った時間、UPS が出力を切るまでと戻すまでの秒数、5 台が自動で起動すること、Proxmox の `onboot` のゲストが起動すること、`ups-shutdown` の通知が届くことを確かめる
   - UPS が出力を入れ直さなかった場合は、復旧してから止まり、design の Open Questions の代わりの手段を検討するために報告する
-  - 完了の状態: 上の観測の結果が `manual-operations.md` に記録され、4 台が起動して Gatus の全件が up に戻っている
+  - 完了の状態: 上の観測の結果が `manual-operations.md` に記録され、5 台が起動して Gatus の全件が up に戻っている
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 3.2, 4.2_
 
 - [ ] 8.2 商用電源を抜いて停止と復電を確かめる
   - 商用電源を抜き、閾値を下回る前に戻して、どの機器も止まらないことを確かめる
-  - 閾値を一時的に高い値にして再び抜き、停止の途中で hp-z440 から upsd への経路を切って hp-z440 が自分で止まることを確かめる。全台が止まって UPS の出力が切れた後に商用電源を戻し、4 台が自動で起動することを確かめる
+  - 閾値を一時的に高い値にして再び抜き、停止の途中で hp-z440 から upsd への経路を切って hp-z440 が自分で止まることを確かめる。全台が止まって UPS の出力が切れた後に商用電源を戻し、5 台が自動で起動することを確かめる
   - 一時的な閾値を宣言の値に戻して適用する
   - 完了の状態: 上の結果が `manual-operations.md` に記録され、閾値が宣言の値に戻り、`--check` の差分が 0
   - _Requirements: 2.6, 2.8, 3.1, 3.3_

@@ -2,17 +2,17 @@
 
 ## Overview
 
-**Purpose**: 停電のとき、UPS (APC Smart-UPS 750) に繋がる OPNsense・n100・hp-z440・TrueNAS を、電池が尽きる前に決まった順序で正しく止める。商用電源が戻ったら、運用者の操作なしに全台を起動させる。電源の事象は既存の Discord の通知で知らせる。UPS の状態の推移は Home Assistant に記録する。
+**Purpose**: 停電のとき、UPS (APC Smart-UPS 750) に繋がる OPNsense・n100・hp-z440・akishima・TrueNAS を、電池が尽きる前に決まった順序で正しく止める。商用電源が戻ったら、運用者の操作なしに全台を起動させる。電源の事象は既存の Discord の通知で知らせる。UPS の状態の推移は Home Assistant に記録する。
 
 **Users**: ホームラボの運用者 1 人。宣言を書いて playbook と terraform で適用し、Discord で電源の事象を受け取る。
 
-**Impact**: OPNsense に os-nut を入れて NUT の primary にする。Proxmox ノード 2 台と TrueNAS を secondary にする。OPNsense の停止に「secondary の停止の完了を待つ」フックを足し、停止の最後に UPS の出力を一度切る。console-pi の Gatus に UPS の監視を 3 件足す。稼働中の Home Assistant に NUT 連携を足す。4 台の BIOS を「通電で起動」に揃える。
+**Impact**: OPNsense に os-nut を入れて NUT の primary にする。Proxmox ノード 3 台と TrueNAS を secondary にする。OPNsense の停止に「secondary の停止の完了を待つ」フックを足し、停止の最後に UPS の出力を一度切る。console-pi の Gatus に UPS の監視を 3 件足す。稼働中の Home Assistant に NUT 連携を足す。5 台の BIOS を「通電で起動」に揃える。
 
 ### Goals
-- 電池給電中に残り時間が閾値を下回ったら、Proxmox 2 台 → TrueNAS → OPNsense の順に止め、4 台の停止の完了の後に UPS の出力を切る (2.1〜2.4)
-- 停止の途中で電気が戻った場合も、停止の後に戻った場合も、4 台が自動で起動する (3.1〜3.3)
+- 電池給電中に残り時間が閾値を下回ったら、Proxmox 3 台 → TrueNAS → OPNsense の順に止め、5 台の停止の完了の後に UPS の出力を切る (2.1〜2.4)
+- 停止の途中で電気が戻った場合も、停止の後に戻った場合も、5 台が自動で起動する (3.1〜3.3)
 - 電池給電・復電・停止の開始・UPS との通信断を Discord へ通知する (4.1〜4.4)
-- 4 台の NUT の設定をリポジトリの宣言から適用する (5.1〜5.3)
+- 5 台の NUT の設定をリポジトリの宣言から適用する (5.1〜5.3)
 - UPS の状態の推移を、追加の費用なしに Home Assistant で見られるようにする (6.1〜6.4)
 
 ### Non-Goals
@@ -27,12 +27,12 @@
 - OPNsense の NUT の宣言 (`group_vars/opnsense` の `opnsense_nut`)、それを適用する `opnsense` role の `stage_nut.yml`、os-nut のプラグインの宣言の 1 行
 - OPNsense の停止フック `/usr/local/etc/rc.syshook.d/stop/50-ups-wait-secondaries` の内容と、それを置く処理 (`stage_nut.yml` の中)、`/etc/rc.conf.local` の `nut_upsshut="YES"` の 1 行 (`opnsense_rc_conf_local` の値に足す)
 - `opnsense` role の commit の予約 (自動の戻し) の本体に足す NUT の再生成と再起動の 2 コマンド
-- 3493/tcp を通す OPNsense のフィルタ規則 3 件 (DMZ の 3 台から `192.168.1.1`、k3s-agent-z440 から `192.168.1.1`、console-pi から `192.168.10.1`)
+- 3493/tcp を通す OPNsense のフィルタ規則 3 件 (DMZ の 4 台から `192.168.1.1`、k3s-agent-z440 から `192.168.1.1`、console-pi から `192.168.10.1`)
 - Home Assistant の NUT 連携と、残り時間の統計用のテンプレートセンサー
 - Proxmox ノードの nut-client (`nut_client` role と `playbooks/nut_client.yml`)
 - TrueNAS の UPS サービスの宣言 (`truenas_ups_config`、`truenas_service` の `ups`)
 - Gatus の UPS の 3 件と、それに要る Gatus のテンプレートの拡張 (件ごとの `body`・`interval`・`failure-threshold`)
-- 停止を始める閾値と待ち時間の値、その実測と根拠の記録、4 台の BIOS の設定の記録 (`manual-operations.md`)
+- 停止を始める閾値と待ち時間の値、その実測と根拠の記録、5 台の BIOS の設定の記録 (`manual-operations.md`)
 
 ### Out of Boundary
 - OPNsense への宣言の適用の仕組み (経路・事前確認・自動の戻しの流れ・固定 3 件のファイルの宣言)。`opnsense-iac` が持つ
@@ -61,7 +61,7 @@
 
 ### Existing Architecture Analysis
 - OPNsense は `opnsense-iac` で Ansible のインベントリに載り、宣言 (`group_vars/opnsense/main.yml`) を `opnsense` role が API と SSH で適用する。プラグインは `opnsense_plugins`、規則は `opnsense_filter_rules`、Web UI の管理外のファイルは `stage_files.yml` で宣言する。
-- Proxmox ノードは `proxmox_nodes` グループ (n100、hp-z440) で、`proxmox_unattended_upgrades` 等の role を `hosts: proxmox_nodes` の薄い playbook で当て、`site.yml` から import する。
+- Proxmox ノードは `proxmox_nodes` グループ (n100、hp-z440、akishima) で、`proxmox_unattended_upgrades` 等の role を `hosts: proxmox_nodes` の薄い playbook で当て、`site.yml` から import する。
 - DMZ から OPNsense 自身への通信は、今は DNS (53/udp) と NTP (123/udp) だけを通し、それ以外は `block drop in quick on vlan0.1.10 … to (self)` で落ちる。
 - Gatus (console-pi) は `gatus_endpoints` が唯一の正で、テンプレートは条件を `"{{ condition }}"` で囲んで出力する。間隔と発報閾値は全件で共通。
 
@@ -79,6 +79,7 @@ graph LR
     subgraph DMZ
         N100[n100 nut-client]
         Z440[hp-z440 nut-client]
+        Akishima[akishima nut-client]
         TrueNAS[TrueNAS UPS service]
     end
     subgraph Console
@@ -94,12 +95,14 @@ graph LR
     Upsmon --> Upsd
     N100 --> Upsd
     Z440 --> Upsd
+    Akishima --> Upsd
     TrueNAS --> Upsd
     Gatus --> Upsd
     HomeAssistant --> Upsd
     Gatus --> Discord
     Hook --> N100
     Hook --> Z440
+    Hook --> Akishima
     Hook --> TrueNAS
     Driver --> Ups
 ```
@@ -120,7 +123,7 @@ graph LR
 | UPS secondary (TrueNAS) | TrueNAS 25.10.8 の UPS サービス、terraform `truenas/truenas` 1.9.3 | TrueNAS の停止 | `truenas_ups_config`、`truenas_service` |
 | Monitoring | Gatus 5.36.0 (console-pi、既存) | 電源の事象の通知 | テンプレートに件ごとの `body`・`interval`・`failure-threshold` を足す |
 | Statistics | Home Assistant 2026.3.2 の NUT 連携 (既存の Pod) | UPS の状態の統計 | 新しいワークロードは足さない |
-| Firmware | 4 台の BIOS/UEFI | 復電で起動 | 手作業。manual-operations に記録 |
+| Firmware | 5 台の BIOS/UEFI | 復電で起動 | 手作業。manual-operations に記録 |
 
 ## File Structure Plan
 
@@ -151,11 +154,11 @@ terraform-truenas/
 - `ansible/inventory/group_vars/opnsense/vault.yml.example` — `vault_opnsense_nut_admin_password`、`vault_opnsense_nut_monitor_password`
 - `ansible/roles/opnsense/tasks/main.yml` — stage の並びに `stage_nut.yml` を足す (`stage_packages` の後、`stage_firewall` の前)
 - `ansible/roles/opnsense/tasks/commit.yml` — 予約の本体の `configctl tailscale restart` の後、戻しの完了の目印 `touch /var/run/opnsense-iac-rollback.done` の前に `/usr/local/sbin/configctl template reload OPNsense/Nut; /usr/local/sbin/configctl nut restart` を足す (config.xml を戻した後に NUT の設定ファイルを作り直すため。`rc.reload_all` はプラグインの設定ファイルを作り直さない)
-- `ansible/inventory/group_vars/all/main.yml` — `nut_monitor_password` (← `OPNSENSE_NUT_MONITOR_PASSWORD`) と `ups_secondaries` (停止フックと規則が参照する 3 台の IP)。opnsense・proxmox_nodes の両方が使うため all に置く
+- `ansible/inventory/group_vars/all/main.yml` — `nut_monitor_password` (← `OPNSENSE_NUT_MONITOR_PASSWORD`) と `ups_secondaries` (停止フックと規則が参照する 4 台の IP)。opnsense・proxmox_nodes の両方が使うため all に置く
 - `ansible/inventory/group_vars/console/main.yml` — `gatus_endpoints` に UPS の 3 件
 - `ansible/roles/gatus/templates/config.yaml.j2` — 件ごとの `body`・`interval`・`alerts[].failure-threshold` の任意指定。`conditions` と `body` は `to_json` で出す
 - `ansible/playbooks/site.yml` — `nut_client.yml` の import
-- `terraform-truenas/variables.tf` — `nut_monitor_password` (sensitive、`TF_VAR_NUT_MONITOR_PASSWORD`)
+- `terraform-truenas/variables.tf` — `nut_monitor_password` (sensitive、`TF_VAR_nut_monitor_password`)
 
 ## System Flows
 
@@ -166,7 +169,7 @@ sequenceDiagram
     participant UPS
     participant OPN as OPNsense upsmon
     participant HK as OPNsense stop hook
-    participant PVE as n100 and hp-z440
+    participant PVE as n100, hp-z440 and akishima
     participant TN as TrueNAS
     participant GT as Gatus
     UPS->>OPN: OB
@@ -187,7 +190,7 @@ sequenceDiagram
 ```
 
 - 停止の開始の条件は、driver の `ignorelb` + `override.battery.runtime.low` で作る LB だけ (2.1)。商用電源のときは OB にならないので LB にならない (2.8)。閾値を下回る前に復電すれば、何も起きない (3.3)。
-- FSD は一度立つと取り消せない (NUT の設計)。停止の途中で電気が戻っても、4 台を止め切ってから UPS の出力を一度切り、電源が入り直すことで全台が起動する (3.2)。
+- FSD は一度立つと取り消せない (NUT の設計)。停止の途中で電気が戻っても、5 台を止め切ってから UPS の出力を一度切り、電源が入り直すことで全台が起動する (3.2)。
 - 停止フックは `/etc/killpower` (upsmon が `rc.halt` の前に作る) があるときだけ待つ。普段の再起動・GUI からの停止・ファームウェアの更新の後の再起動では、すぐ返る。
 
 ### 時間の予算 (値はすべて仮。確定の手順は Data Models)
@@ -207,11 +210,11 @@ sequenceDiagram
 | Requirement | Summary | Components | Interfaces | Flows |
 | --- | --- | --- | --- | --- |
 | 1.1 | OPNsense で UPS の状態を読む | NUT primary | `usbhid-ups`、`upsc` | — |
-| 1.2 | 3 台が状態を参照できる | NUT primary、nut_client、TrueNAS UPS | `LISTEN 192.168.1.1 3493`、`MONITOR … secondary` | 停電から復電まで |
+| 1.2 | 4 台が状態を参照できる | NUT primary、nut_client、TrueNAS UPS | `LISTEN 192.168.1.1 3493`、`MONITOR … secondary` | 停電から復電まで |
 | 1.3 | 参照を宣言した機器に絞り、操作の権限を絞る | NUT primary (規則)、Security | 3493/tcp の規則 3 件、admin のパスワード | — |
 | 2.1 | 残り時間の閾値で停止を始める | NUT primary | `ignorelb`、`override.battery.runtime.low` | 停電から復電まで |
-| 2.2 | 3 台を先に、OPNsense を最後に | NUT primary、停止フック | FSD、HOSTSYNC、stop フック | 停電から復電まで |
-| 2.3 | 4 台の停止の完了まで出力を切らない | 停止フック | `/etc/killpower`、ICMP、猶予、上限 | 停電から復電まで |
+| 2.2 | 4 台を先に、OPNsense を最後に | NUT primary、停止フック | FSD、HOSTSYNC、stop フック | 停電から復電まで |
+| 2.3 | 5 台の停止の完了まで出力を切らない | 停止フック | `/etc/killpower`、ICMP、猶予、上限 | 停電から復電まで |
 | 2.4 | TrueNAS はストレージを使うノードの後 | TrueNAS UPS | `shutdowncmd` の待ち時間 | 停電から復電まで |
 | 2.5 | ゲストを止めてからノードを止める | nut_client | `SHUTDOWNCMD "/sbin/shutdown -h +0"` → `pve-guests.service` | — |
 | 2.6 | 通信を失ったら止める | nut_client、TrueNAS UPS | NUT の DEADTIME (15 秒) | — |
@@ -225,7 +228,7 @@ sequenceDiagram
 | 4.2 | 停止の開始を OPNsense の停止の前に通知 | Gatus `ups-shutdown` | FSD の検知 (15 秒間隔) | 停電から復電まで |
 | 4.3 | UPS との通信断の通知 | Gatus `ups-nut-comm` | `ERR DATA-STALE` 等 | — |
 | 4.4 | 既存の通知の仕組み | Gatus の custom alert | Discord webhook | — |
-| 5.1 | 4 台の NUT の設定の宣言と適用 | group_vars、nut_client、terraform-truenas | — | — |
+| 5.1 | 5 台の NUT の設定の宣言と適用 | group_vars、nut_client、terraform-truenas | — | — |
 | 5.2 | 冪等 | 全コンポーネント | collection・template・terraform の比較 | — |
 | 5.3 | シークレットを書かない | group_vars、terraform の変数 | `lookup('env', …)`、`TF_VAR_*` | — |
 | 6.1 | 状態の推移の記録とグラフ | Home Assistant の UPS 統計 | NUT 連携 (60 秒間隔) | — |
@@ -267,7 +270,7 @@ sequenceDiagram
 - 不変条件: `override.battery.runtime.low` は「時間の予算」の合計の上限より大きい。`opnsense` の preflight で、宣言の値どうしを assert する (閾値 > 停止フックの上限 + 20 + 60 + 90)。
 
 **Implementation Notes**
-- Risks: secondary は monuser (`upsmon master`。FSD を立てる権限を含む) を共有する。os-nut は利用者を足せないため。3493/tcp を宣言した 5 つの接続元に絞って抑える。
+- Risks: secondary は monuser (`upsmon master`。FSD を立てる権限を含む) を共有する。os-nut は利用者を足せないため。3493/tcp を宣言した 6 つの接続元に絞って抑える。
 
 ### 待ち合わせ
 
@@ -275,7 +278,7 @@ sequenceDiagram
 
 | Field | Detail |
 | --- | --- |
-| Intent | OPNsense の停止の途中で、secondary の 3 台が止まり終わるまで待つ |
+| Intent | OPNsense の停止の途中で、secondary の 4 台が止まり終わるまで待つ |
 | Requirements | 2.2, 2.3 |
 
 **Responsibilities & Constraints**
@@ -383,12 +386,12 @@ sequenceDiagram
 | 変数 | 置き場所 | 値 |
 | --- | --- | --- |
 | `opnsense_nut` | `group_vars/opnsense/main.yml` | `mode: standalone`、`name: ups`、`listen: 127.0.0.1,192.168.10.1,192.168.1.1`、`usbhid_enable: true`、`usbhid_args: port=auto,ignorelb,override.battery.runtime.low=<仮: 900>`、`admin_password` / `monitor_password` (Infisical) |
-| `ups_secondaries` | `group_vars/all/main.yml` | `192.168.1.3` (n100)、`192.168.1.2` (hp-z440)、`192.168.1.10` (TrueNAS) |
+| `ups_secondaries` | `group_vars/all/main.yml` | `192.168.1.3` (n100)、`192.168.1.2` (hp-z440)、`192.168.1.4` (akishima)、`192.168.1.10` (TrueNAS) |
 | `ups_wait_grace_seconds` / `ups_wait_max_seconds` | `group_vars/opnsense/main.yml` | 30 / 480 (仮) |
 | `nut_monitor_password` | `group_vars/all/main.yml` | `lookup('env', 'OPNSENSE_NUT_MONITOR_PASSWORD')` |
 | `truenas_shutdown_delay_seconds` | `terraform-truenas` の変数 | 240 (仮) |
 
-Infisical の新しいキー: `OPNSENSE_NUT_ADMIN_PASSWORD`、`OPNSENSE_NUT_MONITOR_PASSWORD`、`TF_VAR_NUT_MONITOR_PASSWORD` (後の 2 つは同じ値)。
+Infisical の新しいキー: `OPNSENSE_NUT_ADMIN_PASSWORD`、`OPNSENSE_NUT_MONITOR_PASSWORD`、`TF_VAR_nut_monitor_password` (後の 2 つは同じ値)。
 
 ### 閾値と待ち時間の確定の手順 (2.7)
 1. os-nut の導入の後、平常の負荷のもとで `upsc ups@127.0.0.1` の `battery.runtime`、`battery.charge` を読む。放電の試験はしない。
@@ -404,7 +407,7 @@ Infisical の新しいキー: `OPNSENSE_NUT_ADMIN_PASSWORD`、`OPNSENSE_NUT_MONI
 - **secondary が upsd に届かない (平常時)**: 止まらない。Gatus は upsd 自体を見るので、secondary 側の断は検知しない。nut-monitor の失敗は systemd の `OnFailure` (既存の `notify-failure@`) で知らせる。
 - **Home Assistant が止まる・upsd に届かない**: 統計が欠けるだけで、連動停止と通知は続く (6.4)。
 - **NUT が UPS と通信できない**: Gatus の `ups-nut-comm` が知らせる (4.3)。この間は停止の判断ができない。
-- **UPS が出力を入れ直さない**: 4 台は止まったまま残る。Open Questions の代わりの手段を、実機の試験の結果で選ぶ。
+- **UPS が出力を入れ直さない**: 5 台は止まったまま残る。Open Questions の代わりの手段を、実機の試験の結果で選ぶ。
 
 ### Monitoring
 - 追加の 3 件は「通知」節のとおり。停止フックの結果は OPNsense の syslog (`ups-wait`)。
@@ -413,17 +416,17 @@ Infisical の新しいキー: `OPNSENSE_NUT_ADMIN_PASSWORD`、`OPNSENSE_NUT_MONI
 
 - **静的検査**: `ansible-lint playbooks/nut_client.yml`。Gatus の生成した設定を YAML としてパースし、UPS の 3 件の `body` と `conditions` が値として読めることを確かめる。`terraform validate`。閾値の assert。
 - **冪等 (5.2)**: `opnsense.yml` と `nut_client.yml` の 2 回目が `changed=0`。`terraform plan` が差分 0。
-- **読み取り (1.1, 1.2)**: OPNsense で `upsc ups@127.0.0.1` が `ups.status`・`battery.charge`・`battery.runtime` を返す。`driver.flag.ignorelb` が立ち、`battery.runtime.low` が宣言の値を返す。3 台で `upsc ups@192.168.1.1` が読める。宣言外の DMZ のホストから 3493/tcp に届かない。
+- **読み取り (1.1, 1.2)**: OPNsense で `upsc ups@127.0.0.1` が `ups.status`・`battery.charge`・`battery.runtime` を返す。`driver.flag.ignorelb` が立ち、`battery.runtime.low` が宣言の値を返す。4 台で `upsc ups@192.168.1.1` が読める。宣言外の DMZ のホストから 3493/tcp に届かない。
 - **停止フック (2.3)**: `/etc/killpower` が無いとすぐ返る。印があるとすぐ返る。上限で打ち切る。OPNsense のシェルで、`/etc/killpower` の代わりの引数を与えて試す (実機を止めずに試せる形にする)。
 - **通知 (4.1, 4.3)**: 商用電源を抜いて `ups-on-battery` の発報と解消。NUT の driver を止めて `ups-nut-comm` の発報。
 - **統計 (6.1〜6.3)**: Home Assistant の電池残量と残り時間が `upsc` の値と一致し、1 時間後に両方の統計が作られている。NUT 連携の機器に操作のボタンやスイッチが無い。
 - **実機の全体の試験 (2.1〜2.4, 3.1, 3.2, 4.2)**: 運用者の承認を得た時間帯に、全台が止まる前提で行う。結果は `manual-operations.md` に記録する。
-  1. 商用電源があるまま、OPNsense で `upsmon -c fsd` を実行する (停止の途中で電気が戻った場合と同じ条件になる)。3 台 → OPNsense の順に止まること、UPS が出力を一度切って入れ直すこと (切れるまでと戻るまでの秒数)、4 台が自動で起動すること、`ups-shutdown` の通知が届くことを確かめる。
-  2. 商用電源を抜き、閾値を一時的に高い値にして停止を始めさせ、全台が止まり UPS の出力が切れた後に商用電源を戻す。4 台が自動で起動することを確かめる (3.1)。
-  3. どちらでも、Proxmox の `onboot` のゲストが起動すること (corosync の `WaitForAll` で両ノードの起動を待つ) を確かめる。
+  1. 商用電源があるまま、OPNsense で `upsmon -c fsd` を実行する (停止の途中で電気が戻った場合と同じ条件になる)。4 台 → OPNsense の順に止まること、UPS が出力を一度切って入れ直すこと (切れるまでと戻るまでの秒数)、5 台が自動で起動すること、`ups-shutdown` の通知が届くことを確かめる。
+  2. 商用電源を抜き、閾値を一時的に高い値にして停止を始めさせ、全台が止まり UPS の出力が切れた後に商用電源を戻す。5 台が自動で起動することを確かめる (3.1)。
+  3. どちらでも、Proxmox の `onboot` のゲストが起動すること (corosync は 3 ノードのうち 2 台が揃うまでゲストの起動を待つ) を確かめる。
 
 ## Security Considerations
-- upsd の `admin` は `instcmds=all` (UPS の出力断を含む) を持つ。パスワードを Infisical から与え、3493/tcp は宣言した 5 つの接続元だけに通す。k3s-agent-z440 を許すと、そのノードの全 Pod が upsd の状態を読める。認証情報は渡さないので、操作はできない。
+- upsd の `admin` は `instcmds=all` (UPS の出力断を含む) を持つ。パスワードを Infisical から与え、3493/tcp は宣言した 6 つの接続元だけに通す。k3s-agent-z440 を許すと、そのノードの全 Pod が upsd の状態を読める。認証情報は渡さないので、操作はできない。
 - secondary は monuser (FSD を立てる権限を含む) を共有する。誰か 1 台が奪われると、全台を止められる。os-nut の制約で利用者を分けられないため、接続元を絞ることで抑える。
 - `upsmon.conf` (Proxmox) は monuser のパスワードを含むので 0640 root:nut。
 
@@ -441,11 +444,11 @@ flowchart TD
 ```
 
 - P1〜P3 では停止フックと `nut_upsshut` をまだ入れない (出力断が起きない状態で、読み取りと通知を先に確かめる)。
-- P5 は手作業。hp-z440 は `Power state after power loss` を `Power On` にする。n100・OPNsense の N150 機・Gen10 は現地で BIOS 画面を見て、メーカー・型番・項目名・設定した値を記録する。
+- P5 は手作業。hp-z440 は `Power state after power loss` を `Power On` にする。n100・akishima・OPNsense の N150 機・Gen10 は現地で BIOS 画面を見て、メーカー・型番・項目名・設定した値を記録する。
 - P6 の結果が Open Questions の代わりの手段の要否を決める。
 
 ## Open Questions / Risks
-- **未確定: 商用電源がある状態で UPS が出力を入れ直すか (3.2)**。NUT 2.8.5 はこの UPS に `shutdown.reboot` (DelayBeforeReboot=10) を送る見込みで、APC の動作には一次情報が無い。P6 の試験 1 で確かめる。合格しなかった場合の代わりの手段の候補は、OPNsense の停止フックで「商用電源が戻っていたら halt ではなく reboot し、起動の後に os-wol で 3 台を起こす」形。試験の結果を見てから design を直す。 この点を未確定のまま design を承認し、P6 の結果で直すことは運用者の決定 (2026-12-10)。
+- **未確定: 商用電源がある状態で UPS が出力を入れ直すか (3.2)**。NUT 2.8.5 はこの UPS に `shutdown.reboot` (DelayBeforeReboot=10) を送る見込みで、APC の動作には一次情報が無い。P6 の試験 1 で確かめる。合格しなかった場合の代わりの手段の候補は、OPNsense の停止フックで「商用電源が戻っていたら halt ではなく reboot し、起動の後に os-wol で 4 台を起こす」形。試験の結果を見てから design を直す。 この点を未確定のまま design を承認し、P6 の結果で直すことは運用者の決定 (2026-12-10)。
 - Gen10 の `Restore On Power Loss` が停電の後に効かなかった報告がある。P6 で起動を確かめる。
 - 閾値・待ち時間・上限はすべて仮。P4 の実測で確定させる。
 - ゲストが増えると Proxmox の停止の時間が延びる (Revalidation Triggers)。
