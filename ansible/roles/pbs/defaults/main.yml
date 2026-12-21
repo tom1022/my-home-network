@@ -40,3 +40,10 @@ pbs_datastore_acl_roleid: DatastorePowerUser
 # 同一 (path, ugid, role) の三つ組で保持されるため、上位ロール付与だけでは下位の付与が残る。
 pbs_datastore_acl_obsolete_roleids:
   - DatastoreBackup
+
+pbs_acme_account_name: default
+pbs_acme_plugin_id: cloudflare
+pbs_acme_dns_api: cf
+pbs_acme_domain: "{{ mgmt_endpoints.pbs.fqdns[0].name }}"
+pbs_acme_cert_path: /etc/proxmox-backup/proxy.pem
+pbs_acme_data_path: /root/.pbs-acme-plugin-data

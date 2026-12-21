@@ -192,3 +192,6 @@
   when:
     - pbs_manage_datastore_acl
     - item in (pbs_datastore_acl_current_roleids | default([]))
+
+- name: Ensure PBS ACME certificate is declared and issued
+  ansible.builtin.include_tasks: acme.yml

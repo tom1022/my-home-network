@@ -1,0 +1,151 @@
+---
+- name: Ensure ACME inputs are provided
+  ansible.builtin.assert:
+    that:
+      - mgmt_cert_contact_email | length > 0
+      - mgmt_cloudflare_zone_id | length > 0
+      - mgmt_cloudflare_account_id | length > 0
+      - mgmt_cloudflare_dns01_api_token | length > 0
+    fail_msg: >-
+      LETSENCRYPT_CONTACT_EMAIL, TF_VAR_cloudflare_zone_id, TF_VAR_cloudflare_account_id and
+      TF_VAR_cloudflare_mgmt_dns01_api_token are required (supply them via Infisical).
+    quiet: true
+  no_log: true
+
+- name: Read PBS ACME accounts
+  ansible.builtin.command: proxmox-backup-manager acme account list --output-format json
+  register: pbs_acme_accounts_cmd
+  changed_when: false
+  check_mode: false
+
+- name: Register PBS ACME account
+  ansible.builtin.command:
+    argv:
+      - proxmox-backup-manager
+      - acme
+      - account
+      - register
+      - "{{ pbs_acme_account_name }}"
+      - "{{ mgmt_cert_contact_email }}"
+      - --directory
+      - "{{ mgmt_cert_acme_directory }}"
+  when: pbs_acme_account_name not in (pbs_acme_accounts_cmd.stdout | from_json | map(attribute='name') | list)
+
+# plugin config の data は base64。plugin set は data の差分比較ができないため、読み取って比較する。
+- name: Read PBS ACME plugins
+  ansible.builtin.command: proxmox-backup-manager acme plugin list --output-format json
+  register: pbs_acme_plugins_cmd
+  changed_when: false
+  check_mode: false
+
+- name: Read PBS ACME DNS plugin config
+  ansible.builtin.command: "proxmox-backup-manager acme plugin config {{ pbs_acme_plugin_id }} --output-format json"
+  register: pbs_acme_plugin_cmd
+  changed_when: false
+  check_mode: false
+  no_log: true
+  when: pbs_acme_plugin_id in (pbs_acme_plugins_cmd.stdout | from_json | map(attribute='plugin') | list)
+
+- name: Determine desired PBS ACME plugin data
+  ansible.builtin.set_fact:
+    pbs_acme_plugin_data: |
+      CF_Account_ID={{ mgmt_cloudflare_account_id }}
+      CF_Token={{ mgmt_cloudflare_dns01_api_token }}
+      CF_Zone_ID={{ mgmt_cloudflare_zone_id }}
+    pbs_acme_plugin_exists: "{{ pbs_acme_plugin_cmd is not skipped }}"
+  no_log: true
+
+- name: Determine whether PBS ACME plugin data differs
+  ansible.builtin.set_fact:
+    pbs_acme_plugin_stale: >-
+      {{
+        not pbs_acme_plugin_exists
+        or (pbs_acme_plugin_cmd.stdout | from_json).data | default('') | b64decode | trim
+           != pbs_acme_plugin_data | trim
+        or (pbs_acme_plugin_cmd.stdout | from_json).api | default('') != pbs_acme_dns_api
+      }}
+  no_log: true
+
+- name: Write PBS ACME plugin data file
+  ansible.builtin.copy:
+    dest: "{{ pbs_acme_data_path }}"
+    content: "{{ pbs_acme_plugin_data }}"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  changed_when: false
+  when: pbs_acme_plugin_stale
+
+- name: Add PBS ACME DNS plugin
+  ansible.builtin.command:
+    argv:
+      - proxmox-backup-manager
+      - acme
+      - plugin
+      - add
+      - dns
+      - "{{ pbs_acme_plugin_id }}"
+      - --api
+      - "{{ pbs_acme_dns_api }}"
+      - --data
+      - "{{ pbs_acme_data_path }}"
+  no_log: true
+  when:
+    - pbs_acme_plugin_stale
+    - not pbs_acme_plugin_exists
+
+- name: Update PBS ACME DNS plugin
+  ansible.builtin.command:
+    argv:
+      - proxmox-backup-manager
+      - acme
+      - plugin
+      - set
+      - "{{ pbs_acme_plugin_id }}"
+      - --api
+      - "{{ pbs_acme_dns_api }}"
+      - --data
+      - "{{ pbs_acme_plugin_data | b64encode }}"
+  no_log: true
+  when:
+    - pbs_acme_plugin_stale
+    - pbs_acme_plugin_exists
+
+- name: Remove PBS ACME plugin data file
+  ansible.builtin.file:
+    path: "{{ pbs_acme_data_path }}"
+    state: absent
+  changed_when: false
+
+- name: Read PBS node config
+  ansible.builtin.command: proxmox-backup-manager node show --output-format json
+  register: pbs_acme_node_cmd
+  changed_when: false
+  check_mode: false
+
+- name: Ensure PBS node ACME domain is declared
+  ansible.builtin.command:
+    argv:
+      - proxmox-backup-manager
+      - node
+      - update
+      - --acme
+      - "account={{ pbs_acme_account_name }}"
+      - --acmedomain0
+      - "domain={{ pbs_acme_domain }},plugin={{ pbs_acme_plugin_id }}"
+  when: >-
+    (pbs_acme_node_cmd.stdout | from_json).acme | default('') != 'account=' ~ pbs_acme_account_name
+    or (pbs_acme_node_cmd.stdout | from_json).acmedomain0 | default('')
+       != 'domain=' ~ pbs_acme_domain ~ ',plugin=' ~ pbs_acme_plugin_id
+
+- name: Read PBS certificate issuer
+  ansible.builtin.command: "openssl x509 -in {{ pbs_acme_cert_path }} -noout -issuer"
+  register: pbs_acme_issuer_cmd
+  changed_when: false
+  check_mode: false
+
+# 発行は proxy.pem を置き換え、proxmox-backup-proxy を再読込する。
+- name: Order PBS ACME certificate when not yet issued by Let's Encrypt
+  ansible.builtin.command: proxmox-backup-manager acme cert order
+  when: "\"Let's Encrypt\" not in pbs_acme_issuer_cmd.stdout"
