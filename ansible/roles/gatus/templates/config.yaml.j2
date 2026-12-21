@@ -30,7 +30,10 @@ endpoints:
 {% if endpoint.method is defined %}
     method: "{{ endpoint.method }}"
 {% endif %}
-    interval: {{ gatus_interval }}
+    interval: {{ endpoint.interval | default(gatus_interval) }}
+{% if endpoint.body is defined %}
+    body: {{ endpoint.body | to_json }}
+{% endif %}
 {% if endpoint.dns is defined %}
     dns:
       query-name: "{{ endpoint.dns['query-name'] }}"
@@ -42,8 +45,11 @@ endpoints:
 {% endif %}
     conditions:
 {% for condition in endpoint.conditions %}
-      - "{{ condition }}"
+      - {{ condition | to_json }}
 {% endfor %}
     alerts:
       - type: custom
+{% if endpoint['failure-threshold'] is defined %}
+        failure-threshold: {{ endpoint['failure-threshold'] }}
+{% endif %}
 {% endfor %}

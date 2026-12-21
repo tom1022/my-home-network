@@ -34,7 +34,7 @@
   - _Requirements: 1.1, 1.3, 2.8, 5.2_
 
 - [ ] 3. Gatus で電源の事象を通知する
-- [ ] 3.1 (P) Gatus のテンプレートに件ごとの指定を足す
+- [x] 3.1 (P) Gatus のテンプレートに件ごとの指定を足す
   - 件ごとの `body`・`interval`・`alerts[].failure-threshold` を任意で指定できるようにし、`conditions` と `body` を `to_json` で出す
   - 完了の状態: 既存の全件について、生成される設定の意味 (YAML としてパースした値) が変更の前と同じで、`"` と `\n` を含む値を持つ試験用の件を足しても YAML としてパースできる
   - _Requirements: 4.4_
