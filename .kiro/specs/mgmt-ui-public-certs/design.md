@@ -129,7 +129,7 @@ graph TB
 |-------|------------------|-----------------|-------|
 | CA | Let's Encrypt 本番 (`https://acme-v02.api.letsencrypt.org/directory`) | 証明書の発行 | 90 日証明書 |
 | DNS-01 | Cloudflare (ゾーン `fickledev.com`) | `_acme-challenge` TXT の一時作成 | 管理画面専用トークン 1 本 |
-| PVE | pve-manager 9.3.1、community.proxmox 2.0.0 | `proxmox_acme_account` / `proxmox_acme_plugin_dns` / `proxmox_acme_certificate` | 新規 role `pve_acme` |
+| PVE | pve-manager 9.3.1 | ノード上の `pvesh` / `pvenode` (SSH、root) | 新規 role `pve_acme` |
 | PBS | proxmox-backup-server 4.2.14 | `proxmox-backup-manager acme …` / `node update` | 既存 role `pbs` に追加 |
 | TrueNAS | TrueNAS CE 25.10.8、truenas/truenas 1.9.3、Terraform 1.15.9 | `truenas_acme_dns_authenticator` / `truenas_certificate` / `truenas_system_general` | `attributes_secrets_wo` に Terraform 1.11 以上が要る |
 | OPNsense | OPNsense 26.7.11、os-acme-client 4.18、oxlorg.opnsense | `acme_account` / `acme_validation` / `acme_certificate` / `acme_action` / `acme_general` | 新規プラグイン導入 |
@@ -141,7 +141,7 @@ graph TB
 ### Directory Structure
 ```
 ansible/
-├── roles/pve_acme/                 # 新規: PVE クラスタの ACME (アカウント・プラグイン・ノードごとのドメインと初回発行)
+├── roles/pve_acme/                 # 新規: PVE クラスタの ACME (アカウント・プラグイン・ノードごとのドメインと初回発行。ノード上で pvesh / pvenode を実行する)
 │   ├── defaults/main.yml
 │   └── tasks/main.yml
 ├── roles/pbs/tasks/acme.yml        # 新規: PBS の ACME (main.yml から include)
@@ -346,15 +346,16 @@ MgmtEndpoint:
 
 **Responsibilities & Constraints**
 - クラスタ共通で 1 回:
-  - `proxmox_acme_account`: name `default`、directory は本番、`tos` は Let's Encrypt の規約 URL、contact は `LETSENCRYPT_CONTACT_EMAIL`。
-  - `proxmox_acme_plugin_dns`: name `cloudflare`、plugin `cf`、data は `CF_Token`・`CF_Zone_ID`・`CF_Account_ID`。
+  - アカウント (`pvesh create /cluster/acme/account`): name `default`、directory は本番、`tos_url` は ACME ディレクトリの `meta.termsOfService`、contact は `LETSENCRYPT_CONTACT_EMAIL`。無いときだけ作る。
+  - DNS プラグイン (`pvenode acme plugin add/set`): name `cloudflare`、api `cf`、data は `CF_Token`・`CF_Zone_ID`・`CF_Account_ID`。data は一時ファイル (0600) で渡して直後に削除し、コマンドラインとログに出さない。API の値と比べて、無い・差があるときだけ作成・更新する。
 - ノードごと:
-  - `proxmox_acme_certificate`: `node_name` はインベントリのノード名、`account` は `default`、`domains` は `mgmt_endpoints[node].fqdns` の各名前に plugin `cloudflare`。
+  - ノード設定 (`pvenode config set --acme account=default --acmedomainN domain=<名前>,plugin=cloudflare`) と発行 (`pvenode acme cert order --force`): ドメインは `mgmt_endpoints[node].fqdns` の各名前。設定に差があるとき、または `pveproxy-ssl.pem` の SAN に名前が揃わないときだけ設定・発行する。
 - 更新は `pve-daily-update` (有効期間の 1/3 前、90 日証明書で 30 日前) に任せる。role は期限による再発行をしない。
-- API の接続は既存の `proxmox_api_host` と API トークンを使う。この role の実行時点では、PVE の証明書がまだ自己署名のことがある。そのため、ノードごとの発行が済むまでは `validate_certs` を既存の値のまま使う (Migration Strategy の段 2 と段 4)。
+- PVE の ACME API は `root@pam` のチケット認証だけを受け付け、`root@pam` の API トークンも `403 user != root@pam` で拒否される。そのため API トークンもモジュールも使わず、既存の SSH 接続 (root) でノード上の `pvesh` / `pvenode` を実行する。API トークンの権限は変えない。
+- アカウントとプラグインはクラスタ共通のため `run_once` で 1 ノードにだけ適用する。`--limit` でノードを絞って 1 ノードずつ発行できる。
 
 **Dependencies**
-- External: community.proxmox 2.0.0 — ACME モジュール (P0)
+- External: ノード上の `pvesh` / `pvenode` (P0)
 - External: Cloudflare、Let's Encrypt (P0)
 - Inbound: EndpointCatalog、Dns01Credential (P0)
 
@@ -364,7 +365,7 @@ MgmtEndpoint:
 - Trigger: `ansible-playbook playbooks/pve_acme.yml` (`site.yml` からも import)
 - Input / validation: `mgmt_endpoints` に `acme: pve` の各ノードがあり、トークンが空でないこと (assert)。
 - Output / destination: 各ノードの `/etc/pve/nodes/<node>/pveproxy-ssl.{pem,key}`。pveproxy は製品が再読込する。
-- Idempotency & recovery: `proxmox_acme_certificate` は、設定変更・`pveproxy-ssl.pem` 不在のときだけ発行する。再適用では発行しない。失敗したノードは次回の適用で再試行される (`pveproxy-ssl.pem` が無いため)。
+- Idempotency & recovery: 設定の差、または証明書の SAN に名前が無いときだけ設定・発行する。再適用では発行しない。失敗したノードは次回の適用で再試行される (SAN が揃わないため)。
 
 #### PbsAcme
 

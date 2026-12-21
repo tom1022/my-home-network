@@ -1,0 +1,11 @@
+---
+# ACME のアカウントとプラグインはクラスタ共通のため run_once で 1 ノードにだけ適用する。
+# 発行を 1 ノードずつ進めたいときは --limit でノードを絞る。
+- name: Declare PVE cluster ACME and issue each node's certificate
+  hosts: proxmox_nodes
+  gather_facts: false
+  vars:
+    # run_once の結果とともに別ノードの interpreter の探索結果が持ち越されて失敗するため、固定する。
+    ansible_python_interpreter: /usr/bin/python3
+  roles:
+    - pve_acme

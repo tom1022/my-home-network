@@ -26,6 +26,9 @@
 - name: Configure mail platform on the VPS
   import_playbook: mailserver.yml
 
+- name: Issue ACME certificates for the Proxmox nodes
+  import_playbook: pve_acme.yml
+
 - name: Run Proxmox backup schedule reconciliation
   import_playbook: proxmox_backup.yml
 

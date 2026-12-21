@@ -1,0 +1,161 @@
+---
+- name: Ensure ACME settings are provided
+  ansible.builtin.assert:
+    that:
+      - mgmt_endpoints[inventory_hostname].acme == 'pve'
+      - mgmt_cert_contact_email | length > 0
+      - mgmt_cloudflare_dns01_api_token | length > 0
+      - mgmt_cloudflare_zone_id | length > 0
+      - mgmt_cloudflare_account_id | length > 0
+    fail_msg: >-
+      The node must be a pve entry of mgmt_endpoints, and the mgmt ACME settings are required
+      (LETSENCRYPT_CONTACT_EMAIL, TF_VAR_cloudflare_mgmt_dns01_api_token,
+      TF_VAR_cloudflare_zone_id, TF_VAR_cloudflare_account_id).
+  no_log: "{{ pve_acme_sensitive_no_log | bool }}"
+
+# PVE の ACME API は root@pam のパスワード認証だけを受け付け、API トークンでは 403 になる。
+# このため community.proxmox の ACME モジュールではなく、ノード上の root で pvesh / pvenode を使う。
+- name: Read the ACME account
+  ansible.builtin.command: pvesh get /cluster/acme/account --output-format json
+  register: pve_acme_accounts
+  changed_when: false
+  check_mode: false
+  run_once: true
+
+- name: Read the ACME directory metadata
+  ansible.builtin.uri:
+    url: "{{ mgmt_cert_acme_directory }}"
+    return_content: true
+  register: pve_acme_directory
+  changed_when: false
+  check_mode: false
+  run_once: true
+  delegate_to: localhost
+
+- name: Register the ACME account
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - create
+      - /cluster/acme/account
+      - --name
+      - "{{ pve_acme_account_name }}"
+      - --contact
+      - "{{ mgmt_cert_contact_email }}"
+      - --directory
+      - "{{ mgmt_cert_acme_directory }}"
+      - --tos_url
+      - "{{ pve_acme_directory.json.meta.termsOfService }}"
+  when: pve_acme_account_name not in (pve_acme_accounts.stdout | from_json | map(attribute='name'))
+  changed_when: true
+  run_once: true
+
+# API が返す data は文字列 (KEY=VALUE の行) か辞書のどちらでも読めるよう正規化して比べる。
+# 期待値は環境変数で渡し、コマンドラインにもログにも出さない。
+- name: Compare the Cloudflare DNS plugin with the declaration
+  ansible.builtin.shell:
+    cmd: |
+      set -o pipefail
+      pvesh get /cluster/acme/plugins --output-format json | python3 -c '
+      import json, os, sys
+      want = {k: os.environ[k] for k in ("CF_Token", "CF_Zone_ID", "CF_Account_ID")}
+      for p in json.load(sys.stdin):
+          if p.get("plugin") != sys.argv[1]:
+              continue
+          d = p.get("data") or {}
+          if isinstance(d, str):
+              d = dict(l.split("=", 1) for l in d.splitlines() if "=" in l)
+          print("same" if p.get("api") == "cf" and d == want else "differs")
+          break
+      else:
+          print("absent")
+      ' {{ pve_acme_plugin_name }}
+    executable: /bin/bash
+  environment:
+    CF_Token: "{{ mgmt_cloudflare_dns01_api_token }}"
+    CF_Zone_ID: "{{ mgmt_cloudflare_zone_id }}"
+    CF_Account_ID: "{{ mgmt_cloudflare_account_id }}"
+  register: pve_acme_plugin_state
+  changed_when: false
+  check_mode: false
+  no_log: "{{ pve_acme_sensitive_no_log | bool }}"
+  run_once: true
+
+- name: Apply the Cloudflare DNS plugin
+  when: pve_acme_plugin_state.stdout != 'same'
+  run_once: true
+  block:
+    - name: Stage the plugin data
+      ansible.builtin.copy:
+        dest: /root/.pve_acme_plugin_data
+        mode: "0600"
+        content: |
+          CF_Token={{ mgmt_cloudflare_dns01_api_token }}
+          CF_Zone_ID={{ mgmt_cloudflare_zone_id }}
+          CF_Account_ID={{ mgmt_cloudflare_account_id }}
+      no_log: "{{ pve_acme_sensitive_no_log | bool }}"
+
+    - name: Add or update the plugin
+      ansible.builtin.command:
+        argv: >-
+          {{ ['pvenode', 'acme', 'plugin', 'add', 'dns', pve_acme_plugin_name, '--api', 'cf', '--data', '/root/.pve_acme_plugin_data']
+             if pve_acme_plugin_state.stdout == 'absent'
+             else ['pvenode', 'acme', 'plugin', 'set', pve_acme_plugin_name, '--api', 'cf', '--data', '/root/.pve_acme_plugin_data'] }}
+      changed_when: true
+
+  always:
+    - name: Remove the staged plugin data
+      ansible.builtin.file:
+        path: /root/.pve_acme_plugin_data
+        state: absent
+
+# ノードの設定 (acme / acmedomainN) と証明書の SAN を比べ、差分があるときだけ設定・発行する。
+# 発行は常に新規注文になるため、SAN が揃っている間は行わない。更新は製品の pve-daily-update に任せる。
+- name: Read the node ACME settings
+  ansible.builtin.command: pvesh get /nodes/{{ inventory_hostname }}/config --output-format json
+  register: pve_acme_node_config
+  changed_when: false
+  check_mode: false
+
+- name: Read the node certificate names
+  ansible.builtin.shell:
+    cmd: >-
+      openssl x509 -noout -ext subjectAltName
+      -in /etc/pve/nodes/{{ inventory_hostname }}/pveproxy-ssl.pem 2>/dev/null || true
+    executable: /bin/bash
+  register: pve_acme_node_cert
+  changed_when: false
+  check_mode: false
+
+# property string の並びは製品が正規化するため、要素をソートして比べる。
+- name: Compute the desired and current node ACME settings
+  ansible.builtin.set_fact:
+    pve_acme_names: "{{ mgmt_endpoints[inventory_hostname].fqdns | map(attribute='name') | list }}"
+    pve_acme_want_domains: >-
+      {{ mgmt_endpoints[inventory_hostname].fqdns
+         | map(attribute='name')
+         | map('regex_replace', '^', 'domain=') | map('regex_replace', '$', ',plugin=' ~ pve_acme_plugin_name)
+         | map('split', ',') | map('sort') | map('join', ',') | sort | list }}
+    pve_acme_have_domains: >-
+      {{ (pve_acme_node_config.stdout | from_json) | dict2items
+         | selectattr('key', 'match', '^acmedomain[0-9]+$')
+         | map(attribute='value') | map('split', ',') | map('sort') | map('join', ',') | sort | list }}
+    pve_acme_have_acme: "{{ ((pve_acme_node_config.stdout | from_json).acme | default('')) | split(',') | sort | join(',') }}"
+
+- name: Set the node ACME domains
+  ansible.builtin.command:
+    cmd: >-
+      pvenode config set --acme account={{ pve_acme_account_name }}
+      {% for name in pve_acme_names %}--acmedomain{{ loop.index0 }} domain={{ name }},plugin={{ pve_acme_plugin_name }} {% endfor %}
+  register: pve_acme_node_set
+  when: >-
+    pve_acme_have_acme != ('account=' ~ pve_acme_account_name) or
+    pve_acme_have_domains != pve_acme_want_domains
+  changed_when: true
+
+- name: Order the node certificate
+  ansible.builtin.command: pvenode acme cert order --force 1
+  when: >-
+    pve_acme_node_set is changed or
+    (pve_acme_names | reject('in', pve_acme_node_cert.stdout) | list | length > 0)
+  changed_when: true

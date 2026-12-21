@@ -17,9 +17,8 @@
   - _Requirements: 3.4, 6.1, 6.2_
 
 - [ ] 2. PVE・PBS・TrueNAS の ACME と初回発行
-- [ ] 2.1 (P) PVE クラスタの ACME を宣言し 3 ノードで発行する
-  - クラスタ共通の ACME アカウントと Cloudflare の DNS プラグインを宣言し、ノードごとに一覧の名前をドメインとして登録して初回発行する新しい role と薄い playbook を作り、全体の playbook で PBS ストレージの設定より前に取り込む
-  - API の接続は既存の接続先と検証設定のままにする (利用側の切り替えは 4.4)
+- [x] 2.1 (P) PVE クラスタの ACME を宣言し 3 ノードで発行する
+  - クラスタ共通の ACME アカウントと Cloudflare の DNS プラグインを宣言し、ノードごとに一覧の名前をドメインとして登録して初回発行する新しい role と薄い playbook を作る。ACME API は root@pam のトークンを拒否するため、SSH でノード上の pvesh / pvenode を実行する。、全体の playbook で PBS ストレージの設定より前に取り込む
   - 更新は製品の日次ジョブに任せ、role は期限による再発行をしない
   - 完了状態: 3 ノードそれぞれで IP へ接続し SNI に名前を指定した TLS 接続が、CA を足していない作業機で検証に成功し、発行者が Let's Encrypt、SAN にノードの名前が入っている。再適用が changed 0 で終わる
   - _Requirements: 1.1, 1.3, 3.1, 4.1, 4.2, 4.3_
@@ -86,11 +85,11 @@
   - _Boundary: ClientTrust (terraform-truenas)_
 
 - [ ] 4.4 (P) Ansible の PVE API と PBS ストレージを名前と検証付きにする
-  - PVE API の接続先を一覧の hp-z440 の名前に替え、PBS ストレージの設定と PVE の ACME の両 role で検証を有効にする
+  - PVE API の接続先を一覧の hp-z440 の名前に替え、PBS ストレージの設定の role で検証を有効にする
   - PBS ストレージのサーバーを PBS の名前に替える。fingerprint の検査を外し、作成時に渡さず、既存の同期手順を「現在値に fingerprint があれば削除の指定を送る」に置き換える
   - 完了状態: 再適用が 2 回目で changed 0、PVE の PBS ストレージの設定に fingerprint が無くサーバーが名前、3 ノードでストレージが有効、PBS への手動バックアップ 1 件が成功する
   - _Requirements: 5.1, 5.2, 5.3_
-  - _Boundary: ClientTrust (proxmox_backup, pve_acme)_
+  - _Boundary: ClientTrust (proxmox_backup)_
 
 - [ ] 4.5 (P) console-pi の Caddy と Gatus を検証付きにする
   - Caddy の OPNsense への upstream は IP のまま、TLS の名前に Console 側の名前を指定して検証を有効にする。テンプレートがその指定を出せるようにする

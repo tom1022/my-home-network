@@ -1,0 +1,5 @@
+---
+pve_acme_sensitive_no_log: true
+
+pve_acme_account_name: default
+pve_acme_plugin_name: cloudflare

@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  role_name: pve_acme
+  author: tom1022
+  description: Declare the PVE cluster ACME account and Cloudflare DNS plugin, and issue each node's certificate
+  license: MIT
+  min_ansible_version: '2.9'
+
+dependencies: []
