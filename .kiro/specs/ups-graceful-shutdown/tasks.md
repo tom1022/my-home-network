@@ -18,9 +18,9 @@
   - _Requirements: 1.1, 1.2, 5.1, 5.3_
 
 - [ ] 2.2 3493/tcp を通すフィルタ規則を宣言する
-  - DMZ の secondary の 3 台から `192.168.1.1` の 3493/tcp、console-pi `192.168.10.100` から `192.168.10.1` の 3493/tcp を通す 2 件を、それぞれのインタフェースの self 宛ての block より前に置く
-  - 完了の状態: `--check --diff` で 2 件だけが追加として表示され、既存の規則の順序に差分が無い
-  - _Requirements: 1.2, 1.3_
+  - DMZ の secondary の 3 台から `192.168.1.1` の 3493/tcp、k3s-agent-z440 `192.168.1.152` から `192.168.1.1` の 3493/tcp、console-pi `192.168.10.100` から `192.168.10.1` の 3493/tcp を通す 3 件を、それぞれのインタフェースの self 宛ての block より前に置く
+  - 完了の状態: `--check --diff` で 3 件だけが追加として表示され、既存の規則の順序に差分が無い
+  - _Requirements: 1.2, 1.3, 6.1_
 
 - [ ] 2.3 自動の戻しで NUT の設定ファイルも作り直す
   - `opnsense` role の commit の予約の本体の tailscale の再起動の後、戻しの完了の目印を作る前に、NUT のテンプレートの再生成と再起動の 2 コマンドを足す
@@ -29,10 +29,9 @@
 
 - [ ] 2.4 OPNsense に適用し、UPS の読み取りと接続元の制限を確かめる
   - playbook で適用し、OPNsense で `upsc ups@127.0.0.1` が `ups.status`・`battery.charge`・`battery.runtime` を返すこと、`driver.flag.ignorelb` が立ち、`battery.runtime.low` が宣言の値を返すことを確かめる
-  - `upscmd -l` と `upsc` で、`shutdown.return`・`load.on`・`ups.delay.start` の有無を記録する (出力断の挙動の前提の確認)
   - 宣言に無い DMZ のホストから `192.168.1.1:3493` に届かないことを確かめる
   - 完了の状態: 2 回目の適用が `changed=0` で、上の読み取りの結果が `manual-operations.md` に記録されている
-  - _Requirements: 1.1, 1.3, 2.7, 5.2_
+  - _Requirements: 1.1, 1.3, 2.8, 5.2_
 
 - [ ] 3. Gatus で電源の事象を通知する
 - [ ] 3.1 (P) Gatus のテンプレートに件ごとの指定を足す
@@ -58,7 +57,6 @@
 
 - [ ] 5. (P) TrueNAS を NUT の secondary にする
   - `terraform-truenas` に UPS サービスの設定 (`SLAVE`、`192.168.1.1:3493`、`LOWBATT`、`shutdowncmd` は `sleep <仮の待ち時間>; /sbin/shutdown -P now`) とサービスの有効化を宣言する。monuser のパスワードは sensitive な変数で渡す
-  - TrueNAS の upsmon が `SHUTDOWNCMD` をシェル経由で実行すること (`sleep` と `;` が効くこと) を、TrueNAS の NUT の版とソースで確かめる。確かめられなければ止まって報告する
   - 完了の状態: apply の後の `terraform plan` が差分 0 で、TrueNAS の UPS サービスが OPNsense の upsd から状態を読めている
   - _Requirements: 1.2, 2.4, 2.6, 5.1, 5.2, 5.3_
   - _Boundary: TrueNAS の UPS サービス_
@@ -66,12 +64,12 @@
 
 - [ ] 6. 停止の待ち合わせと UPS の出力断を入れる
 - [ ] 6.1 閾値と待ち時間を実測から決める
-  - OPNsense で平常の負荷のもとの `battery.runtime`・`battery.charge`・`ups.load` を読む
+  - OPNsense で平常の負荷のもとの `battery.runtime`・`battery.charge` を読む
   - Proxmox 2 台と TrueNAS の過去の停止の journal から停止の時間を測る
   - TrueNAS の待ち時間、停止フックの上限、`override.battery.runtime.low` を design の手順で決め、宣言の仮の値を置き換える。閾値が満充電の `battery.runtime` の半分を超えるなら、止まって報告する
   - preflight に「閾値 > 停止フックの上限 + 20 + 60 + 90」の assert を足す
   - 完了の状態: 読んだ値・決めた値・根拠が `manual-operations.md` にあり、宣言のコメントがそこを指し、assert が通る
-  - _Requirements: 2.1, 2.8_
+  - _Requirements: 2.1, 2.7_
   - _Depends: 4, 5_
 
 - [ ] 6.2 停止フックを作り、NUT の stage で置く
@@ -104,4 +102,13 @@
   - 閾値を一時的に高い値にして再び抜き、停止の途中で hp-z440 から upsd への経路を切って hp-z440 が自分で止まることを確かめる。全台が止まって UPS の出力が切れた後に商用電源を戻し、4 台が自動で起動することを確かめる
   - 一時的な閾値を宣言の値に戻して適用する
   - 完了の状態: 上の結果が `manual-operations.md` に記録され、閾値が宣言の値に戻り、`--check` の差分が 0
-  - _Requirements: 2.6, 2.7, 3.1, 3.3_
+  - _Requirements: 2.6, 2.8, 3.1, 3.3_
+
+- [ ] 9. (P) Home Assistant で UPS の統計を取る
+  - 稼働中の Home Assistant に標準の NUT 連携を `192.168.1.1:3493`、UPS 名 `ups`、利用者とパスワードなしで登録する
+  - 残り時間のセンサーを有効にし、それを写すテンプレートセンサーのヘルパーを `state_class: measurement` で作る
+  - 給電の状態・電池残量・残り時間を 1 つのダッシュボードのグラフに出す
+  - 完了の状態: 電池残量と残り時間が `upsc` の値と一致し、1 時間後に両方の統計が作られ、UPS を操作するボタンやスイッチが無い。登録した内容が `manual-operations.md` に記録されている
+  - _Requirements: 6.1, 6.2, 6.3, 6.4_
+  - _Boundary: Home Assistant の UPS 統計_
+  - _Depends: 2.4_

@@ -43,7 +43,7 @@
 - **Sources**: NUT v2.8.5 の `drivers/usbhid-ups.c` (1051-1071 行、1248-1275 行、1626-1630 行) と `drivers/apc-hid.c` (444-461 行)、nut-ddl の SMT750I (FW 09.8 / ID=18) と SMT3000RMI2U (FW 08.8 / ID=18) のダンプ、NUT issue #1261 (SMT750I の HID 記述子)、USB HID Power Device 1.1 §4.1.4、apcupsd の USB ドライバのコメント、SMT の取扱説明書 990-3534F
 - **Findings**:
   - `upsdrv_shutdown()` は `shutdown.return` → `shutdown.reboot` → `load.off.delay` → `shutdown.stayoff` の順に試し、最初に成功したもので止まる。
-  - SMT は DelayBeforeStartup を持たないので、`shutdown.return` は失敗する見込み。次の `shutdown.reboot` が DelayBeforeReboot=10 を書いて成功扱いになる見込み (SMT750J の実機では未確認)。
+  - SMT は DelayBeforeStartup を持たないので、`shutdown.return` は失敗する見込み。次の `shutdown.reboot` が DelayBeforeReboot=10 を書いて成功扱いになる見込み (実機の HID 記述子で、DelayBeforeStartup が無く、DelayBeforeReboot があることを確認済み)。
   - HID の規格では、DelayBeforeReboot は「出力を切り、指定の秒数の後に出力を入れる。起動するときに商用電源が無ければ、電源が戻るまで起動しない」。apcupsd の作者らは「Smart-UPS は 90 秒未満を 90 秒に切り上げるようだ」と書いている。
   - 商用電源がある状態で DelayBeforeReboot を受けた APC の動作を示す一次情報は無い。
   - 実機の情報: `iProduct <Smart-UPS 750 FW:UPS 08.8 / ID=18>`、`bcdDevice 0x0106`。
@@ -102,17 +102,28 @@ A を採る。
 - **Selected Approach**: `shutdowncmd` を `sleep <待ち時間>; /sbin/shutdown -P now` にする。待ち時間は Proxmox の停止の最大の実測 (196 秒) を上回る値にする。
 - **Rationale**: スクリプトのファイルを TrueNAS に置かずに済み、terraform の 1 項目で宣言できる。TrueNAS は独自のスクリプトを推奨していない。
 - **Trade-offs**: Proxmox が早く止まっても、TrueNAS は待ち時間いっぱい待つ。
-- **Follow-up**: TrueNAS の upsmon が `SHUTDOWNCMD` を `/bin/sh -c` で実行するか (NUT は `system()` を使う) を、TrueNAS の導入の後に実機で確かめる。
+- **確認済み**: middleware TS-25.10.8 の `upsmon.conf.mako` は値をそのまま `SHUTDOWNCMD "…"` に書く。NUT の upsmon は `system()` で実行する (v2.8.0 と v2.8.1 のソース)。
 
 ### Decision: UPS の出力断は `nut_upsshut="YES"` で入れる
 - **Context**: 3.1、3.2
 - **Selected Approach**: opnsense-iac が宣言する `/etc/rc.conf.local` に 1 行足す。
 - **Follow-up**: この UPS が `shutdown.reboot` を受けたときの実際の動作を、実機の試験 (design の Testing Strategy) で確定させる。
 
+### Decision: UPS の統計は Home Assistant の標準の NUT 連携で取る
+- **Context**: 6.1〜6.4。追加の費用をかけないことが運用者の条件
+- **Alternatives Considered**:
+  1. Beszel — 0.19.0 に NUT の対応は無い。上流の PR #2404 は未マージ
+  2. `apc_modbus` ドライバで電力を読む — USB には改造した libmodbus と NUT の自前のビルドが要り、UPS への書き込みに対応しないので出力断 (3.1、3.2) が成り立たない
+  3. 専用の exporter と時系列データベース — 既存の仕組みに無いワークロードが増える
+- **Selected Approach**: 稼働中の Home Assistant 2026.3.2 に標準の NUT 連携を足す
+- **Rationale**: 新しいワークロードも費用も要らず、記録とグラフが標準の機能で揃う
+- **Trade-offs**: 連携の登録は Git の宣言に入らない。停電中は hp-z440 と一緒に止まる
+- **Findings**: 実機 (FW 08.8 / ID=18) の HID 記述子を OPNsense の `usbconfig` で読んだ。`PercentLoad`・`ActivePower`・`ApparentPower`・`Current` は無く、残量と残り時間はある。同型の nut-ddl のダンプとも一致する。NUT 連携の `battery.runtime` は既定で無効、`state_class` なし。取得の間隔は 60 秒
+
 ## Risks & Mitigations
 - 商用電源がある状態で UPS が出力を入れ直さない → 実機の試験で確かめる。合格しなければ代わりの手段 (design の Open Questions) を選ぶまで、要件 3.2 は満たされない
 - Gen10 の `Restore On Power Loss` が効かない報告 → 試験で起動を確かめる
-- secondary が monuser (FSD の権限付き) を共有する → 3493/tcp を 4 つの接続元に絞る
+- secondary が monuser (FSD の権限付き) を共有する → 3493/tcp を 5 つの接続元に絞る
 - 停止フックが待ちすぎて電池が尽きる → フックに上限の時間を持たせ、閾値は上限の時間の合計から決める
 
 ## References
