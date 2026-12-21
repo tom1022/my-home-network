@@ -29,6 +29,8 @@ opnsense_stage_conn:
   api_secret: "{{ opnsense_api_secret }}"
   ssl_verify: "{{ opnsense_api_ssl_verify }}"
   ssl_ca_file: "{{ opnsense_api_ca_file | default(omit) }}"
+  # モジュールは接続の確立を 2 秒で打ち切り、api_timeout では延ばせない。やり直すのは送信前の失敗だけなので、書き込みが二重になることはない。
+  api_retries: 3
 
 # apply_system
 # true のとき保存も後続処理もせず差分だけを得る

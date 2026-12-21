@@ -121,3 +121,12 @@ OPNsense 内の `/conf/backup/` は各段で自動的に世代が増えるが、
   - 戻した後の `/conf/config.xml` のハッシュが適用前と一致。`core/backup/download/this` (利用者 `config-backup`) の SHA-256 が `/conf/config.xml` と一致 (HTTP 200)。規則 1 件は消えた。
   - 発火した予約は適用前の複写 `/tmp/opnsense-iac-preapply/` を残す。preflight は複写が残っていると止まる設計のため、戻しの原因 (意図した失敗) とハッシュの一致を確かめてから、この複写を消した。その後の `--check --diff` は preflight を通り、差分 0。
   - 一時追加した宣言は実行後に取り除いた (リポジトリに差分なし)。
+
+## Destination NAT の説明の書き換え (タスク 11.1)
+
+2026-12-21 に実施。Destination NAT 4 件 (すべて無効) は説明が同一で、説明を照合キーにする宣言と対応づけられなかった。そのため、実機の説明の末尾に送信元のセグメント名を付けて区別した。
+
+- 実行前に console-pi で `opnsense-config-backup.service` を実行し、4 件の値を `GET /api/firewall/d_nat/get_rule/<uuid>` で控えた。
+- `POST /api/firewall/d_nat/set_rule/<uuid>` に `{"rule": {"descr": "…"}}` だけを送った。sequence 100・200・300・400 の順に、末尾が `(lan)`・`(opt2)`・`(opt3)`・`(opt4)` になる。前後の値を比べ、変わったのは `descr` だけだった。規則は無効なので、反映 (`apply`) は行っていない。
+- `opnsense_dnat_rules` に 4 件を宣言し、`--check --diff` で OPNsense の差分 0、未分類の区分 0 件、宣言外の規則・エイリアス・host override・ルート 0 件を確かめた。続く適用でも OPNsense の変更は 0 件だった。
+- 戻すときは、同じ API で `descr` を「トラフィックをプロキシにリダイレクト」に戻し、宣言を `[]` にする。

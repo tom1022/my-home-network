@@ -73,7 +73,55 @@ opnsense_filter_rules:
   - {"sequence": 27, "action": "pass", "interface": ["opt7"], "protocol": "UDP", "source_net": "opt7", "destination_net": "(self)", "destination_port": "53", "log": false, "description": "Tailscale pass Tailscale net→self:53 UDP (IPv4)"}
   - {"sequence": 28, "action": "pass", "interface": ["opt7"], "source_net": "100.64.0.0/10", "destination_net": "192.168.1.0/24", "log": false, "description": "Tailscale pass 100.64.0.0/10→192.168.1.0/24 (IPv4)"}
   - {"sequence": 29, "action": "block", "interface": ["opt7"], "ip_protocol": "inet46", "source_net": "opt7", "destination_net": "(self)", "log": false, "description": "Tailscale block Tailscale net→self"}
-opnsense_dnat_rules: []
+opnsense_dnat_rules:
+  - description: トラフィックをプロキシにリダイレクト (lan)
+    sequence: 100
+    enabled: false
+    interface: [lan]
+    ip_protocol: inet
+    protocol: tcp
+    source_net: lan
+    destination_net: ""
+    destination_port: "80"
+    target: 127.0.0.1
+    local_port: "3128"
+    log: false
+  - description: トラフィックをプロキシにリダイレクト (opt2)
+    sequence: 200
+    enabled: false
+    interface: []
+    ip_protocol: inet
+    protocol: tcp
+    source_net: opt2
+    destination_net: ""
+    destination_port: "80"
+    target: 127.0.0.1
+    local_port: "3128"
+    log: false
+  - description: トラフィックをプロキシにリダイレクト (opt3)
+    sequence: 300
+    enabled: false
+    interface: []
+    ip_protocol: inet
+    protocol: tcp
+    source_net: opt3
+    destination_net: ""
+    destination_port: "80"
+    target: 127.0.0.1
+    local_port: "3128"
+    log: false
+  - description: トラフィックをプロキシにリダイレクト (opt4)
+    sequence: 400
+    enabled: false
+    interface: []
+    ip_protocol: inet
+    protocol: tcp
+    source_net: opt4
+    destination_net: ""
+    destination_port: "80"
+    target: 127.0.0.1
+    local_port: "3128"
+    log: false
 opnsense_snat_rules:
   - {sequence: 1, interface: opt1, ip_protocol: inet, protocol: UDP, source_net: any, destination_net: any, static_port: true, log: false, description: "PPPoE outbound NAT any→any UDP (static port, IPv4)"}
 # 5353 番の Unbound の設定。クライアントには 53 番の AdGuard Home を経て届く。

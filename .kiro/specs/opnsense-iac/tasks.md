@@ -183,8 +183,8 @@
   - 完了時、opt2・opt6 で dnsmasq が 67/udp を待ち受けて dhcpd が動いておらず、両セグメントの端末がリースを更新でき、`os-isc-dhcp` が導入されていない
   - _Requirements: 3.1, 4.3_
 
-- [ ] 11. 実機の値を宣言に書き、差分 0 にする (P3)
-- [ ] 11.1 宣言を実機の値で埋める
+- [x] 11. 実機の値を宣言に書き、差分 0 にする (P3)
+- [x] 11.1 宣言を実機の値で埋める
   - エイリアス、規則、Destination NAT 4 件、Source NAT、host override 7 件、Unbound の全般設定、Tailscale とルート、node_exporter、Hostwatch、dnsmasq の general、システムの設定 (`ntpd` を含む)、プラグイン、3 ファイル、宣言外の一覧の除外を、実機から読み出して宣言に書く。シークレットは書かない
   - 完了時、本番で `--check --diff` の差分が 0 で、未分類の区分が 0 件である
   - _Requirements: 3.1, 3.2, 3.6, 3.7_
