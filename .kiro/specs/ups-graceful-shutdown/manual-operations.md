@@ -68,3 +68,31 @@ logind の停止の開始から `Journal stopped` までを journal で測った
 - TrueNAS (`terraform-truenas/ups.tf`): apply の後の `terraform plan` は差分 0。
 - OPNsense の `upsc -c ups@127.0.0.1` に 192.168.1.2・.3・.4・.10 と 127.0.0.1 の 5 つが接続している。
 - Gatus の `ups-on-battery`・`ups-shutdown`・`ups-nut-comm` は 15 秒間隔で成功している。
+
+## 停止フックの分岐の確認
+
+2026-12-22 に OPNsense 上で、印のパスを一時ディレクトリへ差し替えてフックを直接実行した (OPNsense は止めていない)。
+フックは `/usr/local/etc/rc.syshook.d/stop/50-ups-wait-secondaries` に root:wheel 0755 で置かれている。
+
+| 分岐 | 指定 | 結果 |
+| --- | --- | --- |
+| killpower の印なし | — | 0 秒で 0 を返す。完了の印を作らない |
+| 完了の印あり | — | 0 秒で 0 を返す |
+| 全台が応えない | 宛先は未使用の 2 アドレス、間隔 2・猶予 3・上限 40 | 9 秒で返り、完了の印を作り、syslog に `waited 9s aborted=no` |
+| 1 台が応え続ける | 宛先は hp-z440 と未使用の 1 アドレス、上限 12 | 12 秒で打ち切り、syslog に `waited 12s aborted=yes` |
+
+```sh
+t=$(mktemp -d); touch $t/kp
+UPS_WAIT_KILLPOWER=$t/kp UPS_WAIT_DONE=$t/done UPS_WAIT_TARGETS="192.168.1.250 192.168.1.251" \
+  UPS_WAIT_INTERVAL=2 UPS_WAIT_GRACE=3 UPS_WAIT_MAX=40 /usr/local/etc/rc.syshook.d/stop/50-ups-wait-secondaries
+```
+
+`rc.syshook stop` の中での順序 (`05-beep` の後、`80-freebsd` の前) は、全体の試験で確かめる。
+`/var/run` は起動のたびに空になる (`/usr/local/etc/rc.subr.d/var`) ので、完了の印は次の停電に持ち越されない。
+
+## 通知の確認
+
+- `ups-nut-comm`: 2026-12-22 08:51 に OPNsense で `upsdrvctl stop ups` を実行し、15 秒後に発報 (TRIGGERED の送信)、
+  driver を戻した 08:53 の次の検査で解消 (RESOLVED の送信)。この間、Proxmox の secondary は
+  `Driver not connected` を記録したが、最後の状態が `OL` なので止まらなかった。
+- `ups-on-battery`: 未確認 (商用電源を抜く現地の作業が要る)。

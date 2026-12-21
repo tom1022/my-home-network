@@ -72,7 +72,7 @@
   - _Requirements: 2.1, 2.7_
   - _Depends: 4, 5_
 
-- [ ] 6.2 停止フックを作り、NUT の stage で置く
+- [x] 6.2 停止フックを作り、NUT の stage で置く
   - design の停止フックの判定と動作 (`/etc/killpower` が無ければすぐ返る、2 回目はすぐ返る、ICMP で 4 台の停止を待つ、猶予、上限での打ち切り、syslog への記録) をテンプレートにし、NUT の stage が置くようにする
   - OPNsense を止めずに試せる形にし、3 つの分岐 (印が無い、印がある、上限で打ち切る) を OPNsense 上で実行して確かめる
   - 完了の状態: フックが `/usr/local/etc/rc.syshook.d/stop/` に root:wheel 0755 で置かれ、3 つの分岐が期待どおりの時間で返り、syslog に記録が残る
