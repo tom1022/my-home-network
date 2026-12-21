@@ -33,7 +33,7 @@
   - _Requirements: 1.1, 1.3, 3.1, 4.1, 4.2, 4.3_
   - _Boundary: PbsAcme_
 
-- [ ] 2.3 (P) TrueNAS の ACME 証明書を作り Web UI に割り当てる
+- [x] 2.3 (P) TrueNAS の ACME 証明書を作り Web UI に割り当てる
   - TrueNAS の Terraform に、トークンを state に残さない形の DNS authenticator、秘密鍵を保存しない CSR、ACME 証明書 (残り 30 日で更新)、Web UI の証明書の割当を足す
   - provider の接続先と検証設定はこの段では変えない (切り替えは 4.3)
   - 戻しの手順は、Web UI の証明書を既定の自己署名証明書 (id 1) に戻すこと
