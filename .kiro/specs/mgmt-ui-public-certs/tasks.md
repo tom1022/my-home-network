@@ -95,7 +95,7 @@
   - _Depends: 2.1, 2.2, 3.1_
   - _Boundary: ClientTrust (proxmox_backup)_
 
-- [ ] 4.5 (P) console-pi の Caddy と Gatus を検証付きにする
+- [x] 4.5 (P) console-pi の Caddy と Gatus を検証付きにする
   - Caddy の OPNsense への upstream は IP のまま、TLS の名前に Console 側の名前を指定して検証を有効にする。テンプレートがその指定を出せるようにする
   - Gatus の OPNsense の監視を Console 側の名前と検証付きに替える
   - 完了状態: console-pi で Caddy 経由の OPNsense 画面が開け、Gatus の OPNsense の監視が成功する
@@ -109,8 +109,8 @@
   - 完了状態: 検索が 0 件で、キー削除後も 2 ルートの `terraform plan` と Ansible の再適用が成功する
   - _Requirements: 5.2, 6.3_
 
-- [ ] 5. 期限監視と steering
-- [ ] 5.1 期限監視と名前解決の監視を足す
+- [x] 5. 期限監視と steering
+- [x] 5.1 期限監視と名前解決の監視を足す
   - 期限監視に PVE 3 ノード・PBS・TrueNAS の 5 件を足し、既存の OPNsense の 1 件を Console 側の名前に置き換える
   - Gatus に、既存の Kanidm の DNS チェックと同じ形で、Console 側の DNS に PBS の名前を問い合わせて宅内アドレスが返ることを条件にするチェックを足す
   - 完了状態: console-pi の日次検査を手動で 1 回走らせて 6 件すべて成功し、Gatus の DNS チェックが成功する
