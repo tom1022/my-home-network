@@ -40,7 +40,7 @@ module "virtual_machines" {
   cores                    = each.value.cores
   memory                   = each.value.mem
   disk_size                = each.value.disk
-  disk_datastore           = var.vm_disk_datastore
+  disk_datastore           = lookup(each.value, "disk_datastore", var.vm_disk_datastore)
   zfs_pool_datastore       = var.vm_zfs_pool_datastore
   ssh_public_key           = var.ssh_public_key
   gateway                  = var.gateway

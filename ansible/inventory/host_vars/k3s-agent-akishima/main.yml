@@ -1,0 +1,5 @@
+---
+# k3s agent node settings
+k3s_agent: true
+# k3s_server_endpoint は group_vars/k3s/main.yml で解決します（ホストの ansible_host を参照）
+# Agent join credential: playbooks/k3s.yml の post_tasks が Environment=K3S_TOKEN 行を管理する。

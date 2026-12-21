@@ -121,6 +121,9 @@ beszel_systems:
   - name: k3s-agent-z440
     host: 192.168.1.152
     description: "KVM ゲスト。k3s agent"
+  - name: k3s-agent-akishima
+    host: 192.168.1.153
+    description: "KVM ゲスト。k3s agent"
   - name: nas
     host: 192.168.1.201
     description: "KVM ゲスト。NAS"

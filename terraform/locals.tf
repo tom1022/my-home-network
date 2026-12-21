@@ -52,6 +52,17 @@ locals {
       ip0 = "192.168.1.152"
       ip1 = "172.16.0.152"
     }
+    "k3s-agent-akishima" = {
+      vmid  = 153
+      node  = "akishima"
+      cores = 4
+      mem   = 5120
+      disk  = 64
+      # akishima の OS ディスクは HDD (local-lvm)。ゲストの I/O は NVMe 側に置く。
+      disk_datastore = "nvme-thin"
+      ip0            = "192.168.1.153"
+      ip1            = "172.16.0.153"
+    }
     "nas" = {
       vmid  = 201
       node  = "hp-z440"

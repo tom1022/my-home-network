@@ -50,6 +50,7 @@ k3s_internal_ips:
   k3s-server: "172.16.0.150"
   k3s-agent-minipc: "172.16.0.151"
   k3s-agent-z440: "172.16.0.152"
+  k3s-agent-akishima: "172.16.0.153"
 
 # tailscaled の UDP 待受ポートと追加 FLAGS の唯一の保持者。
 # tailscale_node role の /etc/default/tailscaled テンプレートと、vps_proxy の

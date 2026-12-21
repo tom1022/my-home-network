@@ -1,0 +1,6 @@
+---
+# role の unit はサーバー用トークンで k3s を起動する。新規ノードではそこで認証に失敗して
+# Type=notify のまま戻らず、playbooks/k3s.yml の post_tasks に届かない。config.yaml の token は
+# 環境変数 K3S_TOKEN より優先されるため、起動前に agent 用トークンを効かせる。
+k3s_agent_extra_config:
+  token: "{{ lookup('env', 'K3S_AGENT_TOKEN') }}"

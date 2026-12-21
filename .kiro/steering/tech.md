@@ -196,7 +196,7 @@ pass in quick on tailscale0 inet from 100.64.0.0/10 to 192.168.1.0/24 flags S/SA
 | ホスト | IP | 接続ユーザー | 到達性 |
 |---|---|---|---|
 | n100 / hp-z440 / akishima（Proxmox ノード） | 192.168.1.3 / 192.168.1.2 / 192.168.1.4 | `root` | 可 |
-| nas / k3s-server / k3s-agent-minipc / k3s-agent-z440 | 192.168.1.201 / .150 / .151 / .152 | `tochi` | 可 |
+| nas / k3s-server / k3s-agent-minipc / k3s-agent-z440 / k3s-agent-akishima | 192.168.1.201 / .150 / .151 / .152 / .153 | `tochi` | 可 |
 | vps | 100.109.6.7（tailnet） | `trvlr` | 可 |
 | pbs（LXC 202） | 192.168.1.202 | `root` | 可 |
 | opnsense | 192.168.1.1（tailnet 経由。SSH は 2222） | `root` | 可 |
@@ -250,7 +250,7 @@ Nextcloud 35.0.2 は k3s 上（`gitops/apps/nextcloud`、`https://cloud.ficklede
   （mirror / raidz / mdadm のいずれも無い）。`zfs-pool` も単一 vdev。
 - SMART は全台 PASSED、代替・保留セクタとも 0。ZFS の scrub は直近でエラー 0。
 - LVM-thin プールは overcommit していない（割当率は n100・hp-z440 とも 65〜70%、metadata は 1.5% 前後。
-  akishima は現在ゲストが無いため 0%）。
+  akishima は k3s-agent-akishima（VM 153、`nvme-thin`）のみで 64G を割り当てている）。
 - スナップショットは全ノード・全ゲストで 0 件。参照されていない孤児ボリュームも無い。
 - `zfs-pool` は単一 vdev（HDD `sdc`、ST4000VN006、3.62T）。主な使用者は Nextcloud のデータ
   （`vm-152-disk-1`、1000G、VM 152 の `scsi2`、ゲスト内 `/var/lib/nextcloud`）、nas 用
@@ -287,7 +287,7 @@ Nextcloud 35.0.2 は k3s 上（`gitops/apps/nextcloud`、`https://cloud.ficklede
 
 ## Proxmox Guests
 
-`terraform/locals.tf` に定義があるのは k3s 3 台（150/151/152）、nas（201）、pbs（202）。
+`terraform/locals.tf` に定義があるのは k3s 4 台（150/151/152/153）、nas（201）、pbs（202）。
 **以下は実機に存在するが Terraform 管理外**で、実機と定義の対応が付いていない。
 
 | ノード | 種別 | ID | 名前 |

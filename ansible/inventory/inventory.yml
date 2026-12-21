@@ -23,6 +23,8 @@ target_hosts:
       ansible_host: 192.168.1.151
     k3s-agent-z440:
       ansible_host: 192.168.1.152
+    k3s-agent-akishima:
+      ansible_host: 192.168.1.153
     nas:
       ansible_host: 192.168.1.201
     pbs:
@@ -49,6 +51,7 @@ vms:
     k3s-server: {}
     k3s-agent-minipc: {}
     k3s-agent-z440: {}
+    k3s-agent-akishima: {}
     nas: {}
 
 containers:
@@ -68,6 +71,7 @@ k3s_agent:
   hosts:
     k3s-agent-minipc: {}
     k3s-agent-z440: {}
+    k3s-agent-akishima: {}
 
 k3s:
   children:

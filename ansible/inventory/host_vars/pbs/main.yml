@@ -52,6 +52,14 @@ pbs_backup_targets:
       - scsi2
       - scsi4
 
+  - name: k3s-agent-akishima
+    vmid: 153
+    type: qemu
+    ip: 192.168.1.153
+    include: true
+    source: terraform
+    service: k3s-worker
+
   - name: nas
     vmid: 201
     type: qemu
