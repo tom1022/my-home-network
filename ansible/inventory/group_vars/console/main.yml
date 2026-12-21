@@ -177,6 +177,14 @@ gatus_endpoints:
     conditions:
       - "[DNS_RCODE] == NOERROR"
     description: "OPNsense の host override (group_vars/opnsense の opnsense_unbound_host_overrides で宣言)。壊れると経路1のKanidm認証が成立しない"
+  - name: mgmt-dns
+    url: "192.168.10.1"
+    dns:
+      query-name: "{{ mgmt_endpoints.pbs.fqdns[0].name }}"
+      query-type: "A"
+    conditions:
+      - "[BODY] == {{ mgmt_endpoints.pbs.fqdns[0].address }}"
+    description: "OPNsense の host override (opnsense_unbound_host_overrides が mgmt_endpoints から導く)。消えると名前は公開ワイルドカードに解決され、名前で接続する経路 (PVE から PBS へのバックアップ等) が TLS の名前不一致で止まる。期限監視は検知できない"
   - name: opnsense
     url: "https://{{ mgmt_endpoints.opnsense.fqdns[1].name }}/"
     conditions:
@@ -204,15 +212,29 @@ gatus_endpoints:
 # 期間を検査する対象の宣言。group_vars/console/main.yml が唯一の正
 # (console_proxy_targets と同じ理由)。
 #
-# opnsense-admin は console_proxy_targets の upstream 自身: tls_insecure で
-# 検証を飛ばして転送しているため、証明書そのものの期限切れは他のどの機構も
-# 見ていない。残る 6 件は console-pi が Cloudflare トンネル経由で外部公開
-# しているホスト名そのもの (console_ingress_targets, terraform/cloudflare_zero_trust.tf
+# opnsense-console は console_proxy_targets の upstream 自身の証明書 (Console 側の名前)。
+# n100・hp-z440・akishima・pbs・truenas は mgmt_endpoints の管理画面。残る 7 件は
+# console-pi が Cloudflare トンネル経由で外部公開しているホスト名そのもの (console_ingress_targets, terraform/cloudflare_zero_trust.tf
 # と同じ一覧) で、design.md の「外部公開のホスト名を含む」はこれを指す。
 host_health_cert_checks:
-  - name: opnsense-admin
-    host: 192.168.10.1
-    port: 443
+  - name: opnsense-console
+    host: "{{ mgmt_endpoints.opnsense.fqdns[1].name }}"
+    port: "{{ mgmt_endpoints.opnsense.port }}"
+  - name: n100
+    host: "{{ mgmt_endpoints['n100'].fqdns[0].name }}"
+    port: "{{ mgmt_endpoints['n100'].port }}"
+  - name: hp-z440
+    host: "{{ mgmt_endpoints['hp-z440'].fqdns[0].name }}"
+    port: "{{ mgmt_endpoints['hp-z440'].port }}"
+  - name: akishima
+    host: "{{ mgmt_endpoints['akishima'].fqdns[0].name }}"
+    port: "{{ mgmt_endpoints['akishima'].port }}"
+  - name: pbs
+    host: "{{ mgmt_endpoints['pbs'].fqdns[0].name }}"
+    port: "{{ mgmt_endpoints['pbs'].port }}"
+  - name: truenas
+    host: "{{ mgmt_endpoints['truenas'].fqdns[0].name }}"
+    port: "{{ mgmt_endpoints['truenas'].port }}"
   - name: opnsense
     host: osr.fickledev.com
     port: 443
