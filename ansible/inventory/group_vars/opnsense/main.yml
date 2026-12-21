@@ -254,7 +254,7 @@ opnsense_dhcp_options:
 opnsense_isc_dhcp_disabled_interfaces: [opt2, opt6]
 # 真偽値の false は「要素なし」と扱われるので、実機が "0" の項目は 0 で書く。
 # UPS を読む NUT の primary。secondary は ups_secondaries (all/main.yml)。
-# override.battery.runtime.low=900 は仮の値。実測で置き換える。
+# override.battery.runtime.low の値と根拠は .kiro/specs/ups-graceful-shutdown/manual-operations.md の「閾値と待ち時間」。
 opnsense_nut:
   mode: standalone
   name: ups
@@ -399,6 +399,6 @@ opnsense_verify_checks:
   - {name: dhcp-private, from: opnsense, kind: listen, target: "{{ 'dnsmasq' if opnsense_dnsmasq.enabled | default(false) else 'dhcpd' }} udp 192.168.20.1:67"}
   - {name: dhcp-iot, from: opnsense, kind: listen, target: "{{ 'dnsmasq' if opnsense_dnsmasq.enabled | default(false) else 'dhcpd' }} udp 192.168.40.1:67"}
 
-# 停止フック (50-ups-wait-secondaries) の待ち時間。どちらも仮。実測 (Proxmox の停止の所要) で決める。
+# 停止フック (50-ups-wait-secondaries) の待ち時間。根拠は manual-operations.md の「閾値と待ち時間」。
 ups_wait_grace_seconds: 30
 ups_wait_max_seconds: 480

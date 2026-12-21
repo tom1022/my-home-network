@@ -96,3 +96,22 @@ UPS_WAIT_KILLPOWER=$t/kp UPS_WAIT_DONE=$t/done UPS_WAIT_TARGETS="192.168.1.250 1
   driver を戻した 08:53 の次の検査で解消 (RESOLVED の送信)。この間、Proxmox の secondary は
   `Driver not connected` を記録したが、最後の状態が `OL` なので止まらなかった。
 - `ups-on-battery`: 未確認 (商用電源を抜く現地の作業が要る)。
+
+## 閾値と待ち時間
+
+2026-12-22 に決めた。
+
+読んだ値 (OPNsense の `upsc`、商用電源・5 台の平常の負荷): `battery.runtime` 1800 秒、`battery.charge` 100%。
+
+| 値 | 決めた値 | 根拠 |
+| --- | --- | --- |
+| TrueNAS の待ち (`truenas_shutdown_delay_seconds`) | 240 秒 | Proxmox の停止の上限 (試算 210 秒、実測の最長 196 秒) を上回る |
+| 停止フックの猶予 (`ups_wait_grace_seconds`) | 30 秒 | Proxmox は ICMP に応えなくなってから約 10 秒で止まり終わる |
+| 停止フックの上限 (`ups_wait_max_seconds`) | 480 秒 | TrueNAS の待ち 240 + 停止 150 (仮) + 猶予 30 = 420 秒を上回る |
+| 閾値 (`override.battery.runtime.low`) | 900 秒 | FSD から停止の開始まで 20 + 上限 480 + OPNsense のサービスの停止 60 + UPS が出力を切るまで 90 = 650 秒を上回る。満充電の `battery.runtime` の半分 (900 秒) を超えない |
+
+- TrueNAS の停止の所要は未実測。`truenas_admin` では journal を読めない (sudo にパスワードが要る)。全体の試験で、
+  停止フックが待った秒数と TrueNAS が ICMP に応えなくなった時刻から測り、上限に収まることを確かめる。
+- 閾値は満充電の残り時間のちょうど半分なので、電池が劣化して `battery.runtime` が短くなると、停電の直後に全台が止まる
+  構成になる。`battery.runtime` は Home Assistant の統計で推移を見る。
+- `opnsense` の preflight が「閾値 > 停止フックの上限 + 170」を検査する。

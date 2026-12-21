@@ -27,7 +27,7 @@ variable "nut_monitor_password" {
   sensitive   = true
 }
 
-# 仮の値: Proxmox の停止の最悪の実測を上回るように、閾値の確定の手順で決め直す。
+# Proxmox の停止の上限 (試算 210 秒) を上回る値。根拠は .kiro/specs/ups-graceful-shutdown/manual-operations.md の「閾値と待ち時間」。
 variable "truenas_shutdown_delay_seconds" {
   type        = number
   description = "UPS の停止の指示から TrueNAS を止めるまでの待ち時間 (秒)"

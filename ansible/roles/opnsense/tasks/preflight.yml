@@ -190,6 +190,22 @@
     - "{{ opnsense_nut.monitor_password }}"
   when: opnsense_nut | length > 0
 
+# 閾値を下回ってから UPS が出力を切るまでに、FSD から停止の開始まで 20 秒、停止フックの上限、
+# OPNsense のサービスの停止 60 秒、UPS が出力を切るまで最大 90 秒かかる。電池がその前に尽きないこと。
+- name: Assert that the UPS shutdown threshold covers the shutdown budget
+  ansible.builtin.assert:
+    that:
+      - _low | int > ups_wait_max_seconds | int + 20 + 60 + 90
+    fail_msg: >-
+      override.battery.runtime.low ({{ _low }}) が停止フックの上限 {{ ups_wait_max_seconds }} + 170 秒以下。
+      根拠と決め方は .kiro/specs/ups-graceful-shutdown/manual-operations.md の「閾値と待ち時間」
+    quiet: true
+  vars:
+    _low: >-
+      {{ opnsense_nut.usbhid_args | select('match', 'override.battery.runtime.low=')
+         | map('regex_replace', '^.*=', '') | first | default(0) }}
+  when: opnsense_nut | length > 0
+
 - name: Look for a leftover reservation and preapply copy
   ansible.builtin.shell: |
     if pgrep -qF {{ opnsense_reservation_prefix }}.sup.pid; then echo "予約が生きている"
