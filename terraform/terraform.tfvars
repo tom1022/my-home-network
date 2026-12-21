@@ -1,5 +1,8 @@
 # 非機密の構成値はこのファイルで管理します。
 
+# TF_VAR_proxmox_api_url (Infisical) は IP のため、tfvars で名前に上書きする。
+proxmox_api_url = "https://hp-z440.mgmt.fickledev.com:8006/"
+
 gateway     = "192.168.1.1"
 nameservers = ["192.168.1.1"]
 ci_user     = "tochi"
@@ -12,8 +15,3 @@ vm_template_ids = {
   "hp-z440" = 9001
   akishima  = 9002
 }
-
-# Proxmox の全ノードは自己署名のクラスタ内部 CA (PVE Cluster Manager CA) を提示する。
-# variables.tf の既定値は検証を有効にする側 (false) に倒しているため、実際に plan/apply
-# を成立させるにはここで明示的に無効化する。
-insecure = true

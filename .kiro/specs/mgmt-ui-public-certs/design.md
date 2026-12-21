@@ -550,7 +550,7 @@ graph TB
     S3a --> S3b[段3b 検証を一時無効にし GUI 割当と接続先の名前化 時限の戻しで保護]
     S3b --> S3c[段3c 検証付きで再実行し changed 0 を確認 console-pi の控えを切替]
     S3c --> S4[段4 全機器で名前による検証付き接続を実測]
-    S4 --> S5[段5 PVE PBS TrueNAS の利用側を切替 固定値と不要キーを削除]
+    S4 --> S5[段5 Caddy Gatus の切替 固定値と不要キーを削除]
     S5 --> S6[段6 監視対象の追加 steering 更新]
 ```
 
@@ -558,6 +558,8 @@ graph TB
 - 段 2 の発行は DNS-01 で、宅内の名前解決に依存しない。段 2 の確認は、IP へ接続して SNI に名前を指定する `openssl s_client -connect <IP>:<port> -servername <名前>` で行う。
 - host override (段 3h) と OPNsense の ACME (段 3a〜3c) は opnsense-iac の適用経路 (反映・時限の戻し) で入る。opnsense-iac の実装が完了していない場合は、段 3h の前で止めて報告する。
 - 段 3b は 1 回限り、`-e opnsense_api_ssl_verify=false` を付けて実行する。この 1 回で、`ssl_certref` の合成、`opnsense_api_host` の名前化、`opnsense_webgui_cert_pem` 由来の `ca_path` の除去を同時に適用する。opnsense-iac の時限の戻しの予約で保護する。旧証明書と新証明書を 1 回の実行で両方は検証できないため、この 1 回だけ検証を外す。
+- 利用側の切り替え (段 5) の条件は「接続先の機器の検証成功」で、全機器の検証成功ではない。PVE・TrueNAS の利用側 (Terraform 2 ルートと Ansible の PVE API) は、段 3h の後に、OPNsense・PBS の証明書を待たず切り替える。段 4 の全名前の実測は残し、console-pi の切り替えと固定値・キーの削除より前に行う。
+- PBS の発行 (段 2 の PBS 分) は段 3h の後に行い、続けて PBS ストレージの切り替え (4.4) を適用する。PVE の PBS ストレージは IP 接続で旧証明書の fingerprint を固定しているため、発行だけを先に行うと接続が切れる見込み。
 - 戻し:
   - 段 2: ACME の設定を外す。PVE は `pveproxy-ssl.pem` を消すと `pve-ssl.pem` に戻る。PBS と TrueNAS は旧証明書を残してあるので、割当を戻す。
   - 段 3a〜3c: opnsense-iac の時限の戻しで戻す。段 3b の後に戻す場合は、利用側の変更もリポジトリで差し戻す。

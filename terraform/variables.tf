@@ -38,15 +38,6 @@ variable "proxmox_api_url" {
   description = "API endpoint for Proxmox VE"
   type        = string
 }
-# Proxmox's own cluster CA (self-signed, not in any public/system trust
-# store) is the only CA either node presents. Default is the safe (verify)
-# side — the actual deployment overrides this to true in terraform.tfvars.
-variable "insecure" {
-  description = "Skip TLS verification against the Proxmox API"
-  type        = bool
-  default     = false
-}
-
 variable "ssh_public_key" {
   description = "Public key installed into all guests for access"
   type        = string

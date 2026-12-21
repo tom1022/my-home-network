@@ -24,7 +24,8 @@
   - _Requirements: 1.1, 1.3, 3.1, 4.1, 4.2, 4.3_
   - _Boundary: PveAcme_
 
-- [ ] 2.2 (P) PBS の ACME を宣言し発行する
+- [ ] 2.2 PBS の ACME を宣言し発行する
+  - 3.1 の後に行い、続けて 4.4 を適用する。PVE の PBS ストレージが IP 接続で旧証明書の fingerprint を固定しており、発行だけを先に行うと接続が切れる見込みのため
   - 既存の PBS の role に、ACME アカウント・DNS プラグイン・ノードのドメインを JSON で読んで差分があるときだけ設定する手順を足す
   - 初回発行は、現在の証明書の発行者が Let's Encrypt でないときだけ行う
   - 秘密を含む手順はログに出さない
@@ -67,21 +68,23 @@
 - [ ] 4. 利用側を名前と検証付きの接続に切り替える
 - [ ] 4.1 全機器の名前による検証付き接続を実測する
   - CA を足していない作業機から、全名前・全ポートに検証付きの TLS 接続と `-k` なしの HTTP 要求を行う
-  - 1 台でも失敗したら、利用側の切り替えに進まず止めて報告する
+  - 1 台でも失敗したら止めて報告する。4.2〜4.4 の利用側の切り替えは、接続先の機器の検証成功だけを条件にし、この全名前の実測を待たない。4.5・4.6 より前にこの実測を終える
   - 完了状態: 7 名前すべてで検証に成功し、発行者が Let's Encrypt、SAN に名前が入っている
   - _Requirements: 1.1, 1.2, 1.3_
   - _Depends: 2.1, 2.2, 2.3, 3.3_
 
-- [ ] 4.2 (P) Terraform の Proxmox provider を名前と検証付きにする
+- [x] 4.2 (P) Terraform の Proxmox provider を名前と検証付きにする
   - 接続先を Infisical から Terraform の変数ファイルの `https://hp-z440.mgmt.fickledev.com:8006/` に移し、検証無効化を外す
   - 完了状態: `terraform plan` が差分なしで終わる
   - _Requirements: 5.1, 5.2, 5.3_
+  - _Depends: 2.1, 3.1_
   - _Boundary: ClientTrust (terraform)_
 
-- [ ] 4.3 (P) Terraform の TrueNAS provider を名前と検証付きにする
+- [x] 4.3 (P) Terraform の TrueNAS provider を名前と検証付きにする
   - 接続先を `wss://truenas.mgmt.fickledev.com/api/current` にし、検証無効化を外す
   - 完了状態: `terraform plan` が差分なしで終わる
   - _Requirements: 5.1, 5.2, 5.3_
+  - _Depends: 2.3, 3.1_
   - _Boundary: ClientTrust (terraform-truenas)_
 
 - [ ] 4.4 (P) Ansible の PVE API と PBS ストレージを名前と検証付きにする
@@ -89,6 +92,7 @@
   - PBS ストレージのサーバーを PBS の名前に替える。fingerprint の検査を外し、作成時に渡さず、既存の同期手順を「現在値に fingerprint があれば削除の指定を送る」に置き換える
   - 完了状態: 再適用が 2 回目で changed 0、PVE の PBS ストレージの設定に fingerprint が無くサーバーが名前、3 ノードでストレージが有効、PBS への手動バックアップ 1 件が成功する
   - _Requirements: 5.1, 5.2, 5.3_
+  - _Depends: 2.1, 2.2, 3.1_
   - _Boundary: ClientTrust (proxmox_backup)_
 
 - [ ] 4.5 (P) console-pi の Caddy と Gatus を検証付きにする

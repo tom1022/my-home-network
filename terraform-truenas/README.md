@@ -11,7 +11,7 @@ TrueNAS Community Edition (`192.168.1.10`、HPE MicroServer Gen10) の構成を�
 本モジュールの対象外。
 
 provider は `truenas/truenas` を `1.9.3` に完全一致で固定している
-(`versions.tf`)。TrueNAS の WebSocket API (`wss://192.168.1.10/api/current`) で
+(`versions.tf`)。TrueNAS の WebSocket API (`wss://truenas.mgmt.fickledev.com/api/current`) で
 接続する。
 
 ## state の分離
@@ -29,7 +29,8 @@ LAN 内の `192.168.1.10` に届かない。
   `TF_VAR_truenas_api_key` に格納する。
 - アラートの webhook: Infisical `prod` の `TF_VAR_truenas_alert_webhook_url` は
   `${PORTFOLIO_DISCORD_WEBHOOK_URL}` の参照で、値を複製しない。
-- TrueNAS の証明書は自己署名のため、provider は `insecure = true` で接続する。
+- provider は `wss://truenas.mgmt.fickledev.com/api/current` に名前で接続し、証明書を標準の信頼ストアで検証する。Web UI の証明書は `acme.tf` で発行する Let's Encrypt の ACME 証明書 (DNS-01、残り 30 日で更新) で、`insecure` は指定しない。
+- ACME の DNS-01 用トークン: Infisical `prod` の `TF_VAR_cloudflare_mgmt_dns01_api_token`。state には残さない。
 
 ## 初回の構築の順序
 
