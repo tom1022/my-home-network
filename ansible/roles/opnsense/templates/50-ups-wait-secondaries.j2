@@ -1,0 +1,71 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# UPS 起因の停止のとき、secondary が止まり終わるまで OPNsense の停止を遅らせる。
+# どの経路でも 0 で返す。失敗しても後続のフック (nut の停止) を止めない。
+# 環境変数での差し替えは、実機を止めずに試すためのもの。rc.syshook は stop の後ろの引数をそのまま
+# 渡すが、rc.halt・rc.reboot・rc.shutdown は引数を付けないので、引数は使わない。
+KILLPOWER=${UPS_WAIT_KILLPOWER:-/etc/killpower}
+DONE=${UPS_WAIT_DONE:-/var/run/ups-wait-secondaries.done}
+TARGETS=${UPS_WAIT_TARGETS:-{{ ups_secondaries | join(' ') }}}
+INTERVAL=${UPS_WAIT_INTERVAL:-5}
+GRACE=${UPS_WAIT_GRACE:-{{ ups_wait_grace_seconds }}}
+MAX=${UPS_WAIT_MAX:-{{ ups_wait_max_seconds }}}
+
+[ -e "$KILLPOWER" ] || exit 0
+[ ! -e "$DONE" ] || exit 0
+
+now() { date +%s; }
+start=$(now)
+deadline=$((start + MAX))
+aborted=no
+
+n=0
+for t in $TARGETS; do
+	n=$((n + 1))
+	eval "miss$n=0 down$n=0"
+done
+stopped=0
+
+while [ "$stopped" -lt "$n" ]; do
+	round=$(now)
+	if [ "$round" -ge "$deadline" ]; then
+		aborted=yes
+		break
+	fi
+	i=0
+	for t in $TARGETS; do
+		i=$((i + 1))
+		eval "d=\$down$i"
+		[ "$d" = 1 ] && continue
+		# FreeBSD の ping: -t は全体の秒数、-W はミリ秒。-t 1 で 1 発の待ちを 1 秒に収める。
+		if ping -n -q -c 1 -t 1 "$t" >/dev/null 2>&1; then
+			eval "miss$i=0"
+		else
+			eval "miss$i=\$((miss$i + 1))"
+			eval "m=\$miss$i"
+			if [ "$m" -ge 3 ]; then
+				eval "down$i=1"
+				stopped=$((stopped + 1))
+			fi
+		fi
+		[ "$(now)" -lt "$deadline" ] || break
+	done
+	[ "$stopped" -lt "$n" ] || break
+	rest=$((round + INTERVAL - $(now)))
+	left=$((deadline - $(now)))
+	[ "$rest" -le "$left" ] || rest=$left
+	[ "$rest" -le 0 ] || sleep "$rest"
+done
+
+if [ "$aborted" = no ]; then
+	left=$((deadline - $(now)))
+	if [ "$GRACE" -gt "$left" ]; then
+		aborted=yes
+		GRACE=$left
+	fi
+	[ "$GRACE" -le 0 ] || sleep "$GRACE"
+fi
+
+: >"$DONE"
+logger -t ups-wait "waited $(($(now) - start))s aborted=$aborted"
+exit 0

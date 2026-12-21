@@ -9,25 +9,25 @@
   - 完了の状態: `infisical run` の下の `ansible-inventory --host` で、パスワードの変数が空でない値に解決される (値は表示せず、長さだけを確かめる)
   - _Requirements: 5.3_
 
-- [ ] 2. OPNsense を NUT の primary にする
-- [ ] 2.1 NUT の宣言と、それを適用する stage を足す
+- [x] 2. OPNsense を NUT の primary にする
+- [x] 2.1 NUT の宣言と、それを適用する stage を足す
   - プラグインの一覧に os-nut を足し、`opnsense_nut` を宣言する (待受は `127.0.0.1`・`192.168.10.1`・`192.168.1.1`、driver は usbhid-ups、引数は `port=auto`・`ignorelb`・`override.battery.runtime.low` の仮の値)
   - `opnsense` role の stage の並びで、プラグインの導入の後・フィルタ規則の前に NUT の適用を足す。check mode で os-nut が未導入なら、差分の代わりに「未導入」と表示して飛ばす
   - preflight で、NUT の 2 つのパスワードが空でなく既定値 `Password` でないことを assert する
   - 完了の状態: `--check --diff` で、os-nut の導入と NUT の設定が差分として表示され、OPNsense に変更が無い
   - _Requirements: 1.1, 1.2, 5.1, 5.3_
 
-- [ ] 2.2 3493/tcp を通すフィルタ規則を宣言する
+- [x] 2.2 3493/tcp を通すフィルタ規則を宣言する
   - DMZ の secondary の 4 台から `192.168.1.1` の 3493/tcp、k3s-agent-z440 `192.168.1.152` から `192.168.1.1` の 3493/tcp、console-pi `192.168.10.100` から `192.168.10.1` の 3493/tcp を通す 3 件を、それぞれのインタフェースの self 宛ての block より前に置く
   - 完了の状態: `--check --diff` で 3 件だけが追加として表示され、既存の規則の順序に差分が無い
   - _Requirements: 1.2, 1.3, 6.1_
 
-- [ ] 2.3 自動の戻しで NUT の設定ファイルも作り直す
+- [x] 2.3 自動の戻しで NUT の設定ファイルも作り直す
   - `opnsense` role の commit の予約の本体の tailscale の再起動の後、戻しの完了の目印を作る前に、NUT のテンプレートの再生成と再起動の 2 コマンドを足す
   - 完了の状態: opnsense-iac の「commit の確認を意図的に失敗させる実行」で戻った後、`/usr/local/etc/nut/` の設定ファイルが戻した後の `config.xml` の内容と一致する
   - _Requirements: 5.1_
 
-- [ ] 2.4 OPNsense に適用し、UPS の読み取りと接続元の制限を確かめる
+- [x] 2.4 OPNsense に適用し、UPS の読み取りと接続元の制限を確かめる
   - playbook で適用し、OPNsense で `upsc ups@127.0.0.1` が `ups.status`・`battery.charge`・`battery.runtime` を返すこと、`driver.flag.ignorelb` が立ち、`battery.runtime.low` が宣言の値を返すことを確かめる
   - 宣言に無い DMZ のホストから `192.168.1.1:3493` に届かないことを確かめる
   - 完了の状態: 2 回目の適用が `changed=0` で、上の読み取りの結果が `manual-operations.md` に記録されている

@@ -91,7 +91,7 @@
         label: "{{ item.target }}"
       when: item.run | bool
 
-    - name: commit | サービスを reconfigure する (node_exporter・Hostwatch)
+    - name: commit | サービスを reconfigure する (node_exporter・Hostwatch・NUT)
       oxlorg.opnsense.raw:
         module: "{{ item.module }}"
         controller: service
@@ -102,6 +102,7 @@
       loop:
         - {module: nodeexporter, run: "{{ opnsense_changed_node_exporter | default(false) }}"}
         - {module: hostdiscovery, run: "{{ opnsense_changed_hostwatch | default(false) }}"}
+        - {module: nut, run: "{{ opnsense_changed_nut | default(false) }}"}
       loop_control:
         label: "{{ item.module }}"
       when: item.run | bool

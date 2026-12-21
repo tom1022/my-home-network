@@ -148,15 +148,24 @@
   loop_control:
     label: "{{ item | regex_replace('[?].*', '') }}"
 
+# 導入前のプラグインの権限 ID は実機に無い。導入は stage_packages が先に行う。
+- name: Check whether os-nut is installed
+  ansible.builtin.command:
+    argv: [pkg, info, -e, os-nut]
+  register: opnsense_preflight_nut
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
 - name: Assert the declared privileges and the outbound NAT mode
   ansible.builtin.assert:
     that:
-      - _declared | difference(_known) == []
+      - _declared | difference(_known) | difference(_pending) == []
       - _iac | length > 0
       - opnsense_required_privileges | difference(_iac[0].privileges) == []
       - _snat == ['hybrid']
     fail_msg: >-
-      実機に無い権限 ID: {{ _declared | difference(_known) }}。
+      実機に無い権限 ID: {{ _declared | difference(_known) | difference(_pending) }}。
       iac に足りない権限: {{ opnsense_required_privileges | difference((_iac | first | default({})).privileges | default([])) }}。
       outbound NAT のモード: {{ _snat }} (hybrid が要る)
     quiet: true
@@ -164,9 +173,22 @@
     _declared: "{{ opnsense_api_users | map(attribute='privileges') | flatten | unique | list }}"
     _known: "{{ opnsense_preflight_api.results[0].json.rows | map(attribute='id') | list }}"
     _iac: "{{ opnsense_api_users | selectattr('name', 'eq', 'iac') | list }}"
+    _pending: "{{ ['page-nut'] if opnsense_preflight_nut.rc != 0 else [] }}"
     _snat: >-
       {{ opnsense_preflight_api.results[1].json.filter.general.snat_mode | dict2items
          | selectattr('value.selected', 'eq', 1) | map(attribute='key') | list }}
+
+- name: Assert that the NUT passwords are set and not the default
+  ansible.builtin.assert:
+    that:
+      - item | length > 0
+      - item != 'Password'
+    quiet: true
+  no_log: true
+  loop:
+    - "{{ opnsense_nut.admin_password }}"
+    - "{{ opnsense_nut.monitor_password }}"
+  when: opnsense_nut | length > 0
 
 - name: Look for a leftover reservation and preapply copy
   ansible.builtin.shell: |

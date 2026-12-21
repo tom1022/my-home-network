@@ -21,6 +21,7 @@ opnsense_required_privileges:
   - page-system-firmware-manualupdate
   - page-system-usermanager
   - page-services-acmeclient
+  - page-nut
 
 # stage_packages / stage_accounts / stage_files / stage_firewall (oxlorg.opnsense の接続引数。stage_* 共通)
 opnsense_stage_conn:
@@ -58,6 +59,7 @@ opnsense_stage_tasks:
   - stage_packages
   - stage_accounts
   - stage_files
+  - stage_nut
   - stage_firewall
   - stage_unbound
   - stage_acme

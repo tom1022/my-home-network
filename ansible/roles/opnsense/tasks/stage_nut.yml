@@ -1,0 +1,72 @@
+---
+# 反映 (nut の reconfigure) は commit で行う。os-nut の API は導入前に無いので、
+# check mode で未導入なら差分の代わりに表示して飛ばす (導入は stage_packages が差分に出す)。
+- name: stage_nut | 導入の有無を調べる
+  ansible.builtin.command:
+    argv: [pkg, info, -e, os-nut]
+  register: opnsense_nut_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: stage_nut | 未導入なら飛ばすことを表示する
+  ansible.builtin.debug:
+    msg: os-nut は未導入。NUT の設定の差分は導入の後に表示する
+  when: (ansible_check_mode or opnsense_check_phase | bool) and opnsense_nut_installed.rc != 0
+
+- name: stage_nut | NUT を宣言どおりにする
+  oxlorg.opnsense.nut:
+  args: "{{ opnsense_stage_conn | combine(opnsense_nut, {'reload': false}) }}"
+  delegate_to: localhost
+  when: opnsense_nut | length > 0 and (opnsense_nut_installed.rc == 0 or not (ansible_check_mode or opnsense_check_phase | bool))
+  register: opnsense_nut_result
+
+# UPS の USB デバイスを nut が開けるようにするのは os-nut の devd の規則で、接続のイベントのときだけ動く。
+# 導入の前から繋がっている UPS には動かず、起動済みの devd は新しい規則を読んでいない。
+- name: stage_nut | UPS の USB デバイスのうち nut が開けないものを探す
+  ansible.builtin.shell: |
+    set -o pipefail
+    for d in $(usbconfig | cut -d: -f1); do
+      usbconfig -d "$d" dump_device_desc | grep -q 'idVendor = 0x051d' || continue
+      [ "$(stat -L -f %Sg "/dev/$d")" = nut ] || echo "$d"
+    done
+  register: opnsense_nut_usb
+  changed_when: false
+  check_mode: false
+  when: opnsense_nut | length > 0
+
+- name: stage_nut | 接続済みの UPS に devd の規則と同じ権限を付ける
+  ansible.builtin.shell: |
+    set -e
+    service devd onerestart
+    chgrp nut "/dev/{{ item }}"
+    chmod g+rw "/dev/{{ item }}"
+  loop: "{{ opnsense_nut_usb.stdout_lines | default([]) }}"
+  changed_when: true
+
+# 秘匿値を report の差分表示へ渡さないため、名前だけを残す。
+- name: stage_nut | 変わった対象を記録する
+  ansible.builtin.set_fact:
+    opnsense_changed_nut: "{{ opnsense_nut_result.changed | default(false) or opnsense_nut_usb.stdout_lines | default([]) | length > 0 }}"
+    opnsense_changed_items: >-
+      {{ opnsense_changed_items | default([]) +
+         ([{'section': 'nut', 'name': opnsense_nut.name}] if opnsense_nut_result.changed | default(false) else []) +
+         (opnsense_nut_usb.stdout_lines | default([]) | map('community.general.dict_kv', 'name')
+          | map('combine', {'section': 'usb'}) | list) }}
+
+- name: stage_nut | 停止フックを置く
+  ansible.builtin.template:
+    src: 50-ups-wait-secondaries.j2
+    dest: /usr/local/etc/rc.syshook.d/stop/50-ups-wait-secondaries
+    owner: root
+    group: wheel
+    mode: "0755"
+  when: opnsense_nut | length > 0
+  register: opnsense_nut_hook
+
+- name: stage_nut | 停止フックの変更を記録する
+  ansible.builtin.set_fact:
+    opnsense_changed_items: >-
+      {{ opnsense_changed_items +
+         ([{'section': 'file', 'dest': '/usr/local/etc/rc.syshook.d/stop/50-ups-wait-secondaries'}]
+          if opnsense_nut_hook.changed | default(false) else []) }}

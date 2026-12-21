@@ -16,6 +16,7 @@ opnsense_plugins:
   - {name: os-ddclient}
   - {name: os-isc-dhcp, state: absent}
   - {name: os-node_exporter}
+  - {name: os-nut}
   - {name: os-sensei}
   - {name: os-sensei-agent}
   - {name: os-sensei-updater}
@@ -39,6 +40,7 @@ opnsense_api_users:
       - page-system-firmware-manualupdate
       - page-system-usermanager
       - page-services-acmeclient
+      - page-nut
   - name: config-backup
     privileges:
       - page-diagnostics-configurationhistory
@@ -47,6 +49,10 @@ opnsense_aliases:
     type: network
     content: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
     description: ""
+  - name: ups_secondaries
+    type: host
+    content: "{{ ups_secondaries }}"
+    description: NUT secondaries
 opnsense_filter_rules:
   - {"sequence": 1, "action": "pass", "interface": ["lan"], "source_net": "lan", "log": false, "description": "Default allow LAN to any rule"}
   - {"sequence": 2, "action": "pass", "interface": ["lan"], "protocol": "TCP", "source_net": "lan", "destination_net": "127.0.0.1", "destination_port": "3128", "log": false, "enabled": false, "description": "トラフィックをプロキシにリダイレクト"}
@@ -77,6 +83,11 @@ opnsense_filter_rules:
   - {"sequence": 27, "action": "pass", "interface": ["opt7"], "protocol": "UDP", "source_net": "opt7", "destination_net": "(self)", "destination_port": "53", "log": false, "description": "Tailscale pass Tailscale net→self:53 UDP (IPv4)"}
   - {"sequence": 28, "action": "pass", "interface": ["opt7"], "source_net": "100.64.0.0/10", "destination_net": "192.168.1.0/24", "log": false, "description": "Tailscale pass 100.64.0.0/10→192.168.1.0/24 (IPv4)"}
   - {"sequence": 29, "action": "block", "interface": ["opt7"], "ip_protocol": "inet46", "source_net": "opt7", "destination_net": "(self)", "log": false, "description": "Tailscale block Tailscale net→self"}
+  # 3493/tcp (NUT)。規則の順序はインタフェースごとに sequence で決まるので、既存の sequence を振り直さず、
+  # DMZ の self 宛て block (13)・Console の any 宛て pass (9) より小さい値を使う。
+  - {"sequence": 6, "action": "pass", "interface": ["opt4"], "protocol": "TCP", "source_net": "ups_secondaries", "destination_net": "192.168.1.1", "destination_port": "3493", "log": false, "description": "DMZ pass UPS secondaries→OPNsense:3493 TCP (NUT)"}
+  - {"sequence": 7, "action": "pass", "interface": ["opt4"], "protocol": "TCP", "source_net": "192.168.1.152", "destination_net": "192.168.1.1", "destination_port": "3493", "log": false, "description": "DMZ pass k3s-agent-z440→OPNsense:3493 TCP (NUT, Home Assistant)"}
+  - {"sequence": 8, "action": "pass", "interface": ["opt3"], "protocol": "TCP", "source_net": "192.168.10.100", "destination_net": "192.168.10.1", "destination_port": "3493", "log": false, "description": "Console pass console-pi→OPNsense:3493 TCP (NUT, Gatus)"}
 opnsense_dnat_rules:
   - description: トラフィックをプロキシにリダイレクト (lan)
     sequence: 100
@@ -242,6 +253,16 @@ opnsense_dhcp_options:
   - {description: IoT DNS サーバー, interface: IoT, option: 6, value: 192.168.40.1}
 opnsense_isc_dhcp_disabled_interfaces: [opt2, opt6]
 # 真偽値の false は「要素なし」と扱われるので、実機が "0" の項目は 0 で書く。
+# UPS を読む NUT の primary。secondary は ups_secondaries (all/main.yml)。
+# override.battery.runtime.low=900 は仮の値。実測で置き換える。
+opnsense_nut:
+  mode: standalone
+  name: ups
+  listen: [127.0.0.1, 192.168.10.1, 192.168.1.1]
+  usbhid_enable: true
+  usbhid_args: [port=auto, ignorelb, override.battery.runtime.low=900]
+  admin_password: "{{ lookup('env', 'OPNSENSE_NUT_ADMIN_PASSWORD') }}"
+  monitor_password: "{{ nut_monitor_password }}"
 opnsense_system:
   hostname: OPNsense
   domain: internal
@@ -273,6 +294,7 @@ opnsense_config_sections:
   - {path: system/firmware, managed: true}
   - {path: OPNsense/NodeExporter, managed: true}
   - {path: OPNsense/Hostwatch, managed: true}
+  - {path: OPNsense/Nut, managed: true}
   - {path: dnsmasq, managed: true}
   - {path: OPNsense/AcmeClient, managed: true}
   - {path: ntpd, managed: true}
@@ -377,3 +399,7 @@ opnsense_verify_checks:
   - {name: states-iot, required: false, from: opnsense, kind: pf_states, target: 192.168.40.0/24}
   - {name: dhcp-private, from: opnsense, kind: listen, target: "{{ 'dnsmasq' if opnsense_dnsmasq.enabled | default(false) else 'dhcpd' }} udp 192.168.20.1:67"}
   - {name: dhcp-iot, from: opnsense, kind: listen, target: "{{ 'dnsmasq' if opnsense_dnsmasq.enabled | default(false) else 'dhcpd' }} udp 192.168.40.1:67"}
+
+# 停止フック (50-ups-wait-secondaries) の待ち時間。どちらも仮。実測 (Proxmox の停止の所要) で決める。
+ups_wait_grace_seconds: 30
+ups_wait_max_seconds: 480

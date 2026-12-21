@@ -37,3 +37,22 @@ logind の停止の開始から `Journal stopped` までを journal で測った
 - 通常の停止のうち約 90 秒は、k3s の VM の中で SIGTERM に反応しないコンテナを待つ時間。
 - akishima はゲストを載せた後の停止が未実測。2026-12-20 の 13 秒はゲストが無いときの値。
 - corosync は 3 ノード・quorum 2。各ノードの停止は quorum を待たない。3 ノードでの同時停止は未実測。
+
+## OPNsense の NUT (primary)
+
+2026-12-21〜22 に `playbooks/opnsense.yml` で適用した。os-nut 1.9_1 (NUT 2.8.5_1)。
+
+- `upsc ups@127.0.0.1` (商用電源・平常の負荷): `ups.status: OL`、`battery.charge: 100`、`battery.runtime: 1800`、
+  `battery.runtime.low: 900` (宣言の仮の値)、`driver.flag.ignorelb: enabled`、`ups.firmware: UPS 08.8 / ID=18`、
+  `ups.mfr.date: 2014/06/18`。instcmd は `shutdown.reboot` があり、`shutdown.return` が無い (research の見込みどおり)。
+- upsd の待受は `127.0.0.1`・`192.168.1.1`・`192.168.10.1` の 3493/tcp。
+- 接続元の制限: `GET VAR ups ups.status` が n100・hp-z440・akishima・k3s-agent-z440・console-pi から読め、
+  k3s-server・k3s-agent-minipc・k3s-agent-akishima・pbs からは届かない。
+- 2 回目の適用は `changed=0`。
+- 自動の戻し: 閾値を 901 にした宣言を `opnsense_commit_force_fail=true` で適用し、予約の発火で戻した。戻した後の
+  `/usr/local/etc/nut/` の 5 ファイル (nut.conf・ups.conf・upsd.conf・upsd.users・upsmon.conf) が、戻した
+  `config.xml` から作り直した内容と一致し、閾値は 900 に戻った。発火した予約が残す複写は、原因 (意図した失敗) と
+  `config.xml` の一致を確かめてから消した。戻しの `rc.reload_all` で WAN の PPPoE が切れ直し、グローバル IP が変わる。
+- UPS は os-nut の導入より前から USB に繋がっていたので、devd の規則 (`nut-usb.conf`) が動かず、ドライバが
+  `No matching HID UPS found` で起動しなかった。`stage_nut` が、nut のグループで開けない UPS の USB デバイスを
+  見つけたら devd を再起動して規則を読ませ、規則と同じ権限を付ける。
