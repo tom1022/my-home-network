@@ -57,7 +57,6 @@
     url_password: "{{ opnsense_api_secret }}"
     force_basic_auth: true
     validate_certs: "{{ opnsense_api_ssl_verify | bool }}"
-    ca_path: "{{ opnsense_api_ca_file | default(omit, true) }}"
     status_code: 200
     timeout: 15
   delegate_to: localhost

@@ -1,11 +1,11 @@
 ---
 # OPNsense の宣言一式。スキーマは .kiro/specs/opnsense-iac/design.md の「宣言のスキーマ」。
 # 実機の値は後続タスクで埋める。空の宣言は「何も管理しない」を意味する。
-opnsense_api_host: 192.168.1.1
+opnsense_api_host: opnsense.mgmt.fickledev.com
 opnsense_api_port: 443
 opnsense_api_ssl_verify: true
 # true のとき Web GUI の証明書を ACME の証明書 (certRefId) に割り当てる。
-opnsense_webgui_acme_cert: false
+opnsense_webgui_acme_cert: true
 
 # os-adguardhome-maxit は mimugmail の repo にあり、有無の確認だけにする。
 opnsense_plugins:

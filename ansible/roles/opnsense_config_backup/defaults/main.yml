@@ -1,12 +1,11 @@
 ---
-# 控えの取得先は Console セグメント側のアドレス。Web GUI 証明書の SAN に含まれる。
-opnsense_config_backup_host: 192.168.10.1
+# 控えの取得先は Console セグメント側の名前 (Let's Encrypt の証明書の SAN に含まれる)。
+opnsense_config_backup_host: opnsense-console.mgmt.fickledev.com
 opnsense_config_backup_api_port: 443
 opnsense_config_backup_ssh_port: 2222
 
 opnsense_config_backup_dest_dir: /var/backups/opnsense-config
 opnsense_config_backup_conf_dir: /etc/opnsense-config-backup
-opnsense_config_backup_cert_path: "{{ opnsense_config_backup_conf_dir }}/webgui-cert.pem"
 opnsense_config_backup_credentials_path: "{{ opnsense_config_backup_conf_dir }}/credentials.env"
 opnsense_config_backup_ssh_key_path: "{{ opnsense_config_backup_conf_dir }}/id_ed25519"
 opnsense_config_backup_known_hosts_path: "{{ opnsense_config_backup_conf_dir }}/known_hosts"

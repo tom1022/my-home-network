@@ -38,7 +38,6 @@ rc=0
 if printf 'user = "%s:%s"\n' "${OPNSENSE_CONFIG_BACKUP_API_KEY}" "${OPNSENSE_CONFIG_BACKUP_API_SECRET}" \
     | curl --silent --show-error --fail --config - \
         --max-time 60 \
-        --cacert "{{ opnsense_config_backup_cert_path }}" \
         --output "${tmp}" \
         "https://${host}:{{ opnsense_config_backup_api_port }}/api/core/backup/download/this" \
   && python3 -c 'import sys, xml.etree.ElementTree as ET; sys.exit(0 if ET.parse(sys.argv[1]).getroot().tag == "opnsense" else 1)' "${tmp}"; then

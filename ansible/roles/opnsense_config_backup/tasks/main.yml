@@ -20,14 +20,6 @@
     - "{{ opnsense_config_backup_dest_dir }}"
     - "{{ opnsense_config_backup_conf_dir }}"
 
-- name: Ensure the Web GUI certificate used to verify the API is installed
-  ansible.builtin.copy:
-    content: "{{ opnsense_webgui_cert_pem }}"
-    dest: "{{ opnsense_config_backup_cert_path }}"
-    owner: root
-    group: root
-    mode: '0644'
-
 - name: Ensure the credentials environment file is present
   ansible.builtin.copy:
     content: |

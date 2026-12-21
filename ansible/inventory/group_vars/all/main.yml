@@ -18,33 +18,6 @@ proxmox_pbs_fingerprint: "{{ lookup('env', 'PROXMOX_PBS_FINGERPRINT') }}"
 opnsense_api_key: "{{ lookup('env', 'OPNSENSE_API_KEY') }}"
 opnsense_api_secret: "{{ lookup('env', 'OPNSENSE_API_SECRET') }}"
 
-# Web GUI の自己署名証明書 (公開情報、PEM)。opnsense (作業機の ssl_ca_file) と
-# console-pi の opnsense_config_backup (curl --cacert) の両方が使うため all に置く。
-opnsense_webgui_cert_pem: |
-  -----BEGIN CERTIFICATE-----
-  MIID3DCCAsSgAwIBAgIBADANBgkqhkiG9w0BAQsFADApMQswCQYDVQQGEwJOTDEa
-  MBgGA1UEAwwRT1BOc2Vuc2UuaW50ZXJuYWwwHhcNMjYxMjIwMDU1MTQ2WhcNMjgw
-  MTIxMDU1MTQ2WjApMQswCQYDVQQGEwJOTDEaMBgGA1UEAwwRT1BOc2Vuc2UuaW50
-  ZXJuYWwwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCwqT4CRcW0ud+3
-  11AaxLRTFBTZcAEpRpADLh19rH6RbA9GSuyUx4KlKXTDccWw76IUF8BYh1aptaKS
-  JK4o3MRhAP1DqwB5Mxp1KWgmaV8fVvv3pSiocPfFJjt/Ss5p2sthNNk4xf+wbx3I
-  tYBKSKBJwYd3fBoLLwCvcYL1XYsW9mytly6G6TABJrz73YIk4+lBg3QIM4lWI0xA
-  EJ68EADkJGq5ixC3Q2ffL4QmwxYmzMOwvIMBbIpdQrt4S4i8J6yEZ3+OTJAXJGq/
-  B+JMaithUecMtdZZsxycjDtQ+9ay954FjZQB66qWhk79E1plefwkQqx48EsKNsOY
-  ZPkUamIdAgMBAAGjggENMIIBCTAJBgNVHRMEAjAAMBEGCWCGSAGG+EIBAQQEAwIG
-  QDA0BglghkgBhvhCAQ0EJxYlT1BOc2Vuc2UgR2VuZXJhdGVkIFNlcnZlciBDZXJ0
-  aWZpY2F0ZTAdBgNVHQ4EFgQUFByePjkDrt04/1FYOBVJx2GEzvQwOwYDVR0jBDQw
-  MqEtpCswKTELMAkGA1UEBhMCTkwxGjAYBgNVBAMMEU9QTnNlbnNlLmludGVybmFs
-  ggEAMB0GA1UdJQQWMBQGCCsGAQUFBwMBBggrBgEFBQgCAjAOBgNVHQ8BAf8EBAMC
-  BaAwKAYDVR0RBCEwH4IRT1BOc2Vuc2UuaW50ZXJuYWyHBMCoAQGHBMCoCgEwDQYJ
-  KoZIhvcNAQELBQADggEBAHMaGR4YJv0fv9Ysj3NlaZEgnLYHwgbTHt09XFUvvSVU
-  5ke55rzdGaLlFyKpHnGvKm6hg2FeyJmI79iYhUi96eP4l1wC3j/04+twy+UxhcG8
-  W0zhPkWlAVQNz/fMKJiKD94IxvhKVpkKgVRl7/P0VH5WmqDqmJL3ee8haELqa4bY
-  GFg8cdM2UIT5SALLYTc/+P46UXpibXi6B7FE1pyBsrfJZnkZG5Rg4SsQ8lY4Y+6E
-  YE/YNyv9hKxI3kY9wE5viRJ8vmehEOjLA7c4XduXe/m9hbf1UTxgX+Xy8R8yAVqF
-  LQjpLzYb+UEBtYxHwdK8EsWzgoGFmEXKQSsuzj05lxE=
-  -----END CERTIFICATE-----
-
 # k3s node internal IPs (172.16.0.0/16) - used by various roles including vps_proxy
 k3s_internal_ips:
   k3s-server: "172.16.0.150"

@@ -38,7 +38,6 @@
       url_password: "{{ opnsense_api_secret }}"
       force_basic_auth: true
       validate_certs: "{{ opnsense_api_ssl_verify | bool }}"
-      ca_path: "{{ opnsense_api_ca_file | default(omit, true) }}"
       timeout: 120
   vars:
     _base: "https://{{ opnsense_api_host }}:{{ opnsense_api_port }}/api"
@@ -252,7 +251,6 @@
         url_password: "{{ opnsense_api_secret }}"
         force_basic_auth: true
         validate_certs: "{{ opnsense_api_ssl_verify | bool }}"
-        ca_path: "{{ opnsense_api_ca_file | default(omit, true) }}"
         return_content: true
       delegate_to: localhost
       check_mode: false

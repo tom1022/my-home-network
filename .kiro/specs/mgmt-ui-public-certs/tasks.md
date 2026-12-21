@@ -41,7 +41,7 @@
   - _Requirements: 1.1, 1.3, 3.1, 4.1, 4.2, 4.3_
   - _Boundary: TruenasAcme_
 
-- [ ] 3. 名前解決と OPNsense の ACME
+- [x] 3. 名前解決と OPNsense の ACME
 - [x] 3.1 一覧から host override を導き適用する
   - opnsense-iac の実装 (反映・時限の戻しを含む) が完了していることを確かめる。未完了なら止めて報告する
   - OPNsense の Unbound の host override に、一覧の全名前を既存の `ldaps.kanidm` と同じ形で足す。公開ゾーンにはレコードを作らない
@@ -57,7 +57,7 @@
   - 完了状態: 証明書が発行されて参照が埋まり、再実行が changed 0。Web GUI はまだ旧証明書を提示している
   - _Requirements: 1.1, 1.3, 3.1, 4.1, 4.2, 4.3_
 
-- [ ] 3.3 OPNsense の Web GUI と接続先を切り替える
+- [x] 3.3 OPNsense の Web GUI と接続先を切り替える
   - OPNsense の API の接続先を名前にし、opnsense・opnsense_verify・移行・復元の各手順から旧 PEM による検証を除いて標準の信頼ストアで検証させ、旧 PEM の宣言を削除する
   - 1 回だけ検証を一時的に外す指定を付け、時限の戻しの予約で保護して、Web GUI の証明書の割当と接続先の名前化を同時に適用する (段 3b)
   - 続けて、次の OPNsense の適用より前に、console-pi の設定の控えの接続先を Console 側の名前にし、旧 PEM の指定を除く

@@ -16,15 +16,6 @@
   delegate_to: localhost
   check_mode: false
 
-- name: Verify | 管理 API の確認用に Web GUI の証明書を書く
-  when: opnsense_api_ssl_verify | bool and (opnsense_verify_checks | selectattr('kind', 'eq', 'api') | list | length > 0)
-  delegate_to: localhost
-  check_mode: false
-  ansible.builtin.copy:
-    content: "{{ opnsense_webgui_cert_pem }}"
-    dest: "{{ opnsense_verify_dir }}/webgui.pem"
-    mode: "0600"
-
 - name: Verify | 開始時刻を記録する
   ansible.builtin.set_fact:
     opnsense_verify_started: "{{ now().timestamp() }}"

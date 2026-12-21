@@ -62,6 +62,7 @@
 
 - name: Ensure the OPNsense configuration backup is configured on console-pi
   hosts: console
+  tags: [opnsense_config_backup]
   roles:
     - opnsense_config_backup
 

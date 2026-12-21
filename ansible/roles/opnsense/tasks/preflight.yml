@@ -1,7 +1,6 @@
 ---
 # どの書き込みよりも前に実行する。失敗の表示は区間名 (workstation->opnsense:443、opnsense api auth、
 # workstation->opnsense:2222、opnsense rollback reservation) にする。
-# 出力: opnsense_api_ca_file (検証する場合の CA ファイル。検証しないなら空)。
 - name: Assert that no advertised route contains or is contained in the Console segment
   ansible.builtin.assert:
     that: (_overlaps | from_json) == []
@@ -63,28 +62,6 @@
     quiet: true
   no_log: true
 
-- name: Write the Web GUI certificate for verification
-  when: opnsense_api_ssl_verify | bool
-  delegate_to: localhost
-  check_mode: false
-  block:
-    - name: Create a temporary file
-      ansible.builtin.tempfile:
-        suffix: .opnsense-webgui.pem
-      register: opnsense_ca_tmp
-      changed_when: false
-
-    - name: Write the certificate
-      ansible.builtin.copy:
-        content: "{{ opnsense_webgui_cert_pem }}"
-        dest: "{{ opnsense_ca_tmp.path }}"
-        mode: "0600"
-      changed_when: false
-
-- name: Record the CA file
-  ansible.builtin.set_fact:
-    opnsense_api_ca_file: "{{ opnsense_ca_tmp.path | default('') }}"
-
 - name: Check workstation->opnsense:443
   block:
     - name: Wait for the API port
@@ -109,7 +86,6 @@
         url_password: "{{ opnsense_api_secret }}"
         force_basic_auth: true
         validate_certs: "{{ opnsense_api_ssl_verify | bool }}"
-        ca_path: "{{ opnsense_api_ca_file | default(omit, true) }}"
         status_code: 200
         timeout: 15
       delegate_to: localhost
@@ -159,7 +135,6 @@
     url_password: "{{ opnsense_api_secret }}"
     force_basic_auth: true
     validate_certs: "{{ opnsense_api_ssl_verify | bool }}"
-    ca_path: "{{ opnsense_api_ca_file | default(omit, true) }}"
     return_content: true
     timeout: 30
   delegate_to: localhost
