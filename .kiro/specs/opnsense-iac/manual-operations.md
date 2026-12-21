@@ -130,3 +130,24 @@ OPNsense 内の `/conf/backup/` は各段で自動的に世代が増えるが、
 - `POST /api/firewall/d_nat/set_rule/<uuid>` に `{"rule": {"descr": "…"}}` だけを送った。sequence 100・200・300・400 の順に、末尾が `(lan)`・`(opt2)`・`(opt3)`・`(opt4)` になる。前後の値を比べ、変わったのは `descr` だけだった。規則は無効なので、反映 (`apply`) は行っていない。
 - `opnsense_dnat_rules` に 4 件を宣言し、`--check --diff` で OPNsense の差分 0、未分類の区分 0 件、宣言外の規則・エイリアス・host override・ルート 0 件を確かめた。続く適用でも OPNsense の変更は 0 件だった。
 - 戻すときは、同じ API で `descr` を「トラフィックをプロキシにリダイレクト」に戻し、宣言を `[]` にする。
+
+## OPNsense の版の更新 26.7.11 → 26.7.11p3 (spec mgmt-ui-public-certs)
+
+実施日は 2026-12-21。os-acme-client の導入が「Installation out of date. The update to opnsense-26.7.11p3 is required.」で拒否されたため、firmware の API で行った。
+
+| 項目 | 内容 |
+|---|---|
+| 経路 | `POST /api/core/firmware/check` で更新情報を取得 (12:52) し、`POST /api/core/firmware/update` で適用。`pkg` は更新に使っていない |
+| 種別 | 小版。大版・base・kernel の更新と再起動は無し (`needs_reboot` は 0) |
+| 更新の内容 | 22 件: opnsense 26.7.11p3、opnsense-update 26.7.11_3、os-sensei 2.7.5 (Zenarmor)、suricata 8.0.9、unbound 1.26.3、vectorscan 5.4.14_1、php85 一式 16 件 (8.5.13_1 → 8.5.14)。削除は 0 件 |
+| 更新前の備え | OPNsense 上の `/root/pkg-pre-26.7.11p3/` に更新前の版を `pkg create` で控えた。config.xml を作業機に控えた |
+
+### 更新後の確認
+
+- `opnsense-version` が `OPNsense 26.7.11p3 (amd64)`。`firmware check` の後の状態は `none` (更新 0 件)
+- サービスの一覧が更新前と同一。unbound・AdGuardHome・tailscaled・eastpect・lighttpd が起動
+- 経路表が更新前と同一。Web GUI は HTTP 200
+- Unbound (`@192.168.1.1`)、console-pi と作業機 (tailnet) からの名前解決が更新前と同じ
+- console-pi から外部サイトへの HTTPS が更新前と同じ結果 (主要 5 サイトで HTTP ステータスが一致)
+- Zenarmor の例外 DB (`exceptions.db`) のハッシュが更新前と一致し、Cloudflare の whitelist が残っている
+- 更新で稼働中の unbound の pid は変わらない。新しい版の unbound は次の再起動から使われる
