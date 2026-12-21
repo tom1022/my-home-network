@@ -1,0 +1,3 @@
+# {{ ansible_managed }}
+MONITOR {{ nut_client_primary }} 1 {{ nut_client_user }} {{ nut_monitor_password }} secondary
+SHUTDOWNCMD "{{ nut_client_shutdown_command }}"

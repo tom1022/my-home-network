@@ -1,0 +1,67 @@
+---
+- name: Ensure the NUT monitor password is provided
+  ansible.builtin.assert:
+    that:
+      - nut_monitor_password | trim | length > 0
+    fail_msg: >-
+      nut_monitor_password is empty. Supply it via Infisical
+      (OPNSENSE_NUT_MONITOR_PASSWORD) and run this playbook through
+      `infisical run --env=prod -- ansible-playbook ...`.
+
+- name: Install nut-client
+  ansible.builtin.apt:
+    name: nut-client
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure NUT as a network client
+  ansible.builtin.template:
+    src: nut.conf.j2
+    dest: /etc/nut/nut.conf
+    owner: root
+    group: nut
+    mode: '0640'
+  notify: Restart nut-monitor
+
+# パスワードを含むため no_log (diff にも値を出さない)。
+- name: Configure upsmon as a secondary of the OPNsense upsd
+  ansible.builtin.template:
+    src: upsmon.conf.j2
+    dest: /etc/nut/upsmon.conf
+    owner: root
+    group: nut
+    mode: '0640'
+  no_log: true
+  notify: Restart nut-monitor
+
+- name: Ensure the nut-monitor drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/nut-monitor.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+# 通知の受け (notify-failure@) は systemd_failure_notify が先に置く。
+- name: Report nut-monitor failures through notify-failure@
+  ansible.builtin.copy:
+    content: |
+      [Unit]
+      OnFailure=notify-failure@%n.service
+    dest: /etc/systemd/system/nut-monitor.service.d/on-failure.conf
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd daemon
+
+- name: Flush handlers so nut-monitor starts with the final unit and configuration
+  ansible.builtin.meta: flush_handlers
+
+# check mode では nut-client が未導入のとき unit が無く失敗するため、その場合だけ許す。
+- name: Ensure nut-monitor is enabled and running
+  ansible.builtin.systemd:
+    name: nut-monitor
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"

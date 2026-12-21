@@ -6,7 +6,7 @@ TrueNAS Community Edition (`192.168.1.10`、HPE MicroServer Gen10) の構成を�
 ## 範囲
 
 ネットワーク (LAN 側・ストレージ側の NIC、既定経路、DNS、ホスト名)、サービス
-(SSH、iSCSI)、プールと zvol、iSCSI の target / extent、スナップショット、scrub、
+(SSH、iSCSI、UPS の NUT secondary)、プールと zvol、iSCSI の target / extent、スナップショット、scrub、
 アラートを宣言する。TrueNAS 本体の導入と `truenas_admin` の作成は手作業で、
 本モジュールの対象外。
 
@@ -30,6 +30,7 @@ LAN 内の `192.168.1.10` に届かない。
 - アラートの webhook: Infisical `prod` の `TF_VAR_truenas_alert_webhook_url` は
   `${PORTFOLIO_DISCORD_WEBHOOK_URL}` の参照で、値を複製しない。
 - provider は `wss://truenas.mgmt.fickledev.com/api/current` に名前で接続し、証明書を標準の信頼ストアで検証する。Web UI の証明書は `acme.tf` で発行する Let's Encrypt の ACME 証明書 (DNS-01、残り 30 日で更新) で、`insecure` は指定しない。
+- NUT の monuser のパスワード: Infisical `prod` の `TF_VAR_nut_monitor_password`。write-only で state には残らない。値を変えたら `ups.tf` の `monpwd_wo_version` を上げる。
 - ACME の DNS-01 用トークン: Infisical `prod` の `TF_VAR_cloudflare_mgmt_dns01_api_token`。state には残さない。
 
 ## 初回の構築の順序

@@ -1,0 +1,11 @@
+---
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart nut-monitor
+  ansible.builtin.systemd:
+    name: nut-monitor
+    state: restarted
+  # check mode では nut-client が未導入のとき unit が無く失敗するため、その場合だけ許す。
+  ignore_errors: "{{ ansible_check_mode }}"

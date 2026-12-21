@@ -1,0 +1,4 @@
+---
+nut_client_primary: ups@192.168.1.1
+nut_client_user: monuser
+nut_client_shutdown_command: /sbin/shutdown -h +0

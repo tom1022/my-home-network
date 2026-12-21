@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  role_name: nut_client
+  author: tom1022
+  description: >-
+    Configure nut-client as a NUT secondary on Proxmox nodes
+  license: MIT
+  min_ansible_version: '2.9'
+
+dependencies: []

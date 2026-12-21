@@ -47,7 +47,7 @@
   - 完了の状態: 3 件が Gatus の状態の API で up になり、上の 2 つの通知が届いている
   - _Requirements: 4.1, 4.3, 4.4_
 
-- [ ] 4. (P) Proxmox ノードを NUT の secondary にする
+- [x] 4. (P) Proxmox ノードを NUT の secondary にする
   - Proxmox ノードに nut-client を入れ、`MODE=netclient`、`MONITOR ups@192.168.1.1 1 monuser … secondary`、`SHUTDOWNCMD "/sbin/shutdown -h +0"` を設定する role と playbook を作り、`site.yml` から import する
   - `upsmon.conf` は 0640 root:nut。設定が変わったら nut-monitor を再起動する
   - 完了の状態: 全ノードで `upsc ups@192.168.1.1` が読め、nut-monitor が起動していて、2 回目の適用が `changed=0`
@@ -55,7 +55,7 @@
   - _Boundary: nut_client_
   - _Depends: 2.4_
 
-- [ ] 5. (P) TrueNAS を NUT の secondary にする
+- [x] 5. (P) TrueNAS を NUT の secondary にする
   - `terraform-truenas` に UPS サービスの設定 (`SLAVE`、`192.168.1.1:3493`、`LOWBATT`、`shutdowncmd` は `sleep <仮の待ち時間>; /sbin/shutdown -P now`) とサービスの有効化を宣言する。monuser のパスワードは sensitive な変数で渡す
   - 完了の状態: apply の後の `terraform plan` が差分 0 で、TrueNAS の UPS サービスが OPNsense の upsd から状態を読めている
   - _Requirements: 1.2, 2.4, 2.6, 5.1, 5.2, 5.3_

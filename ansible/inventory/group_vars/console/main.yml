@@ -209,6 +209,34 @@ gatus_endpoints:
     conditions:
       - "[STATUS] == 403"
     description: "パスワードログインの拒否ルート。設定の誤りで外れて素通しになると 403 以外になる"
+  # UPS の 3 件は OPNsense の upsd に直接問い合わせる。停止の開始から OPNsense のネットワークが止まるまでの間に
+  # 通知を出し終えるため、間隔を短くし 1 回で発報する。Gatus は接続や読み取りの失敗だけでは件を失敗にしないので、
+  # upsd に届かないことは ups-nut-comm だけが拾う。
+  - name: ups-on-battery
+    url: "tcp://192.168.10.1:3493"
+    body: "GET VAR ups ups.status\n"
+    interval: 15s
+    failure-threshold: 1
+    conditions:
+      - "[BODY] != pat(*OB*)"
+    description: "UPS の電池給電。発報が停電、解消が商用電源の復旧"
+  - name: ups-shutdown
+    url: "tcp://192.168.10.1:3493"
+    body: "GET VAR ups ups.status\n"
+    interval: 15s
+    failure-threshold: 1
+    conditions:
+      - "[BODY] != pat(*FSD*)"
+    description: "UPS の連動停止の開始 (FSD)。発報の後、宅内の機器が順に止まる"
+  - name: ups-nut-comm
+    url: "tcp://192.168.10.1:3493"
+    body: "GET VAR ups ups.status\n"
+    interval: 15s
+    failure-threshold: 1
+    conditions:
+      - "[CONNECTED] == true"
+      - "[BODY] == pat(VAR *)"
+    description: "upsd に届かない、または NUT が UPS と通信できない (ERR DATA-STALE 等)。この間は連動停止が働かない"
 
 # host_health role (console-pi 上、閾値監視) が消費する、TLS 証明書の残存
 # 期間を検査する対象の宣言。group_vars/console/main.yml が唯一の正

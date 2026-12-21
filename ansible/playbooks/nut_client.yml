@@ -1,0 +1,7 @@
+---
+- name: Configure NUT secondary on Proxmox nodes
+  hosts: proxmox_nodes
+  become: true
+  roles:
+    - systemd_failure_notify
+    - nut_client

@@ -56,3 +56,15 @@ logind の停止の開始から `Journal stopped` までを journal で測った
 - UPS は os-nut の導入より前から USB に繋がっていたので、devd の規則 (`nut-usb.conf`) が動かず、ドライバが
   `No matching HID UPS found` で起動しなかった。`stage_nut` が、nut のグループで開けない UPS の USB デバイスを
   見つけたら devd を再起動して規則を読ませ、規則と同じ権限を付ける。
+
+## secondary の接続
+
+2026-12-22 に適用した。
+
+- Proxmox 3 台 (`playbooks/nut_client.yml`、nut-client 2.8.1): `upsc ups@192.168.1.1 ups.status` が `OL`、
+  `nut-monitor` が active、`upsmon.conf` は 640 root:nut、2 回目の適用は `changed=0`。
+  起動のたびに `nut-common-tmpfiles.conf` が無いという `systemd-tmpfiles` の警告が出る (Debian の nut-client
+  単体の導入で起きる。監視は動く)。
+- TrueNAS (`terraform-truenas/ups.tf`): apply の後の `terraform plan` は差分 0。
+- OPNsense の `upsc -c ups@127.0.0.1` に 192.168.1.2・.3・.4・.10 と 127.0.0.1 の 5 つが接続している。
+- Gatus の `ups-on-battery`・`ups-shutdown`・`ups-nut-comm` は 15 秒間隔で成功している。
