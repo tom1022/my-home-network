@@ -41,7 +41,7 @@
   - _Boundary: TruenasAcme_
 
 - [ ] 3. 名前解決と OPNsense の ACME
-- [ ] 3.1 一覧から host override を導き適用する
+- [x] 3.1 一覧から host override を導き適用する
   - opnsense-iac の実装 (反映・時限の戻しを含む) が完了していることを確かめる。未完了なら止めて報告する
   - OPNsense の Unbound の host override に、一覧の全名前を既存の `ldaps.kanidm` と同じ形で足す。公開ゾーンにはレコードを作らない
   - 完了状態: 宅内の端末と tailnet の端末で全名前が宛先アドレスに解決され、公開の resolver からは私的アドレスが返らない。PVE 3 ノード・PBS・console-pi でも名前が宛先アドレスに解決される

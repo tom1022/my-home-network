@@ -125,7 +125,17 @@ opnsense_dnat_rules:
 opnsense_snat_rules:
   - {sequence: 1, interface: opt1, ip_protocol: inet, protocol: UDP, source_net: any, destination_net: any, static_port: true, log: false, description: "PPPoE outbound NAT any→any UDP (static port, IPv4)"}
 # 5353 番の Unbound の設定。クライアントには 53 番の AdGuard Home を経て届く。
-opnsense_unbound_host_overrides:
+# 末尾に mgmt_endpoints の全名前を足す。公開ゾーンにはレコードを作らない。
+opnsense_unbound_host_overrides: "{{ opnsense_unbound_host_overrides_static + (opnsense_unbound_host_overrides_mgmt | from_json) }}"
+opnsense_unbound_host_overrides_mgmt: >-
+  {%- set ns = namespace(o=[]) -%}
+  {%- for e in mgmt_endpoints.values() -%}
+  {%- for f in e.fqdns -%}
+  {%- set ns.o = ns.o + [{'hostname': f.name | replace('.fickledev.com', ''), 'domain': 'fickledev.com', 'record_type': 'A', 'value': f.address, 'description': ''}] -%}
+  {%- endfor -%}
+  {%- endfor -%}
+  {{ ns.o | to_json }}
+opnsense_unbound_host_overrides_static:
   - {hostname: kd, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
   - {hostname: argocd, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
   - {hostname: apic, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
