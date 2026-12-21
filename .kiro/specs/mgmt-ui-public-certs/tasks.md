@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. 基盤: 名前の一覧と発行用の認証情報
+- [x] 1. 基盤: 名前の一覧と発行用の認証情報
 - [x] 1.1 管理画面の名前の一覧と共通の発行設定を宣言する
   - 6 台の管理画面について、名前・宛先アドレス・ポート・発行する製品の種別を、全ホスト共通の宣言に一か所で書く (確定値は design.md の EndpointCatalog の表)
   - Let's Encrypt 本番のディレクトリ、ACME アカウントの連絡先、Cloudflare のゾーン ID・アカウント ID・管理画面用トークンの参照を、Infisical の環境変数から読む形で同じ場所に足す
@@ -9,7 +9,7 @@
   - 完了状態: 宣言から 6 台・7 名前が引け、トークン未設定のまま検査を走らせると明示的に失敗する
   - _Requirements: 1.3, 2.1, 2.5, 6.1, 6.3_
 
-- [ ] 1.2 管理画面専用の DNS-01 トークンを発行し Infisical に登録する
+- [x] 1.2 管理画面専用の DNS-01 トークンを発行し Infisical に登録する
   - Cloudflare で Zone.DNS:Edit・対象ゾーン `fickledev.com` のみのトークンを手作業で発行し、Infisical prod に `TF_VAR_cloudflare_mgmt_dns01_api_token` として登録する
   - 既存の `CLOUDFLARE_DNS01_API_TOKEN` は変更しない
   - トークン発行・Infisical へのキー追加・Let's Encrypt の規約への同意は、Git の外の作業として着手前にまとめて事前承認を取る
