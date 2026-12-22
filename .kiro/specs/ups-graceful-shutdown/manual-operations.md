@@ -115,3 +115,11 @@ UPS_WAIT_KILLPOWER=$t/kp UPS_WAIT_DONE=$t/done UPS_WAIT_TARGETS="192.168.1.250 1
 - 閾値は満充電の残り時間のちょうど半分なので、電池が劣化して `battery.runtime` が短くなると、停電の直後に全台が止まる
   構成になる。`battery.runtime` は Home Assistant の統計で推移を見る。
 - `opnsense` の preflight が「閾値 > 停止フックの上限 + 170」を検査する。
+
+## UPS の出力断
+
+2026-12-22 に `opnsense_rc_conf_local` へ `nut_upsshut="YES"` を足して適用した (commit の段で tailscaled が 1 回再起動した)。
+nut の rc スクリプト (`/usr/local/etc/rc.d/nut`) の停止後処理は、`upsdrvctl stop` が成功し、`nut_upsshut` が YES で、
+`upsmon -K` が成り立つ (POWERDOWNFLAG の `/etc/killpower` がある) ときだけ `upsdrvctl shutdown` を送る。
+`/etc/killpower` は FSD による停止でだけ作られるので、普段の停止・再起動では UPS の出力は切れない。
+適用の後、`/etc/killpower` は無い。preflight の閾値の検査 (900 > 650) が通り、その後の `--check` は差分 0。

@@ -62,8 +62,8 @@
   - _Boundary: TrueNAS の UPS サービス_
   - _Depends: 2.4_
 
-- [ ] 6. 停止の待ち合わせと UPS の出力断を入れる
-- [ ] 6.1 閾値と待ち時間を実測から決める
+- [x] 6. 停止の待ち合わせと UPS の出力断を入れる
+- [x] 6.1 閾値と待ち時間を実測から決める
   - OPNsense で平常の負荷のもとの `battery.runtime`・`battery.charge` を読む
   - Proxmox 3 台と TrueNAS の過去の停止の journal から停止の時間を測る
   - TrueNAS の待ち時間、停止フックの上限、`override.battery.runtime.low` を design の手順で決め、宣言の仮の値を置き換える。閾値が満充電の `battery.runtime` の半分を超えるなら、止まって報告する
@@ -78,7 +78,7 @@
   - 完了の状態: フックが `/usr/local/etc/rc.syshook.d/stop/` に root:wheel 0755 で置かれ、3 つの分岐が期待どおりの時間で返り、syslog に記録が残る
   - _Requirements: 2.2, 2.3_
 
-- [ ] 6.3 UPS の出力断を有効にする
+- [x] 6.3 UPS の出力断を有効にする
   - `opnsense_rc_conf_local` に `nut_upsshut="YES"` を足して適用する
   - `rc.conf.local` が変わるので、この適用の commit で tailscaled が 1 回再起動する (opnsense-iac の仕組み)。適用はその前提で行う
   - 完了の状態: `/etc/rc.conf.local` にその行があり、普段の停止の経路 (`/etc/killpower` が無い) では `upsdrvctl shutdown` が走らない条件であることを、nut の rc スクリプトの読み取りで確かめてある

@@ -350,8 +350,11 @@ opnsense_config_sections:
   - {path: openvpn, managed: false, reason: 無効または空}
   - {path: dhcpdv6, managed: false, reason: 無効または空}
   - {path: syslog, managed: false, reason: 無効または空}
+# nut_upsshut: nut の rc の停止後処理が UPS の出力断 (upsdrvctl shutdown) を送る。upsmon -K が
+# /etc/killpower (FSD の停止でだけ作られる) を確かめるので、普段の停止・再起動では送らない。
 opnsense_rc_conf_local: |
   export TS_DEBUG_NETSTACK_SUBNETS=0
+  nut_upsshut="YES"
 opnsense_loader_conf_local: |
   console="comconsole,vidconsole"
   comconsole_speed="115200"
