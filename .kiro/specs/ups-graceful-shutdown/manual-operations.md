@@ -138,4 +138,4 @@ nut の rc スクリプト (`/usr/local/etc/rc.d/nut`) の停止後処理は、`
   `sensor.ups_runtime`。
 - 登録から 1 時間後、`recorder/list_statistic_ids` に `sensor.ups_battery_charge` と `sensor.ups_runtime` が出て、
   1 時間ごとの統計 (mean・min・max) が作られている。
-- 残り時間は平常の負荷でも 1500〜1900 s の間で揺れる (UPS の見積もりが負荷の変動に追従するため)。
+- 残り時間は平常の負荷でも 1500〜1900 s の間で揺れる (原因は未確認)。
