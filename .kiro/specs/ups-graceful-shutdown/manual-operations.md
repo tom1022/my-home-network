@@ -123,3 +123,19 @@ nut の rc スクリプト (`/usr/local/etc/rc.d/nut`) の停止後処理は、`
 `upsmon -K` が成り立つ (POWERDOWNFLAG の `/etc/killpower` がある) ときだけ `upsdrvctl shutdown` を送る。
 `/etc/killpower` は FSD による停止でだけ作られるので、普段の停止・再起動では UPS の出力は切れない。
 適用の後、`/etc/killpower` は無い。preflight の閾値の検査 (900 > 650) が通り、その後の `--check` は差分 0。
+
+## Home Assistant の UPS 統計
+
+2026-12-24 に登録した。
+
+- 連携: Network UPS Tools、エントリ `192.168.1.1:3493`、利用者とパスワードは空。デバイス `ups` (Smart-UPS 750) の
+  エンティティは 14 個ですべて sensor (button・switch は無い)。
+- `sensor.ups_battery_runtime` は既定で無効なので有効にした。`sensor.ups_battery_charge`・`sensor.ups_status`・
+  `sensor.ups_status_data` は既定で有効。登録の時点の値 (電池残量 100 %、残り時間 1800 s、`OL`) は `upsc` と一致した。
+- ヘルパー: テンプレートセンサー `sensor.ups_runtime` (表示名 `UPS 残り時間`)、状態は
+  `{{ states('sensor.ups_battery_runtime') }}`、単位 `s`、`device_class: duration`、`state_class: measurement`。
+- ダッシュボード `/dashboard-ups/ups`: 履歴グラフのカード 1 枚に `sensor.ups_status`・`sensor.ups_battery_charge`・
+  `sensor.ups_runtime`。
+- 登録から 1 時間後、`recorder/list_statistic_ids` に `sensor.ups_battery_charge` と `sensor.ups_runtime` が出て、
+  1 時間ごとの統計 (mean・min・max) が作られている。
+- 残り時間は平常の負荷でも 1500〜1900 s の間で揺れる (UPS の見積もりが負荷の変動に追従するため)。

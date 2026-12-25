@@ -104,7 +104,7 @@
   - 完了の状態: 上の結果が `manual-operations.md` に記録され、閾値が宣言の値に戻り、`--check` の差分が 0
   - _Requirements: 2.6, 2.8, 3.1, 3.3_
 
-- [ ] 9. (P) Home Assistant で UPS の統計を取る
+- [x] 9. (P) Home Assistant で UPS の統計を取る
   - 稼働中の Home Assistant に標準の NUT 連携を `192.168.1.1:3493`、UPS 名 `ups`、利用者とパスワードなしで登録する
   - 残り時間のセンサーを有効にし、それを写すテンプレートセンサーのヘルパーを `state_class: measurement` で作る
   - 給電の状態・電池残量・残り時間を 1 つのダッシュボードのグラフに出す
