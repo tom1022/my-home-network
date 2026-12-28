@@ -101,7 +101,10 @@ UPS_WAIT_KILLPOWER=$t/kp UPS_WAIT_DONE=$t/done UPS_WAIT_TARGETS="192.168.1.250 1
 - `ups-nut-comm`: 2026-12-22 08:51 に OPNsense で `upsdrvctl stop ups` を実行し、15 秒後に発報 (TRIGGERED の送信)、
   driver を戻した 08:53 の次の検査で解消 (RESOLVED の送信)。この間、Proxmox の secondary は
   `Driver not connected` を記録したが、最後の状態が `OL` なので止まらなかった。
-- `ups-on-battery`: 未確認 (商用電源を抜く現地の作業が要る)。
+- `ups-on-battery`: 2026-12-29 01:06:57 (JST) に商用電源を 30 秒抜いた。OPNsense の upsmon が `on battery`、
+  Gatus が 8 秒後の検査 (01:07:05) で発報 (TRIGGERED の送信)、01:07:32 に `on line power`、01:07:35 の検査で解消
+  (RESOLVED の送信)。Proxmox の secondary は `on line power` を記録し、止まらなかった (n100 の起動時刻は変わらず)。
+  戻した直後の値は `OL CHRG`、電池残量 98 %、残り時間 1500 秒。`/etc/killpower` は作られていない。
 
 ## 閾値と待ち時間
 

@@ -33,7 +33,7 @@
   - 完了の状態: 2 回目の適用が `changed=0` で、上の読み取りの結果が `manual-operations.md` に記録されている
   - _Requirements: 1.1, 1.3, 2.8, 5.2_
 
-- [ ] 3. Gatus で電源の事象を通知する
+- [x] 3. Gatus で電源の事象を通知する
 - [x] 3.1 (P) Gatus のテンプレートに件ごとの指定を足す
   - 件ごとの `body`・`interval`・`alerts[].failure-threshold` を任意で指定できるようにし、`conditions` と `body` を `to_json` で出す
   - 完了の状態: 既存の全件について、生成される設定の意味 (YAML としてパースした値) が変更の前と同じで、`"` と `\n` を含む値を持つ試験用の件を足しても YAML としてパースできる
@@ -41,7 +41,7 @@
   - _Boundary: Gatus の UPS 監視_
   - _Depends: 2.4_
 
-- [ ] 3.2 UPS の 3 件を足して console-pi に適用する
+- [x] 3.2 UPS の 3 件を足して console-pi に適用する
   - `ups-on-battery`・`ups-shutdown`・`ups-nut-comm` を、間隔 15 秒・発報閾値 1 回で `tcp://192.168.10.1:3493` に足す
   - 商用電源を短く抜いて `ups-on-battery` の発報と解消が Discord に届くこと、OPNsense の NUT の driver を止めて `ups-nut-comm` が発報することを確かめる (閾値を下回る前に戻すので停止は起きない)
   - 完了の状態: 3 件が Gatus の状態の API で up になり、上の 2 つの通知が届いている
