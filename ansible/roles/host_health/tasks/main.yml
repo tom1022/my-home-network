@@ -102,3 +102,13 @@
   loop: "{{ host_health_check_catalog | selectattr('active') | list }}"
   loop_control:
     label: "{{ item.id }}"
+
+- name: Ensure the inactive check timers are stopped and disabled
+  ansible.builtin.systemd:
+    name: "host-health-{{ item.id }}.timer"
+    enabled: false
+    state: stopped
+  loop: "{{ host_health_check_catalog | rejectattr('active') | list }}"
+  loop_control:
+    label: "{{ item.id }}"
+  failed_when: false

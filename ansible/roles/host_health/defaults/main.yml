@@ -30,6 +30,7 @@ host_health_chrony_enabled: true
 
 # swap 使用率。SwapTotal が 0 (swap 未設定) のホストは対象外
 host_health_swap_max_percent: 50
+host_health_swap_enabled: true
 
 # --- ホスト固有の 3 検査 (既定は無効。適用対象ホストの host_vars で有効化する) ---
 
@@ -59,7 +60,7 @@ host_health_calendars:
   zfs_scrub: daily
 
 # 自前で実装する検査の全量。design.md の表と 1:1 対応する。active はホスト
-# ごとの適用要否 (常時 true の 6 件 + 上記フラグで決まる 3 件)。id は
+# ごとの適用要否 (上記フラグで決まる)。id は
 # systemd ユニット名 (host-health-<id>.service/.timer) にそのまま使う。
 host_health_check_catalog:
   - id: cert
@@ -85,7 +86,7 @@ host_health_check_catalog:
   - id: swap
     script: host-health-swap.sh
     calendar: "{{ host_health_calendars.swap }}"
-    active: true
+    active: "{{ host_health_swap_enabled }}"
   - id: throttled
     script: host-health-throttled.sh
     calendar: "{{ host_health_calendars.throttled }}"
