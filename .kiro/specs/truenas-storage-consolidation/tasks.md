@@ -104,7 +104,7 @@
   - 月次の scrub と、Garage の `data_dir` の日次スナップショット(7 世代)を宣言する
   - プールが ONLINE で、2 回目の plan で差分が 0 になる
   - _Requirements: 2.1, 2.3, 3.1, 3.2_
-- [ ] 4.6 消費者へ iSCSI で出し直してサービスを戻す
+- [x] 4.6 消費者へ iSCSI で出し直してサービスを戻す
   - Nextcloud・Garage・NAS の zvol の target と extent を、接続元の IQN とアドレスで絞って宣言する
   - `zfs-backup` の zvol の target と extent も、k3s-agent-z440(`172.16.0.152`)に絞って宣言し、`/var/lib/nextcloud-backup` にマウントする
   - k3s-agent-z440 と nas に initiator の role を適用し、元のマウント先にマウントされることを確かめる
