@@ -5,12 +5,15 @@
 | 機器 | メーカー・型番 | BIOS の版 | 項目名 | 設定した値 | 確かめた日 |
 | --- | --- | --- | --- | --- | --- |
 | hp-z440 | Hewlett-Packard HP Z440 Workstation | M60 v02.61 | Power state after power loss | Power On (変更前は Previous State) | 2026-12-21 |
-| n100 | DMI は `Default string` (型番なし)。BIOS は AMI | NYM.N195REV30.001_15W | 未記録 | AC 復電で起動 (運用者が設定) | 2026-12-29 |
-| akishima | Dell Inc. OptiPlex 3010 | A11 | 未記録 | AC 復電で起動 (運用者が設定) | 2026-12-29 |
-| OPNsense (N150 機) | 未記録 (Intel N150) | 未記録 | 未記録 | AC 復電で起動 (運用者が設定) | 2026-12-29 |
-| TrueNAS | HPE ProLiant MicroServer Gen10 | American Megatrends 5.12 (2018-06-26) | 未記録 | AC 復電で起動 (運用者が設定) | 2026-12-29 |
+| n100 | メーカー・型番なし (DMI の system・baseboard はすべて `Default string`、CPU は Intel Alder Lake-N) | AMI NYM.N195REV30.001_15W (2024-01-11) | 型番が無く文書から特定できない | 通電で起動 (設定済み) | 2026-12-29 |
+| akishima | Dell Inc. OptiPlex 3010 | A11 | Power Management の `AC Recovery` (値は Power Off / Power On) | Power On (設定済み) | 2026-12-29 |
+| OPNsense (N150 機) | メーカー・型番なし (SMBIOS の system・planar はすべて `Default string`、CPU は Intel N150) | American Megatrends International 5.27 (2025-04-07) | 型番が無く文書から特定できない | 通電で起動 (設定済み) | 2026-12-29 |
+| TrueNAS | HPE ProLiant MicroServer Gen10 | American Megatrends 5.12 (2018-06-26) | Chipset の `Restore On Power Loss` (二次情報。HPE の文書では未確認) | Power On (設定済み) | 2026-12-29 |
 
-n100・akishima・OPNsense・TrueNAS は運用者が BIOS 画面で設定した (2026-12-29 に報告)。項目名は記録していない。
+n100・akishima・OPNsense・TrueNAS は設定済み (2026-12-29 に運用者が確認)。項目名の出典: akishima は Dell の
+OptiPlex 3010 Owner's Manual の Power Management の表。TrueNAS は AstLinux の MicroServer Gen10 の文書と
+ServeTheHome のレビュー (research.md のとおり、`Last State` では起動しなかった報告がある)。
+n100 と OPNsense はメーカー・型番が SMBIOS に無く、BIOS の版数からも機種を特定できない。
 電源断からの起動は全体の試験で確かめる。
 
 hp-z440 は OS から変更できる。BIOS の管理者パスワードは無く、書き込んだ値はすぐ読み戻せる
