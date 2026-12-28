@@ -98,7 +98,7 @@
   - hp-z440 を停止する。ここから PBS の移行の完了まで、Proxmox の宣言を適用しない
   - `zpool list` に `zfs-pool` が無い状態で hp-z440 が停止している
   - _Requirements: 3.1, 3.3_
-- [ ] 4.5 TrueNAS で `zfs-pool` を受け入れて宣言する
+- [x] 4.5 TrueNAS で `zfs-pool` を受け入れて宣言する
   - 運用者が `sdc` と `sdb` を Gen10 へ移す
   - TrueNAS の UI で `zfs-pool` と `zfs-backup` を import し、プールと既存の zvol を宣言に import する
   - 月次の scrub と、Garage の `data_dir` の日次スナップショット(7 世代)を宣言する
