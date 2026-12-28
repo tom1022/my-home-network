@@ -20,7 +20,7 @@ beszel_hub_http_listen: "127.0.0.1:8090"
 # 通知の宛先 (Gatus / systemd_failure_notify と同じ Discord webhook。design.md:
 # 通知の経路を1つに保つ)。console-pi 固有の値ではないため host_vars を経由せず
 # 直接 env を読む (gatus_discord_webhook_url と同じ形)。
-beszel_hub_discord_webhook_url: "{{ lookup('env', 'PORTFOLIO_DISCORD_WEBHOOK_URL') }}"
+beszel_hub_discord_webhook_url: "{{ lookup('env', 'HOMELAB_DISCORD_WEBHOOK_URL') }}"
 
 # Beszel の user_settings.webhooks は生の Discord webhook URL
 # (https://discord.com/api/webhooks/<id>/<token>) をそのまま渡しても届かない。

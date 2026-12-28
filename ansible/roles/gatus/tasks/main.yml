@@ -57,7 +57,7 @@
       - gatus_discord_webhook_url | default('') | length > 0
     fail_msg: >-
       gatus_discord_webhook_url is empty. Supply it via Infisical
-      (PORTFOLIO_DISCORD_WEBHOOK_URL) and run this playbook through
+      (HOMELAB_DISCORD_WEBHOOK_URL) and run this playbook through
       `infisical run --env=prod -- ansible-playbook ...`.
 
 # ponytail: GitHub Releases にビルド済みバイナリが無いための代替経路。

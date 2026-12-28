@@ -29,4 +29,4 @@ gatus_success_threshold: 1
 # Discord webhook (既存の systemd_failure_notify / beszel_hub と同じ宛先。
 # design.md: 通知の経路を 1 つに保つ)。他の役割と異なり console-pi 固有の値では
 # ないため、host_vars を経由せず systemd_failure_notify と同じ形で直接 env を読む。
-gatus_discord_webhook_url: "{{ lookup('env', 'PORTFOLIO_DISCORD_WEBHOOK_URL') }}"
+gatus_discord_webhook_url: "{{ lookup('env', 'HOMELAB_DISCORD_WEBHOOK_URL') }}"

@@ -6,7 +6,7 @@
 #
 # 通知先はメール基盤とは独立した経路 (Discord webhook) を使う。メール基盤の
 # 障害をメールで通知すると、通知経路そのものが落ちている場合に届かない。
-systemd_failure_notify_webhook_url: "{{ lookup('env', 'PORTFOLIO_DISCORD_WEBHOOK_URL') }}"
+systemd_failure_notify_webhook_url: "{{ lookup('env', 'HOMELAB_DISCORD_WEBHOOK_URL') }}"
 systemd_failure_notify_env_path: /etc/systemd/notify-failure.env
 systemd_failure_notify_script_path: /usr/local/sbin/notify-failure.sh
 systemd_failure_notify_unit_name: notify-failure@

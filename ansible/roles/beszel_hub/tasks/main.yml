@@ -247,7 +247,7 @@
       - beszel_hub_discord_webhook_url | trim | length > 0
     fail_msg: >-
       beszel_hub_discord_webhook_url is empty. Supply it via Infisical
-      (PORTFOLIO_DISCORD_WEBHOOK_URL) and run this playbook through
+      (HOMELAB_DISCORD_WEBHOOK_URL) and run this playbook through
       `infisical run --env=prod -- ansible-playbook ...`.
 
 # shoutrrr がここで失敗すると "unknown service: https" のような曖昧なエラーに
