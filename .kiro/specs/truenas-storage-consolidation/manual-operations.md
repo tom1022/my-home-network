@@ -74,3 +74,52 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 ### NAS のデータの FS のラベル
 
 - FS は ext4。稼働中に `e2label /dev/sdb1 nas-data` で付けた。`blkid` で `LABEL="nas-data"` を確認した
+
+## 4.2〜4.4 sdc・sdb の切り離しと hp-z440 の停止 (2026-12-29 実測)
+
+### サービスの停止と FS の取り外し
+
+- Nextcloud の退避 CronJob の取得元は my-home-network の `gitops/apps/` (ArgoCD の ApplicationSet が参照)。`gitops/apps/nextcloud/backup-cronjob.yaml` を `suspend: true` にして main へ push し、ArgoCD の自動 sync で反映された。実行中の Job は無かった
+- k3s-agent-z440 の k3s の unit は `k3s.service` (`k3s agent`)。`k3s-agent.service` と `/usr/local/bin/k3s-killall.sh` は存在しない。`k3s.service` の停止後も containerd-shim と apache2 が残ったため、`systemctl kill --signal=SIGTERM k3s.service` と apache2 の終了、kubelet の `volume-subpaths/nextcloud-pv` の bind mount の umount を行ってから、3 つの FS を `umount` した。無関係な Pod のプロセスは残っているが、マウントは握っていない
+- nas は smbd と nfs-server を停止して `/srv/nas-data` を `umount` した
+- 利用者の依頼で SMB を一時的にオンラインにした。NAS の記録とスナップショットはその後に取り直した
+
+### 停止後の記録 (`find | wc -l` と `du -sb`)
+
+| 対象 | ファイル数 | `du -sb` |
+| --- | --- | --- |
+| `/var/lib/nextcloud` | 683175 | 355786583952 |
+| `/var/lib/nextcloud-backup` | 15603 | 271925855755 |
+| `/var/lib/garage-data` (マウント中の値) | 3672 | 22136039 |
+| `/srv/nas-data/smb` (最初の記録) | 22183 | 388114470578 |
+
+- `/srv/nas-data/smb` は 388114470578 B と実測された (design の記述は 212G)。`/srv/nas-data/shares/gitea` は存在せず、`shares/` は空
+- 一時 LV を 240G から 400G に変えた (smb の実測が design の想定を超えたため)
+
+### 一時 LV への複製 (4.3)
+
+- `pve/truenas-move-tmp` (thin、400G、ext4) を `/mnt/truenas-move-tmp` にマウント。スナップショット `zfs-pool/vm-201-disk-0@truenas-move` と `zfs-pool/vm-152-disk-0@truenas-move` の clone を読み取り専用でマウントし、`rsync -aHAXS --numeric-ids` で写した。sparse を保つため `-S` を付けた
+- NAS は SMB のオンライン後にスナップショットを取り直した。clone の `smb/` が基準。複製と clone は一致した
+
+| 対象 | clone のファイル数 | clone の `du -sb` | 複製のファイル数 | 複製の `du -sb` |
+| --- | --- | --- | --- | --- |
+| NAS の `smb/` | 22233 | 389138128110 | 22233 | 389138128110 |
+| Garage の data_dir | 3672 | 22069227 | 3672 | 22069227 |
+
+- Garage の基準は clone の値 (22069227)。マウント中に測った 22136039 とは 66812 B 差がある。スナップショットは `umount` の後に取っており、clone が最終的なディスク上の状態であるため clone の値を基準にした
+- 2 つの clone は名前を指定して destroy 済み。スナップショットと LV は残してある
+
+### Proxmox の宣言の変更 (4.4)
+
+- `terraform/locals.tf` で VM 152 と VM 201 の `zfs_pools` を空にし、VM 152 の `datastore_disks.restic_local` を消した
+- plan の関門: `Plan: 0 to add, 2 to change, 0 to destroy`。変更は VM 152 と VM 201 の in-place の更新だけで、LXC 202 とそれ以外に差分は無かった。保存した plan をそのまま適用した
+- 適用後の `qm config`: VM 152 は `unused0: zfs-pool:vm-152-disk-1`、`unused1: zfs-pool:vm-152-disk-0`、`unused2: zfs-backup:vm-152-disk-0`。VM 201 は `unused0: zfs-pool:vm-201-disk-0`。`zfs list -t volume` には 4 つの zvol がすべて残っている
+- 初回の plan は、MagicDNS が止まっていて `hp-z440.mgmt.fickledev.com` が Cloudflare の IP に解決されたため、接続のタイムアウトで失敗した。名前解決を戻して再実行した
+
+### export と停止
+
+- `pct shutdown 202` で LXC 202 を停止した (`mp0` は変更していない)
+- feature の確認: `zfs-backup` の 2.4 の 8 個の feature はすべて `enabled` で `active` は無い。`zfs-pool` の 8 個はすべて `disabled`。`zpool upgrade` は実行していない
+- `pvesm set zfs-pool --disable 1`、`pvesm set zfs-backup --disable 1` の後に両プールを `zpool export`。60 秒後に `zpool list` は `no pools available`
+- クォーラム (`pvecm status`): ノード 3、Expected votes 3、Total votes 3、Quorate: Yes。QDevice は無い。hp-z440 の停止後は 2 票になり、3 ノード中 2 ノードで過半数を保つ
+- hp-z440 を `shutdown -h now` で停止し、192.168.1.2 が ping に応答しなくなったことを確かめた
