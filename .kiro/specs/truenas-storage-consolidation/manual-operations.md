@@ -133,3 +133,34 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 - 1 回目の plan: `Plan: 17 to add, 2 to change, 0 to destroy`。change は scrub の schedule だけで、プールと zvol に差分は無かった。保存した plan を適用し、2 回目の plan は `No changes`
 - 宣言したもの: 日次スナップショット(Garage の zvol、毎日 02:00、7 日保持)、target と extent と initiator(`nextcloud`・`garage-data`・`nas-data`・`nextcloud-backup`)。各 target は消費者の IQN と `/32` の接続元(k3s-agent-z440 は `172.16.0.152`、nas は `172.16.0.201`)に絞り、portal は `172.16.0.10`。API で宣言どおりに入っていることを確かめた
 - 作業機に `iscsiadm` が無いため、`192.168.1.10:3260` への discovery で target が返らないことは未検証(TCP 3260 は LAN 側でも接続できる)
+
+## 4.6 消費者への iSCSI の適用 (2026-12-29 実測、サービスは未起動)
+
+### host_vars と適用
+
+- `k3s-agent-z440`: `iscsi_initiator_targets` に `nextcloud`・`garage-data`・`nextcloud-backup`、`iscsi_initiator_recover_units` と `iscsi_initiator_mount_guards` の unit は `k3s.service` (実機の unit 名。design の `k3s-agent.service` は存在しない)、守るパスは 3 つのマウント先
+- `nas`: `iscsi_initiator_targets` に `nas-data` だけ。design は「nas の各サービスを今のまま `/srv/nas-data` のマウントに任せる」「回復の unit を足さない」としているため、マウントの guard は置いていない (`/srv/nas-data` は `chattr +i` にならない)
+- `--check --diff` は open-iscsi の未導入で `iscsid.service` の handler が失敗し、そこまで (パッケージ・initiator 名) しか見えない。role に mkfs・パーティションのタスクは無く、2 つ目の play は `iscsi_initiator_storage_disks` が 2 ホストで未定義のため skip される。適用で FS の作成・ラベル変更は起きていない
+- nas は起動時に `smbd` が `/srv/nas-data` の未マウントのまま起動していたため、login の前に `smbd`・`nmbd` を止めた
+
+### セッションとマウント
+
+- k3s-agent-z440: `172.16.0.10:3260` に `nextcloud`・`garage-data`・`nextcloud-backup` の 3 セッション。`/var/lib/nextcloud` は `/dev/sdd1` (UUID `0964f2bd-652e-43a2-bc7d-2feaccb08d6c`)、`/var/lib/garage-data` は `/dev/sde1` (`49ecfc41-feb9-4b7b-960e-9106adb1b428`、XFS のログ回復が走った)、`/var/lib/nextcloud-backup` は `/dev/sdf1` (`25bde1a4-b004-4876-8cc6-63f1948d7c2b`)。UUID は記録と一致し、fstab の `_netdev,nofail` で自動マウントされた
+- nas: `nas-data` の 1 セッション。`/srv/nas-data` は `/dev/sdc1` (ext4、UUID `48d9f554-6e4b-49f7-8de6-acf88ead21e2`、ラベル `nas-data`)。login 後は自動でマウントされず、`mount /srv/nas-data` で fstab どおりにマウントした
+
+### discovery
+
+- `192.168.1.10:3260`: `iscsiadm: No portals found` (rc=21)。作られた discovery の記録は `iscsiadm -m discoverydb -o delete` で消した
+- `172.16.0.10:3260`: `garage-data`・`nextcloud`・`nextcloud-backup` の 3 つだけ (この host に許可した target)
+
+### 件数と使用量の比較
+
+| 対象 | ファイル数 (基準 → 実測) | `du -sb` (基準 → 実測) |
+| --- | --- | --- |
+| Nextcloud | 683175 → 683175 | 355786583952 → 355786583952 |
+| 退避先 | 15603 → 15603 | 271925855755 → 271925855755 |
+| Garage data | 3672 → 3672 | 22069227 → 22136039 |
+| NAS `smb/` | 22233 → 22233 | 389138128110 → 389139815662 |
+
+- Garage と NAS の `du -sb` は基準と一致しない。差はディレクトリ自身の `st_size` の合計と一致する: Garage は 66812 (ファイルだけの合計は 22069227 で基準と同じ)、NAS は 1687552 (301 ディレクトリ。389139815662 − 1687552 = 389138128110)。基準は clone と複製の値で、ディレクトリの `st_size` が元の FS と異なる。移設前にマウント中に測った Garage の値 22136039 とは一致する
+- 「すべて完全一致」の関門を満たさないため、nas の `nfs-server`・`smbd` と k3s-agent-z440 の `k3s.service` は起動していない。退避の CronJob は `suspend: true` のまま

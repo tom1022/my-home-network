@@ -57,3 +57,17 @@ storage_disk_base_packages:
 beszel_agent_extra_filesystems:
   - /var/lib/nextcloud
   - /var/lib/nextcloud-backup
+
+# TrueNAS の iSCSI から出す 3 つの zvol。k3s.service はこれらのマウントが揃うまで起動させない。
+iscsi_initiator_targets:
+  - nextcloud
+  - garage-data
+  - nextcloud-backup
+iscsi_initiator_recover_units:
+  - k3s.service
+iscsi_initiator_mount_guards:
+  - unit: k3s.service
+    paths:
+      - /var/lib/nextcloud
+      - /var/lib/garage-data
+      - /var/lib/nextcloud-backup
