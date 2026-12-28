@@ -163,4 +163,16 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 | NAS `smb/` | 22233 → 22233 | 389138128110 → 389139815662 |
 
 - Garage と NAS の `du -sb` は基準と一致しない。差はディレクトリ自身の `st_size` の合計と一致する: Garage は 66812 (ファイルだけの合計は 22069227 で基準と同じ)、NAS は 1687552 (301 ディレクトリ。389139815662 − 1687552 = 389138128110)。基準は clone と複製の値で、ディレクトリの `st_size` が元の FS と異なる。移設前にマウント中に測った Garage の値 22136039 とは一致する
-- 「すべて完全一致」の関門を満たさないため、nas の `nfs-server`・`smbd` と k3s-agent-z440 の `k3s.service` は起動していない。退避の CronJob は `suspend: true` のまま
+- ファイルだけの合計 (通常ファイルの `st_size` の和): Garage は 22069227、NAS `smb/` は 389138128110 で、どちらも基準と完全に一致する。`du -sb` の差はディレクトリ自身の `st_size` だけ (Garage 66812、NAS 1687552)。基準は clone と複製の値でディレクトリの `st_size` が元の FS と異なるため、ファイル数とファイルだけの合計で一致を判定した
+- nas は runtime の login の後に FS が自動でマウントされず、`mount /srv/nas-data` を手で実行した。起動時に自動でマウントされるかは未検証
+
+### サービスの起動と確認
+
+- nas の `nfs-server`・`smbd`・`nmbd` を起動した。NFS は `/srv/nas-data/smb` を `192.168.1.152` へ export (`showmount -e` を k3s-agent-z440 から実行して確認)。SMB は 445 で待ち受け、`smbclient -L //192.168.1.201 -N` が匿名で応答した (共有一覧は IPC$ のみ)
+- k3s-agent-z440 の `k3s.service` を起動した。kubectl の context は `default` (家のクラスタ)。ノードは 4 台とも Ready。Nextcloud (app・cron の 2/2)・nextcloud-db・Garage・garage-dashboard が k3s-agent-z440 で Running
+- `occ status`: installed true、maintenance false、needsDbUpgrade false (35.0.2)。`garage status`: HEALTHY NODES 1 台 (DataAvail 213.1 GB)
+
+### 退避の CronJob
+
+- `gitops/apps/nextcloud/backup-cronjob.yaml` の `suspend` を `false` にして main へ push。ArgoCD の sync で CronJob の `suspend` が false になった
+- 手動の Job `nextcloud-backup-manual-20261229` を 1 回実行: 成功、所要 4 分 47 秒。成功後に Job を削除し、`occ maintenance:mode` は無効のまま
