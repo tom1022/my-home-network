@@ -10,7 +10,7 @@ spec:
   # 仮の時刻 (PBS の 04:30 と重ねない)。
   schedule: "0 3 * * *"
   timeZone: Asia/Tokyo
-  suspend: true
+  suspend: false
   concurrencyPolicy: Forbid
   # 遅れて日中に始めない。
   startingDeadlineSeconds: 1800
