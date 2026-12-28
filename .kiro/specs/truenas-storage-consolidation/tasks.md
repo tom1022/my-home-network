@@ -70,7 +70,7 @@
   - _Boundary: terraform container module_
 
 - [ ] 4. `sdc` の移設
-- [ ] 4.1 移設の前提を確かめ、移設前の状態を記録する
+- [x] 4.1 移設の前提を確かめ、移設前の状態を記録する
   - spec `nextcloud-k3s-migration` のタスク 8.5・9・10.1 が完了していることを確かめる。未完了なら止める
   - 移設の日時をユーザーに確かめる
   - hp-z440 で `zfs-pool` の 2.4 の feature が disabled のままであることを確かめる。`zpool upgrade` をしない
@@ -79,19 +79,19 @@
   - 退避先のマウント先(k3s-agent-z440 の `/var/lib/nextcloud-backup`)のファイル数と使用量も記録する
   - 記録が残り、NAS のデータの FS がラベルで引ける
   - _Requirements: 3.3_
-- [ ] 4.2 消費者の fstab を移設後の形にしてから FS を外す
+- [x] 4.2 消費者の fstab を移設後の形にしてから FS を外す
   - k3s-agent-z440 の iSCSI に移るディスクの項目(退避先のディスクを含む)と NAS の項目に `_netdev,nofail` を反映し、それぞれのストレージの playbook を適用する
   - Nextcloud の退避の CronJob を止める(gitops-apps、Git 経由)
   - k3s-agent-z440 の k3s の agent と、NAS のサービスを止め、`sdc` の上の FS と退避先を umount する
   - fstab の opts が `_netdev,nofail` になり、ゲストの中で `sdc` の FS がマウントされていない
   - _Requirements: 3.2, 3.3_
-- [ ] 4.3 代わりの無いデータを一時的な LV へ複製する
+- [x] 4.3 代わりの無いデータを一時的な LV へ複製する
   - hp-z440 の `local-lvm` に一時的な LV を作る
   - NAS の `smb/` と `shares/gitea`、Garage の `data_dir` を、スナップショットの clone をマウントして uid・hardlink・ACL・xattr を保って写す
   - 写し終えた clone を消す
   - 3 つのファイル数と合計サイズが移設前の記録と一致する
   - _Requirements: 3.3_
-- [ ] 4.4 hp-z440 から `zfs-pool` を切り離す
+- [x] 4.4 hp-z440 から `zfs-pool` を切り離す
   - VM 152 と VM 201 から `zfs-pool` のディスクを外し、VM 152 から `datastore_disks.restic_local` も外す宣言にし、plan で replace と destroy が無いことを関門にして適用する。適用の後、外したディスクが unused として残り zvol が消えていないことを確かめる
   - LXC 202 を停止する。マウントポイントの宣言は変えない
   - PVE のストレージ `zfs-pool` と `zfs-backup` を無効化してから export し、pvestatd の周期より長くおいて import し直されないことを確かめる
