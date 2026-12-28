@@ -84,7 +84,7 @@
   - 完了の状態: `/etc/rc.conf.local` にその行があり、普段の停止の経路 (`/etc/killpower` が無い) では `upsdrvctl shutdown` が走らない条件であることを、nut の rc スクリプトの読み取りで確かめてある
   - _Requirements: 3.1, 3.2_
 
-- [ ] 7. 5 台の BIOS を「通電で起動」に揃えて記録する
+- [x] 7. 5 台の BIOS を「通電で起動」に揃えて記録する
   - hp-z440 の `Power state after power loss` を `Power On` にする
   - n100・akishima・OPNsense の N150 機・Gen10 は現地で BIOS 画面を見て、AC 復電時の起動を `Power On` 相当にする (運用者の作業)
   - 完了の状態: 5 台のメーカー・型番・項目名・設定した値・確かめた日が `manual-operations.md` に記録されている

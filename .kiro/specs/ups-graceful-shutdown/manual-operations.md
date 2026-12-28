@@ -5,10 +5,13 @@
 | 機器 | メーカー・型番 | BIOS の版 | 項目名 | 設定した値 | 確かめた日 |
 | --- | --- | --- | --- | --- | --- |
 | hp-z440 | Hewlett-Packard HP Z440 Workstation | M60 v02.61 | Power state after power loss | Power On (変更前は Previous State) | 2026-12-21 |
-| n100 | DMI は `Default string` (型番なし)。BIOS は AMI | NYM.N195REV30.001_15W | 未確認 | 未確認 | — |
-| akishima | Dell Inc. OptiPlex 3010 | A11 | 未確認 | 未確認 | — |
-| OPNsense (N150 機) | 未確認 | 未確認 | 未確認 | 未確認 | — |
-| TrueNAS (HPE MicroServer Gen10) | 未確認 | 未確認 | 未確認 | 未確認 | — |
+| n100 | DMI は `Default string` (型番なし)。BIOS は AMI | NYM.N195REV30.001_15W | 未記録 | AC 復電で起動 (運用者が設定) | 2026-12-29 |
+| akishima | Dell Inc. OptiPlex 3010 | A11 | 未記録 | AC 復電で起動 (運用者が設定) | 2026-12-29 |
+| OPNsense (N150 機) | 未記録 (Intel N150) | 未記録 | 未記録 | AC 復電で起動 (運用者が設定) | 2026-12-29 |
+| TrueNAS | HPE ProLiant MicroServer Gen10 | American Megatrends 5.12 (2018-06-26) | 未記録 | AC 復電で起動 (運用者が設定) | 2026-12-29 |
+
+n100・akishima・OPNsense・TrueNAS は運用者が BIOS 画面で設定した (2026-12-29 に報告)。項目名は記録していない。
+電源断からの起動は全体の試験で確かめる。
 
 hp-z440 は OS から変更できる。BIOS の管理者パスワードは無く、書き込んだ値はすぐ読み戻せる
 (`pending_reboot` は 0)。電源断からの起動は実機の試験で確かめる。
