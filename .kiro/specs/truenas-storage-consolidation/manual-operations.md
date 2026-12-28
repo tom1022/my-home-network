@@ -123,3 +123,13 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 - `pvesm set zfs-pool --disable 1`、`pvesm set zfs-backup --disable 1` の後に両プールを `zpool export`。60 秒後に `zpool list` は `no pools available`
 - クォーラム (`pvecm status`): ノード 3、Expected votes 3、Total votes 3、Quorate: Yes。QDevice は無い。hp-z440 の停止後は 2 票になり、3 ノード中 2 ノードで過半数を保つ
 - hp-z440 を `shutdown -h now` で停止し、192.168.1.2 が ping に応答しなくなったことを確かめた
+
+### TrueNAS でのプールの受け入れと宣言 (4.5)
+
+- `sdc`(`WW68TWTP`)と `sdb`(`Z52C4M6N`)が Gen10 の `disk.query` に現れた。`pool.import_find` は `zfs-pool` と `zfs-backup` を ONLINE で返し、`pool.import_pool`(guid 指定、改名なし)で両方を import した。`zpool upgrade` は実行していない
+- import 後: 両プールとも ONLINE・healthy。zvol の `volsize` は `zfs-pool/vm-152-disk-0` が 214748364800、`zfs-pool/vm-152-disk-1` と `zfs-pool/vm-201-disk-0` が 1073741824000、`zfs-backup/vm-152-disk-0` が 1717986918400 で、移設前と同じ。`@truenas-move` のスナップショットは 2 つとも残っている
+- import で TrueNAS が作った週次の scrub(id 1 と 2)は、`terraform import` で取り込んで月次(毎月 1 日 `zfs-pool` は 03:00、`zfs-backup` は 04:00)に直した
+- `terraform import`: `truenas_pool` 2 つ、`truenas_zvol` 4 つ、`truenas_scrub_task` 2 つ
+- 1 回目の plan: `Plan: 17 to add, 2 to change, 0 to destroy`。change は scrub の schedule だけで、プールと zvol に差分は無かった。保存した plan を適用し、2 回目の plan は `No changes`
+- 宣言したもの: 日次スナップショット(Garage の zvol、毎日 02:00、7 日保持)、target と extent と initiator(`nextcloud`・`garage-data`・`nas-data`・`nextcloud-backup`)。各 target は消費者の IQN と `/32` の接続元(k3s-agent-z440 は `172.16.0.152`、nas は `172.16.0.201`)に絞り、portal は `172.16.0.10`。API で宣言どおりに入っていることを確かめた
+- 作業機に `iscsiadm` が無いため、`192.168.1.10:3260` への discovery で target が返らないことは未検証(TCP 3260 は LAN 側でも接続できる)
