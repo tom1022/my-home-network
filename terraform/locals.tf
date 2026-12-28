@@ -32,22 +32,10 @@ locals {
       # ディスクブロックを位置で照合する (interface 属性による照合ではない)。既存キーより
       # ソート順で前に来るキーを追加すると、既存ディスクの interface/size が意図せず入れ替わる。
       # 新規キーは既存キーよりアルファベット順で後ろに来る名前にすること。
-      zfs_pools = {
-        # restic で別媒体へ退避しているため vzdump には含めない。ansible の proxmox_backup が
-        # host_vars/pbs の backup_excluded_disks で同じ除外を実機へ反映するため、
-        # ここで false を宣言しないと Terraform と Ansible が毎回打ち消し合う。
-        nextcloud = { size = 1000, scsi = 2, backup = false }
-        # Garage の data_dir (実体)。逐次書き込みが主のため容量の大きい HDD 側 (zfs-pool) に置く。
-        object_storage = { size = 200, scsi = 3 }
-      }
+      zfs_pools = {}
       # Garage の metadata_dir (索引)。不規則な小さい書き込みが主で遅延に敏感なため SSD 側 (local-lvm) に置く。
       lvm_disks = {
         garage_metadata = { size = 50, scsi = 1 }
-      }
-      # 宅内 restic リポジトリの退避先。restic 自体が別媒体への退避なので vzdump には含めない。
-      # size は zfs-backup の FREE の 90% を 100G 単位で切り捨てた値にする。
-      datastore_disks = {
-        restic_local = { datastore = "zfs-backup", size = 1600, scsi = 4, backup = false }
       }
       ip0 = "192.168.1.152"
       ip1 = "172.16.0.152"
@@ -69,9 +57,7 @@ locals {
       cores = 4
       mem   = 4096
       disk  = 64
-      zfs_pools = {
-        data = { size = 1000, scsi = 1 }
-      }
+      zfs_pools = {}
       ip0 = "192.168.1.201"
       ip1 = "172.16.0.201"
     }
