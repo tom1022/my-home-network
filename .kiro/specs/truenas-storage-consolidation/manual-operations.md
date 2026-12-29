@@ -215,3 +215,10 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 - `systemctl start pbs-ct-start.service` で LXC 202 が起動し、コンテナ内の `/mnt/zfs-pool-0` は `/dev/sdb1` (600G、使用 412G)。`proxmox-backup` と `proxmox-backup-proxy` が active。`ct`・`vm` の所有者はコンテナ内で uid 34 (`backup`)
 - `proxmox-backup-manager verify zfs-pool`: 9 グループ、17 スナップショット、エラー 0、`TASK OK` (所要約 2 時間 10 分)。verify-job の設定は元から無い
 - 一時の NFS マウント `/mnt/pbs-old` は umount して削除した。旧 dataset と NFS 共有 `pbs_old` は 5.4 まで残す
+
+## 5.3 後片付けとデータディスクの by-path 化 (2026-12-29 実測)
+
+- hp-z440 の `/root` に置いた作業ファイル (`rsync-pbs.log`、`verify.log`、`cmp.*`、`rs1.sh`、`rsync-par.sh`、`k.sh`、`verify.sh`、`cmp.sh`) を名前で指定して消した。消す前に `rsync-pbs.log` の `exit=0` と `verify.log` の `TASK OK` (1 件) が上の 5.2・5.3 の記録と一致することを確かめた
+- k3s-agent-z440 の `nextcloud`・`garage-data`・`nc-backup` の項目を、取り外し済みの仮想ディスクの `scsi_address` から by-path の IQN (`*172.16.0.10:3260-iscsi-iqn.2005-10.org.freenas.ctl:<target>-lun-0`) に置き換えた。IQN は `/dev/disk/by-path` の実測 (`nextcloud`→`sdd`、`garage-data`→`sde`、`nextcloud-backup`→`sdf`)
+- `--check --diff` は `iscsi_initiator` の login の task だけが changed (k3s-agent-z440 に未適用だった、全 target の node 記録がある間は discovery しない変更のため)。`setup_agent_storage.yml` は changed=0 で、mkfs・パーティションの差分は無い。適用の 1 回目は changed=1 (login の task だけ)、2 回目以降は iscsi_initiator・setup_agent_storage とも changed=0。3 つの FS は同じデバイスのままマウントされている
+- nas の `nas_data_disk_scsi_address` (`0:0:0:1`) は `roles/nas/tasks/main.yml` が `scsi_address` だけを `storage_disk` に渡し、`by_path` を受け付けない。未編集

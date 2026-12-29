@@ -17,9 +17,10 @@ k3s_agent: true
 
 # Data Storage Settings
 # iSCSI 上のディスクは network が上がる前にマウントすると boot が止まるため、移設対象の 3 項目に _netdev,nofail を付ける。
+# 特定は by-path の IQN で行う (SCSI アドレスは再 login で変わりうる)。
 agent_data_disks:
   - name: "nextcloud"
-    scsi_address: "0:0:0:2"
+    by_path: "*172.16.0.10:3260-iscsi-iqn.2005-10.org.freenas.ctl:nextcloud-lun-0"
     partition_number: 1
     filesystem_type: "xfs"
     mount_path: "/var/lib/nextcloud"
@@ -33,14 +34,14 @@ agent_data_disks:
     mount_path: "/var/lib/garage-metadata"
   # Garage の data_dir (実体)。HDD (zfs-pool) 上の追加ディスク。
   - name: "garage-data"
-    scsi_address: "0:0:0:3"
+    by_path: "*172.16.0.10:3260-iscsi-iqn.2005-10.org.freenas.ctl:garage-data-lun-0"
     partition_number: 1
     filesystem_type: "xfs"
     mount_path: "/var/lib/garage-data"
     mount_opts: "_netdev,nofail"
   # 宅内の退避先 (zfs-backup 上の仮想ディスク)。参照するのは退避の CronJob だけ。
   - name: "nc-backup"
-    scsi_address: "0:0:0:4"
+    by_path: "*172.16.0.10:3260-iscsi-iqn.2005-10.org.freenas.ctl:nextcloud-backup-lun-0"
     partition_number: 1
     filesystem_type: "xfs"
     mount_path: "/var/lib/nextcloud-backup"
