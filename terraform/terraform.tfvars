@@ -15,3 +15,15 @@ vm_template_ids = {
   "hp-z440" = 9001
   akishima  = 9002
 }
+
+container_bind_mounts = {
+  pbs = [
+    {
+      volume    = "/mnt/pbs-datastore"
+      path      = "/mnt/zfs-pool-0"
+      backup    = false
+      shared    = false
+      read_only = false
+    }
+  ]
+}

@@ -113,7 +113,7 @@
   - Nextcloud の退避の CronJob を有効に戻し、次の退避の実行が成功することを確かめる
   - 各マウント先(退避先を含む)のファイル数と使用量が移設前の記録と一致する
   - _Requirements: 3.2, 3.3_
-- [ ] 4.7 hp-z440 側の `zfs-pool` の名残を片付ける
+- [x] 4.7 hp-z440 側の `zfs-pool` の名残を片付ける
   - PVE のストレージ `zfs-pool` と `zfs-backup` の登録と、Terraform の `proxmox_storage_zfspool` の `zfs-backup` の宣言を消す
   - hp-z440 の `zfs-pool` の監視を外し、`host_health_zfs_pools` から `zfs-backup` も外し、PBS の除外ディスクの設定と、Garage・Beszel の注記を TrueNAS に合わせる
   - Garage の `@truenas-move` のスナップショットを消す。一時 LV `truenas-move-tmp` は、NAS の分を spec `unified-identity-directory` の NAS の移行まで残す(NAS の `@truenas-move` のスナップショットは 5.1 の空き容量の確保のために削除済み)

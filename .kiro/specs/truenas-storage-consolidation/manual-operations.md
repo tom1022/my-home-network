@@ -222,3 +222,18 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 - k3s-agent-z440 の `nextcloud`・`garage-data`・`nc-backup` の項目を、取り外し済みの仮想ディスクの `scsi_address` から by-path の IQN (`*172.16.0.10:3260-iscsi-iqn.2005-10.org.freenas.ctl:<target>-lun-0`) に置き換えた。IQN は `/dev/disk/by-path` の実測 (`nextcloud`→`sdd`、`garage-data`→`sde`、`nextcloud-backup`→`sdf`)
 - `--check --diff` は `iscsi_initiator` の login の task だけが changed (k3s-agent-z440 に未適用だった、全 target の node 記録がある間は discovery しない変更のため)。`setup_agent_storage.yml` は changed=0 で、mkfs・パーティションの差分は無い。適用の 1 回目は changed=1 (login の task だけ)、2 回目以降は iscsi_initiator・setup_agent_storage とも changed=0。3 つの FS は同じデバイスのままマウントされている
 - nas の `nas_data_disk_scsi_address` (`0:0:0:1`) は `roles/nas/tasks/main.yml` が `scsi_address` だけを `storage_disk` に渡し、`by_path` を受け付けない。未編集
+
+## 4.7 hp-z440 側の名残の片付け (2026-12-29 実測)
+
+- `terraform/` の plan: `Plan: 0 to add, 0 to change, 1 to destroy` (destroy は `proxmox_storage_zfspool.zfs_backup` だけ。replace・VM・LXC の変更は無い)。適用は `Apply complete! Resources: 0 added, 0 changed, 1 destroyed.`
+  - この plan の前に、LXC 202 の宣言 (`zfs_pools` の削除、`start_on_boot = false`、`container_bind_mounts.pbs`) を 5.4 の分として先に編集した。宣言が旧ボリュームのままだと LXC 202 が replace になり、関門 (replace 0) を満たさないため。`terraform/main.tf` はモジュールに `start_on_boot` を渡していなかったので、渡すようにした
+- `pvesm remove zfs-pool` を実行した。`pvesm status` に `zfs-pool`・`zfs-backup` は無く、`storage.cfg` に zfspool の項目は無い
+- `host_health_zfs_scrub_enabled`・`host_health_zfs_pools` を hp-z440 の host_vars から外し、`host_health.yml --limit hp-z440` を適用した。1 回目 changed=2 (`zfs_scrub` の撤去)、2 回目 changed=0。zfs の timer は残っていない
+- PBS の除外ディスクの設定 (`backup_excluded_disks`) を k3s-agent-z440 から外した。実機の `qm config`: VM 152 は `scsi0`・`scsi1` が `backup=1` で、`backup=0` のディスクは無い。VM 201 も `scsi0` だけ。`/etc/pve/jobs.cfg` の vzdump ジョブは `enabled 1`、vmid は 150,151,152,201,202,153。宣言と一致する
+- `proxmox_backup.yml --check` の失敗の原因: `Read current PBS storage server` の `uri` が check モードで実行されず、`proxmox_backup_pbs_server_probe.status` が無いため、次のタスクの `when` の評価が失敗する (`'dict object' has no attribute 'status'`)。check モードの非対応。通常の適用は changed=0 (2 回とも)
+- `console.yml` を適用した (Tailscale 経由)。console-pi は changed=0 (Beszel の description は config.yml に出力されない)
+- Garage の `zfs-pool/vm-152-disk-0@truenas-move` を TrueNAS の API で削除した。名前で GET して 1 件だけと確認し、削除後の GET は 0 件。`truenas-move` を含むスナップショットは TrueNAS に残っていない
+- 一時 LV `pve/truenas-move-tmp` は残してある
+- nas の `nas_data_disk_by_path` を足し (`storage_disk` に `by_path` として渡す。空なら `scsi_address` の挙動のまま)、host_vars を `*172.16.0.10:3260-iscsi-iqn.2005-10.org.freenas.ctl:nas-data-lun-0` にした (実測は `sdc`)。`--check --diff` と適用は changed=0 で、mkfs・パーティションの差分は無い。2 回目も changed=0
+- 旧 playbook `backup_disk_pool.yml` を削除した。steering の `tech.md` の記述を TrueNAS 上のプールに書き直した
+- vzdump を止めた記録は、この manual-operations.md に無かった。実機の `jobs.cfg` は `enabled 1` のままで、戻す操作は無い

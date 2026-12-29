@@ -6,6 +6,7 @@
     storage_disk_items:
       - name: nas-data
         scsi_address: "{{ nas_data_disk_scsi_address }}"
+        by_path: "{{ nas_data_disk_by_path }}"
         partition_number: "{{ nas_data_partition_number }}"
         filesystem_type: "{{ nas_data_filesystem_type }}"
         mount_path: "{{ nas_data_mount_path }}"

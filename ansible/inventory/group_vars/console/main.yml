@@ -102,7 +102,7 @@ beszel_hub_trusted_user_email: tochi@kanidm.fickledev.com
 beszel_systems:
   - name: hp-z440
     host: 192.168.1.2
-    description: "Proxmox ホスト。zfs-pool の単一 vdev と SMART の実体を持つ"
+    description: "Proxmox ホスト。SSD 1 本と PBS のデータストアの iSCSI 接続を持つ"
   - name: n100
     host: 192.168.1.3
     description: "Proxmox ホスト。SATA SSD 1 本。ZFS プールを持たない"

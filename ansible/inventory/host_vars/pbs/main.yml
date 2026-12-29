@@ -43,14 +43,8 @@ pbs_backup_targets:
     include: true
     source: terraform
     service: k3s-worker
-    # scsi2 (nextcloud, zfs-pool zvol) is excluded because restic already copies its contents
-    # to a separate medium. scsi4 (restic_local, zfs-backup) is the on-premises restic
-    # repository itself, which has an off-site copy, so vzdump would only duplicate it.
-    # scsi3 (Garage data_dir, zfs-pool zvol) is intentionally left out of this list so it's
-    # included by the include-unless-excluded default below.
-    backup_excluded_disks:
-      - scsi2
-      - scsi4
+    # Nextcloud のデータ・Garage の data_dir・宅内の退避先は TrueNAS の iSCSI 上にありゲスト内から
+    # 接続するため、VM のディスクではなく vzdump の対象にならない。
 
   - name: k3s-agent-akishima
     vmid: 153

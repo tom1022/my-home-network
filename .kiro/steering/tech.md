@@ -219,14 +219,16 @@ pass in quick on tailscale0 inet from 100.64.0.0/10 to 192.168.1.0/24 flags S/SA
 
 PBS（Proxmox Backup Server、LXC 202）が3 ノード(n100・hp-z440・akishima)のバックアップ先として稼働している。
 
-- データストアは `zfs-pool`（`/mnt/zfs-pool-0`）、PVE 側ストレージ名は `pbs-zfs-pool`。
-  保存先の物理ディスクは保護対象のディスクと分離されている。
+- データストアは TrueNAS の zvol `zfs-pool/pbs-datastore`（600G）を iSCSI で hp-z440 の
+  `/mnt/pbs-datastore`（xfs、ラベル `pbs-store`）にマウントし、LXC 202 の `/mnt/zfs-pool-0` へ
+  bind mount している。PVE 側ストレージ名は `pbs-zfs-pool`。LXC 202 は自動起動せず、
+  TrueNAS の接続が揃った後に `pbs-ct-start.service` が起動する。
 - vzdump ジョブのスケジュール・対象・保持世代の正は `host_vars/pbs/main.yml`
   （`pbs_backup_schedule` / `pbs_backup_targets` / `pbs_backup_keep_last`）で、実行基盤側
   （`/etc/pve/jobs.cfg`）はこの宣言から生成される。件数やホスト名を別の場所に写して二重管理しない。
 - ゲスト単位ではなくディスク単位の除外が必要な対象は、`pbs_backup_targets` の各エントリの
-  `backup_excluded_disks` で外す（例: k3s-agent-z440 の `scsi2`（Nextcloud のデータ）と `scsi4`（宅内の退避先）は
-  restic で別媒体へ退避しており、vzdump の対象から外している）。
+  `backup_excluded_disks` で外す。Nextcloud・Garage の data_dir・宅内の退避先・NAS のデータは
+  ゲスト内から iSCSI で接続しており、VM のディスクではないため vzdump の対象にならない。
 - 明示的除外は `pbs_backup_excluded_targets` に理由付きで列挙する。mirakurun-epgstation は録画データと OS が単一ディスクを
   共有しており、録画データだけを `backup_excluded_disks` で外す手段が無いため、ゲストごと
   除外している（OS / 設定も保護されないことを受け入れている）。
@@ -234,33 +236,33 @@ PBS（Proxmox Backup Server、LXC 202）が3 ノード(n100・hp-z440・akishima
 ### Nextcloud の退避
 
 Nextcloud 35.0.2 は k3s 上（`gitops/apps/nextcloud`、`https://cloud.fickledev.com`）で稼働し、
-データベースは CNPG。実体は VM 152 の `scsi2`（`zfs-pool`、1000G、`/var/lib/nextcloud`）にある。
+データベースは CNPG。実体は TrueNAS の zvol `zfs-pool/vm-152-disk-1`（1000G、iSCSI の target `nextcloud`）で、k3s-agent-z440 の
+`/var/lib/nextcloud` にマウントされる。
 
-- 退避は restic で、宅内（VM 152 の `scsi4`、`/var/lib/nextcloud-backup`、物理ディスクは
-  hp-z440 の `sdb`）と宅外（Google Drive）の 2 か所へ書く。k3s の CronJob が毎晩 03:00 JST に実行する。
-- `scsi2` と `scsi4` は PBS の vzdump から除外している（上記 `backup_excluded_disks`）。
+- 退避は restic で、宅内（TrueNAS の `zfs-backup` の zvol、k3s-agent-z440 の
+  `/var/lib/nextcloud-backup`、物理ディスクは `sdb`）と宅外（Google Drive）の 2 か所へ書く。k3s の CronJob が毎晩 03:00 JST に実行する。
 - k3s の Job の失敗を通知する仕組みは無い。
 - 宅内の退避先の使用率は Beszel（`k3s-agent-z440` の追加ファイルシステム）で見え、既存の `Disk`
   アラート（85%、10 分）の判定対象に入る。
 
 ## Storage
 
-- 物理ディスクは n100 に SSD 1 本、hp-z440 に SSD 1 本 + HDD 2 本、akishima に HDD 1 本（OS と
+- 物理ディスクは n100 に SSD 1 本、hp-z440 に SSD 1 本、akishima に HDD 1 本（OS と
   `local-lvm`（`pve/data`））+ NVMe 1 本（`nvme-thin`）。**冗長性は無い**
-  （mirror / raidz / mdadm のいずれも無い）。`zfs-pool` も単一 vdev。
+  （mirror / raidz / mdadm のいずれも無い）。TrueNAS の `zfs-pool`・`zfs-backup` も単一 vdev。
 - SMART は全台 PASSED、代替・保留セクタとも 0。ZFS の scrub は直近でエラー 0。
 - LVM-thin プールは overcommit していない（割当率は n100・hp-z440 とも 65〜70%、metadata は 1.5% 前後。
   akishima は k3s-agent-akishima（VM 153、`nvme-thin`）のみで 64G を割り当てている）。
 - スナップショットは全ノード・全ゲストで 0 件。参照されていない孤児ボリュームも無い。
-- `zfs-pool` は単一 vdev（HDD `sdc`、ST4000VN006、3.62T）。主な使用者は Nextcloud のデータ
-  （`vm-152-disk-1`、1000G、VM 152 の `scsi2`、ゲスト内 `/var/lib/nextcloud`）、nas 用
-  （`vm-201-disk-0`、1000G）、PBS データストア（`subvol-202-disk-0`）。
+- TrueNAS（HPE MicroServer Gen10、`192.168.1.10`、ストレージ側 `172.16.0.10`・MTU 9000）が
+  プール `zfs-pool`（HDD `sdc`、ST4000VN006、3.62T、単一 vdev）を持つ。zvol を iSCSI で消費者へ出す（target 名: zvol、サイズ、接続元）:
+  `nextcloud`: `vm-152-disk-1`、1000G、k3s-agent-z440。`garage-data`: `vm-152-disk-0`、200G、k3s-agent-z440、
+  日次スナップショット 7 世代。`nas-data`: `vm-201-disk-0`、1000G、nas。`pbs-datastore`: `pbs-datastore`、600G、hp-z440。
 - hp-z440 の `sda`（SSD、931.5G）は `local-lvm` のみに使う。thin プール `data` の使用率は
   約 41% で、SSD 上に新規 thin LV を切る余地がある。
-- hp-z440 の `sdb`（HDD、1.8T）は単一ディスクの ZFS プール `zfs-backup`。Proxmox ストレージ
-  `zfs-backup` として登録し、VM 152 の `scsi4`（1600G、xfs、ゲスト内
-  `/var/lib/nextcloud-backup`）を置く。Nextcloud の宅内の退避先（restic リポジトリ）で、
-  Nextcloud のデータ（`zfs-pool` の `scsi2`）とは別の物理ディスク。
+- TrueNAS の `sdb`（HDD、1.8T）は単一ディスクのプール `zfs-backup`。zvol `zfs-backup/vm-152-disk-0`（1600G、target `nextcloud-backup`）を
+  iSCSI で k3s-agent-z440 に出し、`/var/lib/nextcloud-backup`（xfs）にマウントする。Nextcloud の宅内の
+  退避先（restic リポジトリ）で、Nextcloud のデータ（`zfs-pool`）とは別の物理ディスク。
 - n100 は SSD 単体構成。HDD も ZFS プールも無い。
 - 全 VM の disk は `discard=on`。ゲスト内で解放した領域は thin プールへ返る。
 - `local-lvm:vm-107-disk-1` は VM 110 の起動ディスクとして**稼働中**。存在しない VM 107 由来の

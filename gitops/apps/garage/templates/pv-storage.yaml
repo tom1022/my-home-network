@@ -2,7 +2,7 @@
 # Garage の metadata_dir / data_dir を別々の記憶装置に分離するための静的 PV。
 # node は k3s-agent-z440 (VM 152) に固定。パスは ansible/roles/storage_disk が
 # 用意する xfs マウントポイントと対応する (metadata: local-lvm/SSD 上の追加ディスク、
-# data: zfs-pool/HDD 上の追加ディスク)。
+# data: TrueNAS の iSCSI で出される zvol。日次スナップショット 7 世代で保護する)。
 #
 # local-path の動的プロビジョニングではなくこの静的 PV を選んだ理由: local-path-provisioner
 # は reclaimPolicy を強制的に Delete にし、対応する PVC が消えると即座に実体を rm -rf する

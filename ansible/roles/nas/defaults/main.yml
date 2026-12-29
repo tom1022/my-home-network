@@ -4,6 +4,8 @@
 # NAS data disk settings (auto-detect by SCSI slot via /dev/disk/by-path)
 nas_data_disk_enabled: true
 nas_data_disk_scsi_address: "0:0:0:1"
+# 指定時は scsi_address の代わりに by-path の glob で特定する (iSCSI の LUN 用)。
+nas_data_disk_by_path: ""
 nas_data_partition_number: 1
 nas_data_filesystem_type: ext4
 nas_data_mount_path: /srv/nas-data

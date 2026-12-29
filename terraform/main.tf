@@ -22,6 +22,7 @@ module "containers" {
   os_type                    = "debian"
   start                      = true
   zfs_pools                  = lookup(each.value, "zfs_pools", null)
+  start_on_boot              = lookup(each.value, "start_on_boot", true)
   bind_mounts                = try(var.container_bind_mounts[each.key], [])
   protection                 = lookup(each.value, "protection", false)
   network_interface_firewall = lookup(each.value, "firewall", false)
@@ -57,14 +58,6 @@ module "virtual_machines" {
   zfs_pools                = lookup(each.value, "zfs_pools", {})
   lvm_disks                = lookup(each.value, "lvm_disks", {})
   datastore_disks          = lookup(each.value, "datastore_disks", {})
-}
-
-# プール自体は ansible の play が hp-z440 に作る。ここは Proxmox 側のストレージ登録だけ。
-resource "proxmox_storage_zfspool" "zfs_backup" {
-  id       = "zfs-backup"
-  zfs_pool = "zfs-backup"
-  nodes    = ["hp-z440"]
-  content  = ["images"]
 }
 
 # VG / thin pool 自体は ansible の play が akishima に作る。ここは Proxmox 側のストレージ登録だけ。

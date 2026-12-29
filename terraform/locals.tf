@@ -52,27 +52,28 @@ locals {
       ip1            = "172.16.0.153"
     }
     "nas" = {
-      vmid  = 201
-      node  = "hp-z440"
-      cores = 4
-      mem   = 4096
-      disk  = 64
+      vmid      = 201
+      node      = "hp-z440"
+      cores     = 4
+      mem       = 4096
+      disk      = 64
       zfs_pools = {}
-      ip0 = "192.168.1.201"
-      ip1 = "172.16.0.201"
+      ip0       = "192.168.1.201"
+      ip1       = "172.16.0.201"
     }
   }
 
   containers = {
     "pbs" = {
-      vmid      = 202
-      node      = "hp-z440"
-      cores     = 4
-      mem       = 8192
-      disk      = 64
-      ip0       = "192.168.1.202"
-      zfs_pools = [500]
-      ip1       = "172.16.0.202"
+      vmid  = 202
+      node  = "hp-z440"
+      cores = 4
+      mem   = 8192
+      disk  = 64
+      ip0   = "192.168.1.202"
+      ip1   = "172.16.0.202"
+      # PBS のデータストアは iSCSI の bind mount。TrueNAS の起動後に pbs-ct-start.service が起動する。
+      start_on_boot = false
       # Debian 13 (systemd 257) は nesting 無しだと tmpfs 系マウントと /run の書き込みに失敗する
       nesting = true
     }
