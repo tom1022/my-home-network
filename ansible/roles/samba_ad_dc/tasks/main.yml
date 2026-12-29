@@ -38,6 +38,8 @@
       - ldap-utils
       - certbot
       - python3-certbot-dns-cloudflare
+      # deb822_repository (backup.yml) が使う。
+      - python3-debian
     state: present
     update_cache: true
     cache_valid_time: 3600

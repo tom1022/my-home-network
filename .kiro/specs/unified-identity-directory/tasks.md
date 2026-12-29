@@ -22,7 +22,7 @@
   - 4 つのキーがキー名で Infisical にあり、既存の 2 つが複雑性を満たす(値は表示しない)
   - _Requirements: 5.5, 8.3_
 
-- [ ] 2. DC の置き場を TrueNAS に用意する
+- [x] 2. DC の置き場を TrueNAS に用意する
 - [x] 2.1 `br0` を作って宣言に取り込む
   - spec `truenas-storage-consolidation` のタスク 4.5 が完了していることを確かめる。未完了なら止める
   - TrueNAS の UI で、`enp2s0f0` の alias の削除と `br0`(members `enp2s0f0`、`192.168.1.10/24`)の作成を 1 回の変更として Test Changes → Save で確定する(手作業 1)
@@ -34,15 +34,15 @@
   - VM の表示から Debian 13 を netinst の ISO で入れ、アドレスを `192.168.1.20/24`、ゲートウェイと DNS を `192.168.1.1` にする(手作業 4)
   - 作業機から `192.168.1.20` に SSH で届き、TrueNAS から VM に ping が通り、2 回目の plan で差分が 0 になる
   - _Requirements: 6.1, 6.2, 8.1, 8.4_
-- [ ] 2.3 DC のホストを Ansible の管理対象に加える
+- [x] 2.3 DC のホストを Ansible の管理対象に加える
   - インベントリに `samba-ad`(`192.168.1.20`)を `target_hosts` と専用のグループで足し、host_vars を置く
   - アドレスのずれの検査が `samba-ad` を Terraform の `locals` に無いホストとして扱うことをテストで確かめ、必要なら管理外のホストの一覧に足す
   - `vault.yml.example` に新しい変数名を足す
   - `ansible-inventory --list` が通り、`pytest scripts/` が通り、`samba-ad` への ping の playbook が成功する
   - _Requirements: 8.1, 8.3_
 
-- [ ] 3. Samba AD DC を構成する
-- [ ] 3.1 ドメインを作り LDAPS を公開 CA の証明書で出す
+- [x] 3. Samba AD DC を構成する
+- [x] 3.1 ドメインを作り LDAPS を公開 CA の証明書で出す
   - Samba AD DC の role と playbook を作り、日常適用の playbook に import する
   - Debian のパッケージ(samba、winbind、krb5-user、smbclient、ldb-tools、certbot、python3-certbot-dns-cloudflare)を入れる
   - provision の前に、certbot の DNS-01(認証情報ファイルは root:root 0600)で `dc1.ad.fickledev.com` の証明書を取る。更新の後に `samba-ad-dc` を再起動する deploy hook と、更新の失敗を `notify-failure@` へ送る設定を置く
@@ -50,7 +50,7 @@
   - `smb.conf` に TLS の証明書と `old password allowed period = 0` を置き、`samba-ad-dc` を有効にして個別の smbd・nmbd・winbindd を無効にし、`krb5.conf` は provision が生成したものを使う
   - `ldaps://dc1.ad.fickledev.com` に証明書の検証付きで接続でき、2 回目の適用で changed が 0、ansible-lint が通る
   - _Requirements: 6.1, 8.1, 8.3, 8.4_
-- [ ] 3.2 ディレクトリの方針・サービスアカウント・DNS レコードを宣言する
+- [x] 3.2 ディレクトリの方針・サービスアカウント・DNS レコードを宣言する
   - パスワードの最長有効期間を無期限にし、他の方針は Samba の既定のままにする。現在値と比べて違うときだけ変える
   - `OU=People` を作り、`Domain Users` に `gidNumber = 10000` を付ける
   - `CN=Users` にサービスアカウント `mail-ldap-search`・`noreply`・`mailmaster` を `uidNumber` と `mail` なしで作り、パスワードは Infisical の各キーから渡す。存在とパスワードは `samba-tool user show` と LDAPS の bind で確かめ、失敗したときだけ作成・再設定する
