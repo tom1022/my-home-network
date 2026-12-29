@@ -1,7 +1,7 @@
 {{ ansible_managed | comment }}
 # documentation: https://rspamd.com/doc/modules/ratelimit.html
 #
-# アプリケーションパスワードには有効期限を設定できない (docs/mail-client-setup.md)。
+# パスワードには有効期限を設定できない (docs/mail-client-setup.md)。
 # 1本漏れた時点で、SPF -all と DKIM 署名を伴う「正当に見える」大量送信が
 # mail.fickledev.com から可能になり、ConoHa の IP のレピュテーションを失う。
 # 逆引きは提供元コントロールパネルからの手作業でしか変えられず、IP を変えて

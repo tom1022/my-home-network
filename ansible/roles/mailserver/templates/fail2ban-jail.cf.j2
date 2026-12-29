@@ -1,0 +1,5 @@
+{{ ansible_managed | comment }}
+# DC の停止中は正しいパスワードでも 535 になり、postfix jail の extra はそれを数えて送信元を
+# 全ポート BAN する。認証の失敗は dovecot jail だけが数える (誤パスワードは失敗行が出る)。
+[postfix]
+mode = normal

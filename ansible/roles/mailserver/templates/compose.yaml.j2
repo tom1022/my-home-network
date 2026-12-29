@@ -45,16 +45,15 @@ services:
       # bind DN (cn=admin,dc=example,dc=com) が使われ、resultCode 80 で submission ごと
       # 機能しなくなるため、検索用サービスアカウントの bind DN とフィルタを明示して与える。
       ACCOUNT_PROVISIONER: LDAP
-      LDAP_SERVER_HOST: "ldaps://{{ mailserver_kanidm_ldaps_host }}:{{ mailserver_kanidm_ldaps_port }}"
-      LDAP_SEARCH_BASE: "{{ mailserver_kanidm_base_dn }}"
+      LDAP_SERVER_HOST: "{{ mailserver_ldap_server_host }}"
+      LDAP_SEARCH_BASE: "{{ mailserver_ldap_search_base }}"
       LDAP_BIND_DN: "{{ mailserver_ldap_search_bind_dn }}"
       LDAP_BIND_PW: "{{ mailserver_ldap_search_password }}"
       LDAP_QUERY_FILTER_USER: "{{ mailserver_ldap_query_filter_user }}"
-      # メーリングリストとエイリアスは非対象だが、空文字列のままだと不正な LDAP フィルタ
-      # として検索が失敗し宛先照合全体が道連れで壊れる (defaults/main.yml のコメント参照)。
-      # 常に0件を返す構文的に有効なフィルタを与える。
+      # メーリングリストとエイリアスは非対象だが、空にはできない (defaults/main.yml 参照)。
       LDAP_QUERY_FILTER_ALIAS: "{{ mailserver_ldap_query_filter_alias }}"
       LDAP_QUERY_FILTER_GROUP: "{{ mailserver_ldap_query_filter_group }}"
+      DOVECOT_PASSDB_LDAP_FILTER: "{{ mailserver_ldap_passdb_filter }}"
       # 衛星サービス。有効化する3変数と無効化する4変数を
       # defaults/main.yml の宣言 (単一の情報源) からそのまま反映する。ENABLE_RSPAMD を有効化
       # しつつこの4つ (いずれも既定で有効) を無効化しないと、DKIM 署名が二重になる等
@@ -68,8 +67,6 @@ services:
       ENABLE_AMAVIS: "{{ 1 if mailserver_enable_amavis else 0 }}"
       # 認証済みの送信への検査適用可否の明示的な宣言。
       RSPAMD_CHECK_AUTHENTICATED: "{{ 1 if mailserver_rspamd_check_authenticated else 0 }}"
-      # Dovecot の master 用 passdb (dovecot.cf) が import_environment 経由で参照する。
-      MASTER_PASSWORD: {{ mailserver_master_password | replace('$', '$$') | to_json }}
     volumes:
       - {{ mailserver_data_dir }}/mail-data:/var/mail/
       - {{ mailserver_data_dir }}/mail-state:/var/mail-state/
@@ -78,6 +75,5 @@ services:
       - {{ mailserver_ldap_config_dir }}/ldap.conf:/etc/ldap/ldap.conf:ro
       # live/ の中身は archive/ を指すシンボリックリンクのため、live 配下だけを
       # 切り出さずディレクトリ全体を読み取り専用でマウントする (DMS 公式手順どおり)。
-      - {{ mailserver_base_dir }}/noreply.passwd:/etc/dovecot/noreply.passwd:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
       - /etc/localtime:/etc/localtime:ro
