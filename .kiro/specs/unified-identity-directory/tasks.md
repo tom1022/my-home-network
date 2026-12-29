@@ -71,7 +71,7 @@
   - リポジトリに利用者を宣言しない
   - `tochi` が `OU=People` にあり、`mail` と `uidNumber` と `gidNumber` を持ち、LDAPS で bind できる
   - _Requirements: 1.1, 8.2_
-- [ ] 5.2 検証用の利用者 `idtest` を作る
+- [x] 5.2 検証用の利用者 `idtest` を作る
   - 作成の前にユーザーの承認を取る(本番の変更)
   - パスワードを生成して Infisical の `IDTEST_PASSWORD` に登録し、5.1 と同じ手順で `idtest`(`mail` は `idtest@fickledev.com`)を `OU=People` に作る
   - `idtest` が `IDTEST_PASSWORD` で LDAPS の bind に成功する
