@@ -107,7 +107,7 @@
   - SSH の設定を `passwordauth = true`、`password_login_groups = ["FICKLEDEV\\domain users"]` に変える。`kerberosauth = false` は変えず、ローカルの `truenas_admin` は公開鍵だけのままにする
   - 2 回目の plan で差分が 0 になり、`truenas_admin` が公開鍵で SSH に入れる
   - _Requirements: 3.1, 8.1, 8.4_
-- [ ] 7.3 AD の利用者の SSH ログインを確かめる
+- [x] 7.3 AD の利用者の SSH ログインを確かめる
   - `idtest` が TrueNAS に SSH でパスワードでログインできる
   - 誤ったパスワードと、サービスアカウント(`mail-ldap-search`)でのログインが拒否される
   - 3 つの確認がすべて通る。成立しなければ要件 3 が満たせないので止めて報告する
