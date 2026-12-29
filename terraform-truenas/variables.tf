@@ -33,3 +33,9 @@ variable "truenas_shutdown_delay_seconds" {
   description = "UPS の停止の指示から TrueNAS を止めるまでの待ち時間 (秒)"
   default     = 240
 }
+
+variable "samba_ad_admin_password" {
+  type        = string
+  description = "AD の Administrator のパスワード。ドメインへの参加に使う (Infisical prod: TF_VAR_samba_ad_admin_password)"
+  sensitive   = true
+}

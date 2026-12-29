@@ -96,12 +96,12 @@
   - _Requirements: 8.1_
 
 - [ ] 7. TrueNAS を AD に参加させ SMB と SSH を受ける
-- [ ] 7.1 TrueNAS を AD に参加させる
+- [x] 7.1 TrueNAS を AD に参加させる
   - タスク 6.3 が成功していることを確かめる
   - AD の管理者パスワードを sensitive な変数で受け、`ad.fickledev.com` への参加を、ホスト名 `truenas`、`Administrator` の Kerberos の資格情報(write-only)、DNS の自動登録の無効で宣言する
   - idmap を `FICKLEDEV`・AD のバックエンド・RFC2307・範囲 10000〜99999・`unix_primary_group = true`・`unix_nss_info = false` で宣言する
   - 初回は `-target` で前段を先に適用する。初回の構築の順序(`br0` → DC の VM → Samba AD DC の role → AD 参加)を README に書く
-  - TrueNAS のディレクトリサービスが健全で、`wbinfo -u` と `getent passwd` が `uidNumber` を持つ利用者だけを返し、TrueNAS に `kanidm_unixd` が無く、import の後の apply の次の plan で差分が 0 になる
+  - TrueNAS のディレクトリサービスが健全で、`getent passwd` が `uidNumber` を持つ利用者だけを返し、TrueNAS に `kanidm_unixd` が無く、import の後の apply の次の plan で差分が 0 になる
   - _Requirements: 1.1, 3.2, 4.1, 8.1, 8.3, 8.4_
 - [ ] 7.2 AD の利用者の SSH のパスワード認証を許可する
   - SSH の設定を `passwordauth = true`、`password_login_groups = ["FICKLEDEV\\domain users"]` に変える。`kerberosauth = false` は変えず、ローカルの `truenas_admin` は公開鍵だけのままにする

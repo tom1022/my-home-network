@@ -247,7 +247,7 @@ graph TD
 | Requirements | 1.2, 1.3, 2.1, 2.2, 2.3, 3.1, 3.2, 4.1 |
 
 **Responsibilities & Constraints**
-- `truenas_directoryservices`: `service_type = ACTIVEDIRECTORY`、`domain = ad.fickledev.com`、`hostname = truenas`、`credential` は `KERBEROS_USER` の `Administrator` と `TF_VAR_samba_ad_admin_password`(write-only)。一般のアカウントでの参加は Samba の DC が拒否する(research.md の実験)。
+- `truenas_directoryservices`: `service_type = ACTIVEDIRECTORY`、`domain = AD.FICKLEDEV.COM`(middleware が大文字に正規化して返すので、小文字で書くと provider が不整合エラーになる)、`hostname = truenas`、`credential` は `KERBEROS_USER` の `Administrator` と `TF_VAR_samba_ad_admin_password`(write-only)。一般のアカウントでの参加は Samba の DC が拒否する(research.md の実験)。
 - `enable_dns_updates = false`: 既定は true で、TrueNAS は内部用以外のすべての NIC のアドレス(`172.16.0.10` も)を AD の DNS に登録する。172.16 に届かない利用者が `truenas.ad.fickledev.com` を引くと 172.16 側のアドレスが返り、SMB・SSH が名前で失敗するため止める。根拠: middleware `TS-25.10.8` の `api/v25_10_0/directory_services.py` L507、`plugins/directoryservices_/connection.py` L132-163、`plugins/network.py` L1747-1830。代わりに A レコードを `samba_ad_dc` role が宣言する(SambaAdDc)
 - idmap: `idmap_domain` は `name = FICKLEDEV`、`idmap_backend = AD`、`schema_mode = RFC2307`、`unix_primary_group = true`、`unix_nss_info = false`、範囲 `10000`〜`99999`。`builtin` は既定。範囲は `Domain Users` の `gidNumber = 10000` と利用者の `uidNumber`(`10001` 以降)を含み、TrueNAS のローカルの NFS の写像先(`nextcloud-nfs` の uid `994`、gid `992`)と重ならない。幅は 25.10 の idmap が求める 10,000 以上を満たす(research.md)。
 - 利用者の印: `idmap_ad` は `uidNumber` の無いアカウントを解決しないので、`Administrator` とサービスアカウントは SMB にも SSH にも入れない。`Domain Users` に `gidNumber = 10000` を付ける(SambaAdDc)。
@@ -425,7 +425,7 @@ graph TD
 利用者の資格情報が要る項目は、実装者が検証用の利用者 `idtest` で行う(作成と削除は本番の変更なので、実施の前に承認を取る)。
 
 - 最初に: AD の利用者が TrueNAS に SSH でパスワードでログインでき、誤ったパスワードとサービスアカウントが拒否されること(3.1)。成立しなければ止めて報告する
-- TrueNAS の `wbinfo -u` / `getent passwd` が `uidNumber` を持つ利用者だけを返し、`kanidm_unixd` が無いこと(3.2)
+- TrueNAS の `getent passwd` が `uidNumber` を持つ利用者だけを返し(`wbinfo -u` は idmap を通さず DC の全アカウントを列挙するので判定に使わない)、`kanidm_unixd` が無いこと(3.2)
 - SMB 共有に AD の利用者で接続でき、誤ったパスワードが拒否されること。TrueNAS に利用者の SMB 用の資格情報が無いこと(2.1〜2.3)
 - SMB の利用者が書いたファイルを Nextcloud の `/mnt/smb` から読み書きでき、その逆もできること(7.4)
 - IMAP(993)・submission(465)が同じアカウントとパスワードで通り、誤ったパスワードが拒否されること(5.1、5.2)。宛先のメールが同じ利用者のメールボックスに届くこと(5.3)

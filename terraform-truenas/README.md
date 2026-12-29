@@ -45,6 +45,9 @@ LAN 内の `192.168.1.10` に届かない。
    `192.168.1.10/24`) の作成を 1 回の変更として Test Changes → Save で確定し、
    `terraform import truenas_network_interface.br0 br0` で取り込む。
 7. DC の zvol と VM を適用し、VM に OS を導入する。
+8. `ansible/playbooks/samba_ad_dc.yml` で DC を構成する。
+9. OPNsense の `ad.fickledev.com` の転送を入れた後に、AD への参加 (`directory.tf`) を適用する。
+   DC が無いと参加は失敗するので、作り直しのときはここまでを `-target` で先に適用する。
 
 `sdc` の移設の前に適用できるのはネットワーク・サービス・SSH・アラートだけなので、
 移設の前は `-target` で前段のリソースだけを適用する。移設の後は 1 回の
