@@ -27,3 +27,9 @@ nas_data_mount_opts: "_netdev,nofail"
 
 iscsi_initiator_targets:
   - nas-data
+
+# smbd が未マウントのまま起動して、空のマウント先を共有しないため。
+iscsi_initiator_mount_guards:
+  - unit: smbd.service
+    paths:
+      - /srv/nas-data
