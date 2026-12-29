@@ -1,0 +1,112 @@
+---
+- name: Read the API tokens of the DC backup user
+  ansible.builtin.command:
+    argv: [proxmox-backup-manager, user, list-tokens, "{{ pbs_samba_ad_token_userid }}", --output-format, json]
+  register: pbs_samba_ad_tokens_cmd
+  changed_when: false
+  check_mode: false
+
+- name: Ensure the DC backup token exists and its value is stored
+  when: pbs_samba_ad_token_id not in (pbs_samba_ad_tokens_cmd.stdout | from_json | map(attribute='tokenid') | list)
+  block:
+    - name: Generate the DC backup token
+      ansible.builtin.command:
+        argv: [proxmox-backup-manager, user, generate-token, "{{ pbs_samba_ad_token_userid }}", "{{ pbs_samba_ad_token_name }}"]
+      register: pbs_samba_ad_token_cmd
+      changed_when: true
+      no_log: true
+
+    # 値は stdin で渡し、プロセス一覧にもファイルにも残さない。
+    - name: Store the DC backup token value in Infisical
+      ansible.builtin.command:
+        argv:
+          - infisical
+          - secrets
+          - set
+          - --file=/dev/stdin
+          - --env={{ pbs_infisical_env }}
+          - --projectId={{ pbs_infisical_project_id }}
+          - --silent
+        stdin: "{{ pbs_samba_ad_token_infisical_key }}={{ pbs_samba_ad_token_cmd.stdout | regex_search('\"value\"\\s*:\\s*\"([^\"]+)\"', '\\1') | first }}"
+      delegate_to: localhost
+      become: false
+      changed_when: true
+      no_log: true
+
+  rescue:
+    # トークンの値は作成時にしか得られないため、登録できなかったトークンは残さない。
+    - name: Delete the token whose value could not be stored
+      ansible.builtin.command:
+        argv: [proxmox-backup-manager, user, delete-token, "{{ pbs_samba_ad_token_userid }}", "{{ pbs_samba_ad_token_name }}"]
+      changed_when: true
+
+    - name: Fail after removing the unusable token
+      ansible.builtin.fail:
+        msg: "Could not create the DC backup token and store it in Infisical as {{ pbs_samba_ad_token_infisical_key }}."
+
+- name: Ensure a pre-existing DC backup token has its value in Infisical
+  ansible.builtin.assert:
+    that: pbs_samba_ad_token_secret | length > 0
+    fail_msg: >-
+      {{ pbs_samba_ad_token_id }} exists but {{ pbs_samba_ad_token_infisical_key }} is empty.
+      Delete the token and apply again.
+    quiet: true
+  when: pbs_samba_ad_token_id in (pbs_samba_ad_tokens_cmd.stdout | from_json | map(attribute='tokenid') | list)
+  no_log: true
+
+- name: Read the datastore ACL of the DC backup token
+  ansible.builtin.command:
+    argv: [proxmox-backup-manager, acl, list, --output-format, json]
+  register: pbs_samba_ad_acl_cmd
+  changed_when: false
+  check_mode: false
+
+- name: Ensure the DC backup token may only create backups
+  ansible.builtin.command:
+    argv:
+      - proxmox-backup-manager
+      - acl
+      - update
+      - "/datastore/{{ pbs_datastore_id }}"
+      - DatastoreBackup
+      - --auth-id
+      - "{{ pbs_samba_ad_token_id }}"
+  when: >-
+    pbs_samba_ad_acl_cmd.stdout | from_json
+    | selectattr('ugid', 'equalto', pbs_samba_ad_token_id)
+    | selectattr('path', 'equalto', '/datastore/' ~ pbs_datastore_id)
+    | selectattr('roleid', 'equalto', 'DatastoreBackup')
+    | list | length == 0
+  changed_when: true
+
+# vzdump の prune-backups は自ノードの vm / ct にしか効かず、DC のトークンは prune できない。
+- name: Read the prune jobs
+  ansible.builtin.command:
+    argv: [proxmox-backup-manager, prune-job, list, --output-format, json]
+  register: pbs_prune_jobs_cmd
+  changed_when: false
+  check_mode: false
+
+- name: Create or update the prune job
+  ansible.builtin.command:
+    argv: >-
+      {{
+        ['proxmox-backup-manager', 'prune-job', pbs_prune_action, pbs_samba_ad_prune_job_id,
+         '--store', pbs_datastore_id,
+         '--schedule', pbs_samba_ad_prune_job_schedule,
+         '--keep-last', pbs_backup_keep_last | string]
+        + (['--delete', 'ns'] if 'ns' in pbs_prune_job else [])
+        + (['--delete', 'max-depth'] if 'max-depth' in pbs_prune_job else [])
+      }}
+  vars:
+    pbs_prune_job: >-
+      {{ pbs_prune_jobs_cmd.stdout | from_json | selectattr('id', 'equalto', pbs_samba_ad_prune_job_id)
+         | list | first | default({}) }}
+    pbs_prune_action: "{{ 'update' if pbs_prune_job else 'create' }}"
+  when: >-
+    pbs_prune_job.store | default('') != pbs_datastore_id
+    or pbs_prune_job.schedule | default('') != pbs_samba_ad_prune_job_schedule
+    or pbs_prune_job['keep-last'] | default(0) | int != pbs_backup_keep_last | int
+    or 'ns' in pbs_prune_job
+    or 'max-depth' in pbs_prune_job
+  changed_when: true

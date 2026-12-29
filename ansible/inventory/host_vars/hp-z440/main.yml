@@ -21,4 +21,8 @@ iscsi_initiator_storage_disks:
     partition_number: 1
     filesystem_type: "xfs"
     mount_path: "/mnt/pbs-datastore"
+    # 非特権の LXC 202 の backup ユーザー (uid/gid 34) に当たる。pbs role が同じ権限を宣言する。
+    owner: "100034"
+    group: "100034"
+    mode: "0750"
     mount_opts: "_netdev,nofail"

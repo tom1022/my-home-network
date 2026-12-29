@@ -99,11 +99,11 @@
       when: iscsi_initiator_ct_start is defined
 
     # 未マウントの間にマウント先へ書くと起動ディスクを埋めるため、書き込めなくしておく。
-    - name: Ensure the mount point directories exist
+    - name: Ensure the mount point directories exist # noqa: risky-file-permissions
       ansible.builtin.file:
         path: "{{ item }}"
         state: directory
-        mode: '0755'
+      # mode を指定すると、マウント済みのパスではマウントした側の権限を上書きする。
       loop: "{{ (iscsi_initiator_mount_guards | map(attribute='paths') | flatten + iscsi_initiator_ct_start_mounts) | unique }}"
       when: not ansible_check_mode
 

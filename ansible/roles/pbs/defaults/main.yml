@@ -47,3 +47,17 @@ pbs_acme_dns_api: cf
 pbs_acme_domain: "{{ mgmt_endpoints.pbs.fqdns[0].name }}"
 pbs_acme_cert_path: /etc/proxmox-backup/proxy.pem
 pbs_acme_data_path: /root/.pbs-acme-plugin-data
+
+# DC (samba-ad) の退避。トークンの権限はユーザーの権限との積になるため、
+# backup@pbs のトークンに datastore の DatastoreBackup だけを与える。
+pbs_samba_ad_token_userid: backup@pbs
+pbs_samba_ad_token_name: samba-ad
+pbs_samba_ad_token_id: "{{ pbs_samba_ad_token_userid }}!{{ pbs_samba_ad_token_name }}"
+pbs_samba_ad_token_infisical_key: PBS_SAMBA_AD_TOKEN_SECRET
+pbs_samba_ad_token_secret: "{{ lookup('env', pbs_samba_ad_token_infisical_key) }}"
+pbs_infisical_env: prod
+pbs_infisical_project_id: "{{ (lookup('file', playbook_dir ~ '/../../.infisical.json') | from_json).workspaceId }}"
+
+# ルートの namespace の全グループが対象になり、keep-last を超える世代は削除される。
+pbs_samba_ad_prune_job_id: keep-last
+pbs_samba_ad_prune_job_schedule: daily

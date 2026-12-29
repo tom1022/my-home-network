@@ -78,7 +78,7 @@
   - _Requirements: 8.2, 8.3_
 
 - [ ] 6. DC の退避を PBS へ送る
-- [ ] 6.1 PBS に DC 用のトークンと世代の整理を用意する
+- [x] 6.1 PBS に DC 用のトークンと世代の整理を用意する
   - spec `truenas-storage-consolidation` のタスク 5(PBS のデータストアの移行)が完了していることを確かめる。未完了なら止める
   - DC 専用の API トークンを作り、datastore `zfs-pool` の `DatastoreBackup` だけを与え、作成時に値を Infisical の `PBS_SAMBA_AD_TOKEN_SECRET` に登録する
   - datastore `zfs-pool` にルートの namespace 全体・日次・`keep-last = pbs_backup_keep_last` の prune job を、確かめてから作成・更新する形で宣言する

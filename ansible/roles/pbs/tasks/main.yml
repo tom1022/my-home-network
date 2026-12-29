@@ -193,5 +193,8 @@
     - pbs_manage_datastore_acl
     - item in (pbs_datastore_acl_current_roleids | default([]))
 
+- name: Ensure the DC backup token, ACL and prune job are declared
+  ansible.builtin.include_tasks: samba_ad_backup.yml
+
 - name: Ensure PBS ACME certificate is declared and issued
   ansible.builtin.include_tasks: acme.yml
