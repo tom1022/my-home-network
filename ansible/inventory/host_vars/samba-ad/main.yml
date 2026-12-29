@@ -1,0 +1,7 @@
+---
+samba_ad_dc_admin_password: "{{ lookup('env', 'TF_VAR_samba_ad_admin_password') }}"
+samba_ad_dc_mail_search_password: "{{ lookup('env', 'MAIL_AD_SEARCH_PASSWORD') }}"
+samba_ad_dc_noreply_password: "{{ lookup('env', 'NEXTCLOUD_MAIL_SMTP_PASSWORD') }}"
+samba_ad_dc_mailmaster_password: "{{ lookup('env', 'MAIL_MASTER_PASSWORD') }}"
+samba_ad_dc_acme_contact_email: "{{ lookup('env', 'LETSENCRYPT_CONTACT_EMAIL') }}"
+samba_ad_dc_acme_cloudflare_api_token: "{{ lookup('env', 'CLOUDFLARE_DNS01_API_TOKEN') }}"

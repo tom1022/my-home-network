@@ -184,6 +184,16 @@ def test_truenas_is_unmanaged_and_never_flagged():
     assert mod.find_mismatches(entries, excluded=mod.unmanaged_hosts()) == []
 
 
+def test_samba_ad_is_unmanaged_and_never_flagged():
+    # The DC (192.168.1.20) is a VM on TrueNAS, outside terraform/locals.tf.
+    assert "samba-ad" in mod.unmanaged_hosts()
+    entries = [
+        AddressEntry("samba-ad", "192.168.1.20", "fixture-a", 1, "external_ip"),
+        AddressEntry("samba-ad", "192.168.1.21", "fixture-b", 1, "external_ip"),
+    ]
+    assert mod.find_mismatches(entries, excluded=mod.unmanaged_hosts()) == []
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

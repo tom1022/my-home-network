@@ -1,0 +1,9 @@
+---
+- name: Reload systemd for Samba AD DC
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart samba-ad-dc
+  ansible.builtin.systemd:
+    name: samba-ad-dc.service
+    state: restarted

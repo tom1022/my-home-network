@@ -1,0 +1,31 @@
+---
+samba_ad_dc_realm: AD.FICKLEDEV.COM
+samba_ad_dc_dns_domain: ad.fickledev.com
+samba_ad_dc_netbios_domain: FICKLEDEV
+samba_ad_dc_base_dn: DC=ad,DC=fickledev,DC=com
+samba_ad_dc_hostname: dc1
+samba_ad_dc_fqdn: "{{ samba_ad_dc_hostname }}.{{ samba_ad_dc_dns_domain }}"
+samba_ad_dc_address: "{{ ansible_host }}"
+samba_ad_dc_dns_forwarder: 192.168.1.1
+
+samba_ad_dc_domain_users_gid: 10000
+samba_ad_dc_service_accounts:
+  - {name: mail-ldap-search, password: "{{ samba_ad_dc_mail_search_password }}"}
+  - {name: noreply, password: "{{ samba_ad_dc_noreply_password }}"}
+  - {name: mailmaster, password: "{{ samba_ad_dc_mailmaster_password }}"}
+# TrueNAS は AD の DNS への自動登録を止めているため、DC が持つ。
+samba_ad_dc_dns_a_records:
+  - {name: truenas, address: 192.168.1.10}
+
+samba_ad_dc_acme_live_dir: "/etc/letsencrypt/live/{{ samba_ad_dc_fqdn }}"
+samba_ad_dc_acme_credentials_path: /etc/letsencrypt/cloudflare.ini
+samba_ad_dc_acme_propagation_seconds: 30
+
+# samba-tool をプロセス内で呼び、秘密をプロセス一覧に出さない。秘密は環境変数
+# SAMBA_SECRET で受け、最後の引数の後ろに連結する。
+samba_ad_dc_samba_tool_secret: >-
+  import os, sys;
+  from samba.netcmd.main import samba_tool;
+  args = sys.argv[1:];
+  args[-1] += os.environ['SAMBA_SECRET'];
+  sys.exit(samba_tool(*args))

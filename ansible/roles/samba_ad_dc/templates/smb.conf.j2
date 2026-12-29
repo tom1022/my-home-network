@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+[global]
+	netbios name = {{ samba_ad_dc_hostname | upper }}
+	realm = {{ samba_ad_dc_realm }}
+	workgroup = {{ samba_ad_dc_netbios_domain }}
+	server role = active directory domain controller
+	dns forwarder = {{ samba_ad_dc_dns_forwarder }}
+	idmap_ldb:use rfc2307 = yes
+	old password allowed period = 0
+	tls enabled = yes
+	tls keyfile = {{ samba_ad_dc_acme_live_dir }}/privkey.pem
+	tls certfile = {{ samba_ad_dc_acme_live_dir }}/fullchain.pem
+	tls cafile = {{ samba_ad_dc_acme_live_dir }}/chain.pem
+
+[sysvol]
+	path = /var/lib/samba/sysvol
+	read only = No
+
+[netlogon]
+	path = /var/lib/samba/sysvol/{{ samba_ad_dc_dns_domain }}/scripts
+	read only = No

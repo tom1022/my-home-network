@@ -1,0 +1,11 @@
+---
+- name: Refresh SSH known_hosts entries
+  import_playbook: refresh_known_hosts.yml
+
+- name: Configure the Samba AD domain controller
+  hosts: samba_ad_dc
+  become: true
+  roles:
+    # certbot.service が OnFailure で参照するハンドラを先に置く。
+    - systemd_failure_notify
+    - samba_ad_dc

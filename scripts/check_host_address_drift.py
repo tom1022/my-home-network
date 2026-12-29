@@ -40,9 +40,11 @@ ALL_VARS_PATH = REPO_ROOT / "ansible" / "inventory" / "group_vars" / "all" / "ma
 # `source: external` marker (that key only exists on pbs_backup_targets
 # entries) — without this explicit entry its exclusion depended entirely on
 # its address happening not to appear in any of the 6 parsed files.
-# truenas (192.168.1.10) is a physical host declared in terraform-truenas/,
-# not in terraform/locals.tf.
-STATIC_UNMANAGED_HOSTS: frozenset[str] = frozenset({"mirakurun-epgstation", "truenas"})
+# truenas (192.168.1.10, physical host) and samba-ad (192.168.1.20, VM on
+# TrueNAS) are declared in terraform-truenas/, not in terraform/locals.tf.
+STATIC_UNMANAGED_HOSTS: frozenset[str] = frozenset(
+    {"mirakurun-epgstation", "truenas", "samba-ad"}
+)
 
 _TF_GROUP_START = re.compile(r"^\s*(vms|containers)\s*=\s*\{")
 _TF_BLOCK_START = re.compile(r'^\s*"([A-Za-z0-9_-]+)"\s*=\s*\{')

@@ -39,6 +39,8 @@ target_hosts:
       # become/sudo layer here, matching n100/hp-z440/pbs.
       ansible_host: console-pi
       ansible_user: root
+    samba-ad:
+      ansible_host: 192.168.1.20
 
 proxmox_nodes:
   hosts:
@@ -84,6 +86,11 @@ iscsi_initiators:
     k3s-agent-z440: {}
     hp-z440: {}
     nas: {}
+
+# TrueNAS の VM に置く Samba AD DC。
+samba_ad_dc:
+  hosts:
+    samba-ad: {}
 
 # Console セグメントの足。admin-plane-rebuild が新設する。
 console:

@@ -1,0 +1,4 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# try-restart: 初回の発行は provision の前なので、停止中の DC を起動しない。
+exec systemctl try-restart samba-ad-dc.service

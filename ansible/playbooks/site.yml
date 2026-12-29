@@ -38,6 +38,9 @@
 - name: Configure NUT secondary on Proxmox nodes
   import_playbook: nut_client.yml
 
+- name: Configure the Samba AD domain controller
+  import_playbook: samba_ad_dc.yml
+
 # console-pi は既存ホストへの適用が全て終わった後に挿す (タスク 6.2)。
 # console-pi が到達不能でも、あるいは Console 関連の秘匿値が未設定でも
 # (Infisical から空文字列が注入されるだけで、Console の足以外には影響しない)、

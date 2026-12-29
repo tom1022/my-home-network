@@ -39,3 +39,9 @@ vault_nas_smb_sync_kanidm_token: "CHANGEME_KANIDM_READONLY_API_TOKEN"
 # 管理画面の証明書 (DNS-01) 専用の Cloudflare トークン。Zone.DNS:Edit・ゾーン fickledev.com のみ。
 # Infisical キーは TF_VAR_cloudflare_mgmt_dns01_api_token (Terraform も同じキーを読む)。
 vault_mgmt_cloudflare_dns01_api_token: "CHANGEME_CLOUDFLARE_MGMT_DNS01_API_TOKEN"
+
+# Samba AD DC (samba_ad_dc role)。AD の Administrator と検索用アカウント mail-ldap-search の
+# パスワード。前者の Infisical キーは TF_VAR_samba_ad_admin_password (Terraform も同じキーを読む)。
+# 英大文字・英小文字・数字で生成し、記号を使わない。
+vault_samba_ad_admin_password: "CHANGEME_SAMBA_AD_ADMIN_PASSWORD"
+vault_mail_ad_search_password: "CHANGEME_MAIL_AD_SEARCH_PASSWORD"
