@@ -237,3 +237,14 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 - nas の `nas_data_disk_by_path` を足し (`storage_disk` に `by_path` として渡す。空なら `scsi_address` の挙動のまま)、host_vars を `*172.16.0.10:3260-iscsi-iqn.2005-10.org.freenas.ctl:nas-data-lun-0` にした (実測は `sdc`)。`--check --diff` と適用は changed=0 で、mkfs・パーティションの差分は無い。2 回目も changed=0
 - 旧 playbook `backup_disk_pool.yml` を削除した。steering の `tech.md` の記述を TrueNAS 上のプールに書き直した
 - vzdump を止めた記録は、この manual-operations.md に無かった。実機の `jobs.cfg` は `enabled 1` のままで、戻す操作は無い
+
+## 5.4 Proxmox の宣言の合わせ込みと移行の名残の片付け (2026-12-29 実測)
+
+- LXC 202 の宣言 (`zfs_pools` の削除、`start_on_boot = false`、`container_bind_mounts.pbs`) は 4.7 の plan に含めて確かめた。LXC 202 の replace・`started` の差分・他の VM と LXC の変更は無く、plan の変更は `proxmox_storage_zfspool.zfs_backup` の destroy 1 件だけだった。LXC 202 の変更の適用は無い (実機が既に宣言どおり)
+- vzdump の手動実行: hp-z440 で `vzdump 152 201 202 --storage pbs-zfs-pool --mode snapshot --compress zstd --bwlimit 204800`。VM 152 (15 分 19 秒)・VM 201 (5 分 32 秒)・CT 202 (26 秒) がすべて `Finished Backup`、`Backup job finished successfully`。n100・akishima のゲスト (150、151、153) は実行していない
+- メールの退避 (`mail_backup`): pbs で `mail-backup-pull.service` を手動で起動し `Result=success`、`ExecMainStatus=0`。`/mnt/zfs-pool-0/mail-backup/mailbox-20261229T124411Z.tar.gz` が増えた
+- PBS の datastore `zfs-pool` の path は `/mnt/zfs-pool-0` で、コンテナ内で `/dev/sdb1` (600G、使用 414G)。hp-z440 では `/dev/sdb1` が `pbs-store` ラベルで `/mnt/pbs-datastore`。verify の成功は 5.3 の記録のとおり
+- `terraform-truenas/nfs.tf` の `truenas_nfs_share.pbs_old` を消した。plan は `0 to add, 0 to change, 1 to destroy`、適用後の plan は `No changes`
+- `pct set 202 --delete unused0` で旧ボリュームを設定から外した。`zfs-pool` のストレージ登録が既に無いため `WARN: storage 'zfs-pool' no longer exists, volume ... will be removed from config` と出て、設定の項目だけが消えた
+- 旧 dataset `zfs-pool/subvol-202-disk-0` を TrueNAS の API で消した。削除前に id で GET して 1 件 (FILESYSTEM、子 0、スナップショット 0、使用 432972017664 B) と確かめ、削除後の GET は 0 件
+- 最後の plan: `terraform/` と `terraform-truenas/` がどちらも `No changes`

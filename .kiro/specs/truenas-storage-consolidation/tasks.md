@@ -136,7 +136,7 @@
   - LXC 202 を起動用の service から起動し、PBS の verify を通す
   - verify が成功する
   - _Requirements: 3.2, 3.3_
-- [ ] 5.4 Proxmox の宣言を実機に合わせ、移行の名残を片付ける
+- [x] 5.4 Proxmox の宣言を実機に合わせ、移行の名残を片付ける
   - LXC 202 の旧ボリュームの宣言を外し、bind mount と自動起動の無効を宣言する。plan で replace と起動状態の差分が無いことを関門にして適用する
   - 次の vzdump とメールの退避が成功することを確かめる
   - 一時の NFS の共有を宣言から消し、旧 dataset を消す
