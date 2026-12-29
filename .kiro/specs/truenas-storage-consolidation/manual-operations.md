@@ -248,3 +248,27 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 - `pct set 202 --delete unused0` で旧ボリュームを設定から外した。`zfs-pool` のストレージ登録が既に無いため `WARN: storage 'zfs-pool' no longer exists, volume ... will be removed from config` と出て、設定の項目だけが消えた
 - 旧 dataset `zfs-pool/subvol-202-disk-0` を TrueNAS の API で消した。削除前に id で GET して 1 件 (FILESYSTEM、子 0、スナップショット 0、使用 432972017664 B) と確かめ、削除後の GET は 0 件
 - 最後の plan: `terraform/` と `terraform-truenas/` がどちらも `No changes`
+
+## 4.7 VM 152・VM 201 の unused の整理 (2026-12-29 実測)
+
+- 整理前の `qm config`: VM 152 は `unused0: zfs-pool:vm-152-disk-1`、`unused1: zfs-pool:vm-152-disk-0`、`unused2: zfs-backup:vm-152-disk-0`。VM 201 は `unused0: zfs-pool:vm-201-disk-0`。`pvesm status` に `zfs-pool`・`zfs-backup` は無い (登録なし)
+- `qm set 152 --delete unused0,unused1,unused2`、`qm set 201 --delete unused0` を実行した。`ownership of volume ... storage does not exist` の WARN だけが出て、設定の項目だけが消えた。両 VM の `qm config` に `unused` は無い
+- 消した後の確認: TrueNAS の API で zvol `zfs-pool/vm-152-disk-0`・`zfs-pool/vm-152-disk-1`・`zfs-pool/vm-201-disk-0`・`zfs-backup/vm-152-disk-0` (と `zfs-pool/pbs-datastore`) がすべて残っている。VM 152・201 は running。k3s-agent-z440 で `/var/lib/nextcloud` (`sdd1`)・`/var/lib/garage-data` (`sde1`)・`/var/lib/nextcloud-backup` (`sdf1`) が、nas で `/srv/nas-data` (`sdc1`) がマウントされたまま。iSCSI のセッションは k3s-agent-z440 で 3 本
+- `terraform/`・`terraform-truenas/` の plan はどちらも `No changes`
+
+## 6.1・6.2 `sdb` の移設の前提と場合の判定 (2026-12-29 実測)
+
+- spec `nextcloud-k3s-migration` のタスク 10 (10.1〜10.4) と 11 (11.1〜11.8) は、tasks.md ですべて完了。hp-z440 の `pvesh get /cluster/resources --type vm` の VMID は 108、110、150、151、152、153、201、202、9000、9001、9002 で、105 は無い
+- 場合 A (移設だけ) と判定する。`sdb` の移設と退避先の維持はタスク 4.1〜4.7 の中で実施済み (`zfs-backup` を import し、zvol `zfs-backup/vm-152-disk-0` を iSCSI で k3s-agent-z440 の `/var/lib/nextcloud-backup` へ出している。4.6 の記録)。6.3・6.4 (場合 B) は実施しない
+
+## 7.1 冪等性と gitleaks (2026-12-29 実測、未完了)
+
+- `terraform-truenas/` の plan は `No changes` (4.7 の整理の後の実測)
+- `iscsi_initiator.yml --limit k3s-agent-z440,nas,hp-z440`: 1 回目は hp-z440 だけ changed=2 (`pbs-store` のマウント先ディレクトリの属性の task)、2 回目は 3 台とも changed=0
+- gitleaks (docker の `zricethezav/gitleaks:latest`、`detect --redact`、git 履歴 518 コミット) の検出は 1 件: ルール `cloudflare-api-key`、`ansible/inventory/group_vars/all/vault.yml.example` の 43 行目、コミット `9147737b` (2026-12-20)。未対処のまま止めた。このため 7.1 の checkbox は付けない
+
+## 7.3 Garage のスナップショットと scrub の予定 (2026-12-29 実測、判定は日数待ち)
+
+- スナップショット task (id 1): dataset `zfs-pool/vm-152-disk-0`、毎日 02:00、世代は 7 DAY、`enabled: true`。宣言は 4.5 で当日に入ったため、自動の世代はまだ無い (`zfs-pool/vm-152-disk-0` のスナップショットは手動の `pre-token-rotation-20260903` だけ)。最初の世代は 2026-12-30 02:00 以降、7 世代の巡回は 2027-01-06 以降に判定できる
+- scrub: `zfs-pool` は毎月 1 日 03:00、`zfs-backup` は毎月 1 日 04:00、`enabled: true`、threshold 35。`zfs-pool` は 2026-12-13 03:05 JST に scrub が終了している。次の予定は 2027-01-01
+- アラート: TrueNAS のアラートサービス `discord` (Slack 形式) は `enabled: false` (`terraform-truenas/alerts.tf`)。タスク 1.3・2.4 が未完了のためで、scrub・プールの状態のアラートの宛先として有効なのは既定の SNMP Trap と E-Mail だけ。Discord への到達は未検証
