@@ -128,13 +128,13 @@
   - _Requirements: 1.2, 1.3, 2.1, 2.2, 2.3_
 
 - [ ] 8. メールの認証を Samba AD に切り替える
-- [ ] 8.1 (P) DC の名前を k3s と VPS で固定する
+- [x] 8.1 (P) DC の名前を k3s と VPS で固定する
   - CoreDNS のカスタム設定に、`dc1.ad.fickledev.com` を `192.168.1.20` に固定して残りを転送する server ブロックを足す
   - VPS の静的な名前の上書きに `dc1.ad.fickledev.com` → `192.168.1.20` を足す
   - マニフェストの検査と ansible-lint が通る。反映は 8.4 で行う
   - _Requirements: 5.1_
   - _Boundary: NameResolution_
-- [ ] 8.2 (P) VPS の docker-mailserver を AD の LDAPS に向ける
+- [x] 8.2 (P) VPS の docker-mailserver を AD の LDAPS に向ける
   - LDAP の接続先・検索の起点(`OU=People`)・検索用の DN と `MAIL_AD_SEARCH_PASSWORD`、利用者・エイリアス・グループ・passdb のフィルタを design.md の MailAuth の値に変える
   - `dovecot.cf` で既定の `passdb ldap` に `bind = yes` と `noreply` を除く `username_filter` を足し、`fields` の `user` と `password` を上書きする
   - `noreply` の passwd-file の passdb を `CN=Users` を起点にした LDAP bind の passdb に、master の静的な passdb を LDAP bind の master passdb に置き換え、compose の `MASTER_PASSWORD` を削る
@@ -143,7 +143,7 @@
   - ansible-lint が通る。反映は 8.4 で行う
   - _Requirements: 1.4, 5.1, 5.2, 5.3, 5.4, 5.5_
   - _Boundary: MailAuth(VPS の mailserver role)_
-- [ ] 8.3 (P) k3s の `mailbox` の Dovecot を AD の LDAPS に向ける
+- [x] 8.3 (P) k3s の `mailbox` の Dovecot を AD の LDAPS に向ける
   - グローバルに LDAPS の接続先と検索の起点を置き、`passdb ldap` を検索 + bind に、`userdb static` を `sAMAccountName` と `mail` のどちらでも引く `userdb ldap` に変える。home は今と同じ `/srv/vmail/<アカウント名の小文字>`
   - 検索用の資格情報を `InfisicalStaticSecret` のテンプレートで描画した設定ファイルとして projected volume で置く
   - master の静的な passdb と `import_environment`、Deployment の `MASTER_PASSWORD`、master の Secret のマニフェストを削り、LDAP bind の master passdb に置き換える。`auth_master_user_separator` と `passdb static` は変えない
@@ -157,7 +157,7 @@
   - メールクライアントの設定手順を、アプリケーションパスワードではなくログインパスワードで設定する手順に書き換える
   - `tochi` がログインパスワードで IMAP と submission に入れ、`vps.yml` と `mailserver.yml` の 2 回目で changed が 0 になる
   - _Requirements: 1.4, 5.1, 5.4, 8.4_
-- [ ] 8.5 メールの認証と宛先の解決を確かめる
+- [x] 8.5 メールの認証と宛先の解決を確かめる
   - `idtest` で IMAP(993)と submission(465)が同じアカウント名とパスワードで通り、誤ったパスワードが拒否される
   - `idtest@fickledev.com` 宛のメールが `idtest` のメールボックスに届く
   - `noreply@fickledev.com` が AD のパスワードで送信でき、`idtest*mailmaster` で IMAP と submission に入れ、`mailmaster` と `noreply` 単独では IMAP に入れない。`noreply` の成功で fail2ban の失敗行が出ない
