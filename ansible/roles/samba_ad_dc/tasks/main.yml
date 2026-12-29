@@ -36,6 +36,8 @@
       - smbclient
       - ldb-tools
       - ldap-utils
+      # samba_dnsupdate が呼ぶ nsupdate。samba-ad-dc の依存には入らない。
+      - bind9-dnsutils
       - certbot
       - python3-certbot-dns-cloudflare
       # deb822_repository (backup.yml) が使う。

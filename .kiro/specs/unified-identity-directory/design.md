@@ -284,7 +284,7 @@ graph TD
 
 **Dependencies**
 - Outbound: Cloudflare API — DNS-01(P0)、PBS — 退避(P1)
-- External: Debian 13 のパッケージ `samba`、`winbind`、`krb5-user`、`smbclient`、`ldb-tools`、`certbot`、`python3-certbot-dns-cloudflare`(P0)、Proxmox の client リポジトリの `proxmox-backup-client`(P1)
+- External: Debian 13 のパッケージ `samba`、`winbind`、`krb5-user`、`smbclient`、`ldb-tools`、`bind9-dnsutils`(`nsupdate`)、`certbot`、`python3-certbot-dns-cloudflare`(P0)、Proxmox の client リポジトリの `proxmox-backup-client`(P1)
 
 **Contracts**: State [x] / Batch [x]
 

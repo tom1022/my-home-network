@@ -44,7 +44,7 @@
 - [x] 3. Samba AD DC を構成する
 - [x] 3.1 ドメインを作り LDAPS を公開 CA の証明書で出す
   - Samba AD DC の role と playbook を作り、日常適用の playbook に import する
-  - Debian のパッケージ(samba、winbind、krb5-user、smbclient、ldb-tools、certbot、python3-certbot-dns-cloudflare)を入れる
+  - Debian のパッケージ(samba、winbind、krb5-user、smbclient、ldb-tools、bind9-dnsutils、certbot、python3-certbot-dns-cloudflare)を入れる
   - provision の前に、certbot の DNS-01(認証情報ファイルは root:root 0600)で `dc1.ad.fickledev.com` の証明書を取る。更新の後に `samba-ad-dc` を再起動する deploy hook と、更新の失敗を `notify-failure@` へ送る設定を置く
   - `sam.ldb` が無いときだけ、レルム `AD.FICKLEDEV.COM`、NetBIOS 名 `FICKLEDEV`、`SAMBA_INTERNAL`、RFC2307 で provision する。DNS の forwarder は `192.168.1.1`、管理者パスワードは `TF_VAR_samba_ad_admin_password` を `no_log` で渡す
   - `smb.conf` に TLS の証明書と `old password allowed period = 0` を置き、`samba-ad-dc` を有効にして個別の smbd・nmbd・winbindd を無効にし、`krb5.conf` は provision が生成したものを使う
