@@ -34,3 +34,12 @@ data:
       }
       forward . /etc/resolv.conf
     }
+  # 公開 DNS のワイルドカードに解決させないため、OPNsense の転送に依らず DC の名前を固定する。
+  samba-ad.server: |
+    dc1.ad.fickledev.com:53 {
+      hosts {
+        192.168.1.20 dc1.ad.fickledev.com
+        fallthrough
+      }
+      forward . /etc/resolv.conf
+    }
