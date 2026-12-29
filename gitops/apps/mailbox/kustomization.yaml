@@ -11,4 +11,4 @@ resources:
   - service.yaml
   - networkpolicy.yaml
   - clamav.yaml
-  - infisical-mailbox-master-secret.yaml
+  - infisical-mailbox-ldap-secret.yaml

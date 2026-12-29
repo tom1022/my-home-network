@@ -19,7 +19,7 @@ data:
     # 要件5.1/5.5: メッセージ単位のファイルで操作が不可分なMaildir形式とする
     # (Dovecotのmdbox/sdboxは該当しない)。イメージの既定値
     # (mail_driver = maildir, mail_home = /srv/vmail/%{user|lower}) が既に
-    # これを満たすが、要件の判断根拠をここに明示しておく。下部のuserdb static
+    # これを満たすが、要件の判断根拠をここに明示しておく。下部のuserdb ldap
     # がhomeを明示的に上書きするため、このイメージ既定値自体は使われない
     # (下部のコメント参照)。
     mail_driver = maildir
@@ -29,14 +29,12 @@ data:
     # protocolsを絞る。
     protocols = imap lmtp
 
-    # 要件2.4/4.4: bind DNはVPS側(タスク6)と共通のテンプレートで組み立てる。
-    # 検索してDNを得る方式は使わない (ldap_allow_unix_pw_bind無効化により
-    # app指定を欠くbindは resultCode 49 で拒否される。1.2/1.3で実証した
-    # 構成と同じ)。ClusterIP (kanidm.kanidm.svc) への直結はKanidmの証明書の
-    # SAN (kanidm.fickledev.com / ldaps.kanidm.fickledev.com) と一致しない
-    # ため、CoreDNSのカスタム上書き (apps/coredns-custom/) でホスト名を
-    # ClusterIPへ静的に解決させ、要件3.5(証明書の対象名で接続)と要件5.3の
-    # 「クラスタ内で完結、広域網を経由しない」を両立させる。
+    # 認証基盤は Samba AD。userdb ldap も同じ接続先を使うため、passdb のブロックの中ではなく
+    # グローバルに置く。検索用の資格情報 (ldap_auth_dn / ldap_auth_dn_password) は Secret から
+    # 描画した 20-ldap-auth.conf が与える。
+    ldap_uris = ldaps://dc1.ad.fickledev.com
+    ldap_base = OU=People,DC=ad,DC=fickledev,DC=com
+
     # 認証は下のpassdb ldapだけが担う。イメージの conf.d/auth.conf が宣言する
     # passdb static { password = %{env:USER_PASSWORD} } は、conf.d をこの
     # ConfigMapでディレクトリごとマウントするため隠れる。ここで同名の
@@ -47,54 +45,34 @@ data:
       password = {CRYPT}*
     }
 
+    # uidNumber が利用者の印。サービスアカウントは持たないためログインできない。
     passdb ldap {
-      ldap_uris = ldaps://ldaps.kanidm.fickledev.com:3636
-      ldap_base = dc=kanidm,dc=fickledev,dc=com
       bind = yes
-      bind_userdn = spn=%{user},app=mail,dc=kanidm,dc=fickledev,dc=com
-      # bind方式では評価されないが、Dovecot 2.4が値の存在を要求する
-      # (1.3で実証済みの未文書化の制約)。
-      passdb_ldap_filter = (spn=%{user})
+      passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*))
     }
 
-    # Nextcloud Mailが利用者名義 (<利用者>*mailmaster) でIMAPに入るためのmaster
-    # user。既存のLDAP passdbとは独立で、通常ログインには影響しない。
-    # 名前付きpassdbでは password= が Unknown setting になるため
-    # passdb_static_password を使う。import_environment が無いと
-    # %{env:MASTER_PASSWORD} が認証プロセスで空に展開され照合に失敗する。
+    # Nextcloud Mail が利用者名義 (<利用者>*mailmaster) で IMAP に入るための master user。
+    # mailmaster は uidNumber を持たず CN=Users に居る。
     auth_master_user_separator = *
-    passdb master_static {
-      driver = static
+    passdb master-ldap {
+      driver = ldap
+      ldap_base = CN=Users,DC=ad,DC=fickledev,DC=com
       master = yes
       username_filter = mailmaster
-      passdb_static_password = {PLAIN}%{env:MASTER_PASSWORD}
-    }
-    import_environment {
-      MASTER_PASSWORD = %{env:MASTER_PASSWORD}
+      passdb_ldap_bind = yes
+      passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user}))
+      result_success = continue
     }
 
-    # 要件4.4: メールボックスの位置と所有者の識別子は認証基盤から取得せず
-    # 静的な値とする (Kanidmはuid/gidや既定シェル相当の属性を返さない)。
-    # %{user}はbind DNテンプレートに使ったのと同じログイン名 (認証の結果
-    # ではなくクライアントが提示した値) であり、LDAP属性の取得ではない。
-    #
-    # 実機で判明した欠陥と是正: LMTP配送時 (RCPT TO由来) の%{user}は完全な
-    # メールアドレス (someone@fickledev.com) だが、IMAP認証時の%{user}は
-    # Kanidmのbind DNテンプレート (spn=%{user},app=mail,...) の制約上アカウント
-    # 名のみ (someone) であり、無加工の%{user}では配送先と取得先のディレクトリ
-    # が食い違っていた。passdbのbind_userdnは変更せず (アカウント名のみで
-    # bindが成立する形式を維持する必要がある)、userdb側だけを
-    # %{user | username | lower} で正規化してドメイン部を落とし小文字化する
-    # ことで両者を同一パスに揃える (Dovecot 2.4のsettings variablesフィルタ、
-    # https://doc.dovecot.org/2.4.2/core/settings/variables.html。
-    # user|usernameはローカル部を取り出すフィルタで、既にドメインを含まない
-    # 値には無害。lowerは本来のイメージ既定 mail_home = /srv/vmail/%{user|lower}
-    # が意図していた大小無視との整合を保つ)。
-    userdb static {
+    # LMTP の %{user} は宛先アドレス、IMAP はアカウント名のため、どちらで引いても
+    # sAMAccountName に正規化して同じメールボックスにする。
+    userdb ldap {
+      userdb_ldap_filter = (&(objectClass=user)(uidNumber=*)(|(sAMAccountName=%{user | username})(mail=%{user})))
       fields {
+        user = %{ldap:sAMAccountName | lower}
         uid = vmail
         gid = vmail
-        home = /srv/vmail/%{user | username | lower}
+        home = /srv/vmail/%{ldap:sAMAccountName | lower}
       }
     }
 

@@ -24,13 +24,6 @@ spec:
         # 新しい証明書をimaps/lmtpsへ反映する (kanidmと同じreloader前提)。
         reloader.stakater.com/auto: "true"
     spec:
-      # 要件3.5/5.3: KanidmのClusterIP (kanidm.kanidm.svc) はkanidmが提示する
-      # 証明書のSAN (kanidm.fickledev.com / ldaps.kanidm.fickledev.com) に
-      # 含まれないため直結すると証明書検証が失敗する。ldaps.kanidm.fickledev.comを
-      # ClusterIPへ解決させるCoreDNSのカスタム上書き (apps/coredns-custom/) と
-      # 組み合わせ、検証を有効にしたままクラスタ内で完結させる。hostAliases
-      # (Pod単位の/etc/hosts) はDovecotの内部LDAPクライアントが参照しないため
-      # 使わない (実機でinternal auth failureを確認済み)。
       securityContext:
         # イメージはvmail (uid/gid 1000) の非numeric USER指定 (Dockerfile上)
         # でビルドされており、kubeletのrunAsNonRoot検証は数値UIDを静的に
@@ -58,12 +51,6 @@ spec:
               containerPort: 31993
             - name: lmtp
               containerPort: 31024
-          env:
-            - name: MASTER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: mailbox-master-secret
-                  key: MASTER_PASSWORD
           securityContext:
             # Dovecotのimap-login/anvilはログイン用の空chroot監獄
             # (/run/dovecot/login等) にchroot(2)する設計で、これにはSYS_CHROOTが
@@ -115,13 +102,20 @@ spec:
           persistentVolumeClaim:
             claimName: mailbox-data
         - name: config
-          configMap:
-            name: mailbox-config
-            # ldap.confを除外する (このディレクトリはDovecotの!include conf.d/*.confの
-            # 対象であり、OpenLDAP形式のldap.confを混ぜるとFatalになる)。
-            items:
-              - key: 10-mailbox.conf
-                path: 10-mailbox.conf
+          projected:
+            sources:
+              # ldap.confを除外する (このディレクトリはDovecotの!include conf.d/*.confの
+              # 対象であり、OpenLDAP形式のldap.confを混ぜるとFatalになる)。
+              - configMap:
+                  name: mailbox-config
+                  items:
+                    - key: 10-mailbox.conf
+                      path: 10-mailbox.conf
+              - secret:
+                  name: mailbox-ldap-secret
+                  items:
+                    - key: 20-ldap-auth.conf
+                      path: 20-ldap-auth.conf
         - name: ldap-conf
           configMap:
             name: mailbox-config
@@ -132,7 +126,7 @@ spec:
           # cert-manager (namespace cert-manager) が発行するワイルドカード証明書を
           # Reflectorでこの名前空間へ複製したSecret (apps/cluster-issuer/wildcard-certificate.yaml
           # のreflection-auto-namespacesにmailboxを追加済み)。このnamespace専用の
-          # Certificateは発行しない (kanidmと異なりLDAPS同等の別名を要さないため)。
+          # Certificateは発行しない (LDAPS同等の別名を要さないため)。
           secret:
             secretName: tls-fickledev-com
         - name: tmp
