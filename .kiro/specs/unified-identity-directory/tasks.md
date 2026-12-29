@@ -166,7 +166,7 @@
   - _Requirements: 1.2, 1.4, 5.1, 5.2, 5.3, 5.5_
 
 - [ ] 9. NAS のデータを TrueNAS へ移して Nextcloud を切り替える
-- [ ] 9.1 NAS の NFS の共有を宣言する
+- [x] 9.1 NAS の NFS の共有を宣言する
   - spec `truenas-storage-consolidation` のタスク 4.6 が完了し、VM 201 が iSCSI の `nas-data` で `/srv/nas-data` をマウントしていることを確かめる。未完了なら止める
   - `zfs-pool/nas/smb` を `172.16.0.10` で、`172.16.0.152` だけに Mapall `nextcloud-nfs` で出す NFS の共有を宣言する
   - 移行の間だけ、同じ path を `172.16.0.201` だけに Maproot `root` で出す一時の NFS の共有を宣言する
