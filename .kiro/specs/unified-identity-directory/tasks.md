@@ -23,7 +23,7 @@
   - _Requirements: 5.5, 8.3_
 
 - [ ] 2. DC の置き場を TrueNAS に用意する
-- [ ] 2.1 `br0` を作って宣言に取り込む
+- [x] 2.1 `br0` を作って宣言に取り込む
   - spec `truenas-storage-consolidation` のタスク 4.5 が完了していることを確かめる。未完了なら止める
   - TrueNAS の UI で、`enp2s0f0` の alias の削除と `br0`(members `enp2s0f0`、`192.168.1.10/24`)の作成を 1 回の変更として Test Changes → Save で確定する(手作業 1)
   - `br0` を `truenas_network_interface.br0` として import し、`truenas_network_interface.lan` を `aliases = []` に変える。`storage` と `truenas_network_config` は変えない
