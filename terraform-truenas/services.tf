@@ -32,3 +32,11 @@ resource "truenas_user" "truenas_admin" {
   full_name = "Local Administrator"
   sshpubkey = var.ssh_public_key
 }
+
+resource "truenas_service" "cifs" {
+  name    = "cifs"
+  enabled = true
+  running = true
+
+  depends_on = [truenas_directoryservices.ad]
+}

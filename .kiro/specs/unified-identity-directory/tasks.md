@@ -112,7 +112,7 @@
   - 誤ったパスワードと、サービスアカウント(`mail-ldap-search`)でのログインが拒否される
   - 3 つの確認がすべて通る。成立しなければ要件 3 が満たせないので止めて報告する
   - _Requirements: 3.1, 3.2_
-- [ ] 7.4 SMB のサービスと NAS の dataset・SMB の共有を宣言する
+- [x] 7.4 SMB のサービスと NAS の dataset・SMB の共有を宣言する
   - SMB のサービスを有効にする
   - dataset `zfs-pool/nas` と、`share_type = "MULTIPROTOCOL"` の `zfs-pool/nas/smb` を宣言する
   - NFS の写像先のローカルのユーザー・グループ `nextcloud-nfs`(uid 994、gid 992)を、ログインも SMB の認証もしない形で宣言する

@@ -7,7 +7,7 @@ TrueNAS Community Edition (`192.168.1.10`、HPE MicroServer Gen10) の構成を�
 
 ネットワーク (LAN 側のブリッジ `br0`・ストレージ側の NIC、既定経路、DNS、ホスト名)、AD の DC の VM
 (`dc1`) とその zvol、サービス
-(SSH、iSCSI、UPS の NUT secondary)、プールと zvol、iSCSI の target / extent、スナップショット、scrub、
+(SSH、SMB、iSCSI、UPS の NUT secondary)、AD への参加、NAS の dataset と SMB の共有、プールと zvol、iSCSI の target / extent、スナップショット、scrub、
 アラートを宣言する。TrueNAS 本体の導入と `truenas_admin` の作成、DC の VM の OS の導入は
 手作業で、本モジュールの対象外。
 
