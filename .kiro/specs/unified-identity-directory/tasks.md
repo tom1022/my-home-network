@@ -65,8 +65,8 @@
   - TrueNAS と `192.168.20.0/24` の端末から `dc1.ad.fickledev.com` が `192.168.1.20` に、ドメインの SRV レコードが DC に解決され、Gatus の `samba-ad-dns` が成功し Beszel に `samba-ad` が見える
   - _Requirements: 4.1_
 
-- [ ] 5. 人間の利用者を AD に作る
-- [ ] 5.1 運用者の利用者を作る
+- [x] 5. 人間の利用者を AD に作る
+- [x] 5.1 運用者の利用者を作る
   - 運用者が DC 上で `tochi` を `OU=People` に作る。`givenName`・`sn`、`mail` は `tochi@fickledev.com`、`uidNumber` は 10001 以降の未使用の値、`gidNumber` は 10000 にし、パスワードは利用者自身が設定する(手作業 5)
   - リポジトリに利用者を宣言しない
   - `tochi` が `OU=People` にあり、`mail` と `uidNumber` と `gidNumber` を持ち、LDAPS で bind できる
