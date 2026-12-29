@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the Samba AD domain to Proxmox Backup Server
+OnFailure={{ systemd_failure_notify_unit_name }}%n.service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/samba-ad-backup.env
+ExecStart=/usr/local/sbin/samba-ad-backup.sh

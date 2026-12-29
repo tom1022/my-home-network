@@ -1,0 +1,60 @@
+---
+- name: Ensure the Proxmox archive key is installed
+  ansible.builtin.get_url:
+    url: "{{ samba_ad_dc_pbs_client_key_url }}"
+    dest: "{{ samba_ad_dc_pbs_client_keyring_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Ensure the Proxmox Backup client repository is configured
+  ansible.builtin.deb822_repository:
+    name: pbs-client
+    types: deb
+    uris: http://download.proxmox.com/debian/pbs-client
+    suites: "{{ ansible_distribution_release }}"
+    components: main
+    signed_by: "{{ samba_ad_dc_pbs_client_keyring_path }}"
+  register: samba_ad_dc_pbs_client_repo
+
+- name: Ensure proxmox-backup-client is installed
+  ansible.builtin.apt:
+    name: proxmox-backup-client
+    state: present
+    update_cache: "{{ samba_ad_dc_pbs_client_repo is changed }}"
+
+- name: Ensure the PBS credentials of the backup are present
+  ansible.builtin.copy:
+    content: |
+      PBS_REPOSITORY="{{ samba_ad_dc_pbs_repository }}"
+      PBS_PASSWORD="{{ samba_ad_dc_pbs_token_secret }}"
+    dest: /etc/samba-ad-backup.env
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Ensure the backup script is installed
+  ansible.builtin.template:
+    src: samba-ad-backup.sh.j2
+    dest: /usr/local/sbin/samba-ad-backup.sh
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Ensure the backup units are installed
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [samba-ad-backup.service, samba-ad-backup.timer]
+  register: samba_ad_dc_backup_units
+
+- name: Ensure the backup timer is enabled and started
+  ansible.builtin.systemd:
+    name: samba-ad-backup.timer
+    enabled: true
+    state: "{{ 'restarted' if samba_ad_dc_backup_units is changed else 'started' }}"
+    daemon_reload: "{{ samba_ad_dc_backup_units is changed }}"

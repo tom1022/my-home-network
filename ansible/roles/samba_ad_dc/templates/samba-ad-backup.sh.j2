@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+
+# Debian 13 の /tmp は RAM 上の tmpfs のため /var/tmp を使う。
+dir=$(mktemp -d -p /var/tmp samba-ad-backup.XXXXXX)
+trap 'rm -rf -- "$dir"' EXIT
+
+samba-tool domain backup offline --targetdir="$dir"
+proxmox-backup-client backup "samba-ad.pxar:$dir" --backup-type host --backup-id samba-ad

@@ -29,3 +29,10 @@ samba_ad_dc_samba_tool_secret: >-
   args = sys.argv[1:];
   args[-1] += os.environ['SAMBA_SECRET'];
   sys.exit(samba_tool(*args))
+
+# 公開 CA の証明書を検証できるよう、PBS は IP でなく管理用の名前で指す。
+samba_ad_dc_pbs_repository: >-
+  backup@pbs!samba-ad@{{ mgmt_endpoints.pbs.fqdns[0].name }}:{{ hostvars['pbs'].pbs_backup_target_datastore_id }}
+samba_ad_dc_pbs_client_key_url: "https://enterprise.proxmox.com/debian/proxmox-release-{{ ansible_distribution_release }}.gpg"
+samba_ad_dc_pbs_client_keyring_path: "/usr/share/keyrings/proxmox-release-{{ ansible_distribution_release }}.gpg"
+samba_ad_dc_backup_calendar: "*-*-* 02:00:00 Asia/Tokyo"

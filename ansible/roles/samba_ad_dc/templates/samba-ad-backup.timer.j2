@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily Samba AD domain backup
+
+[Timer]
+OnCalendar={{ samba_ad_dc_backup_calendar }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
