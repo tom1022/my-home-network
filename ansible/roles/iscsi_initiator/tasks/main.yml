@@ -107,17 +107,28 @@
       loop: "{{ (iscsi_initiator_mount_guards | map(attribute='paths') | flatten + iscsi_initiator_ct_start_mounts) | unique }}"
       when: not ansible_check_mode
 
-    - name: Make unmounted mount points immutable
+    # マウント済みの間は下の実体を直接見られないため、親ディレクトリを一時 bind mount して見る
+    # (非再帰なのでマウント先の下の実体が現れる)。
+    - name: Make the directories under the mount points immutable
       ansible.builtin.shell:
         cmd: |
           set -e
-          mountpoint -q "$P" && exit 0
-          attrs=$(lsattr -d "$P")
+          if mountpoint -q "$P"; then
+            T=$(mktemp -d)
+            trap 'umount "$T" 2>/dev/null || true; rmdir "$T"' EXIT
+            mount --bind "$(dirname "$P")" "$T"
+            D="$T/$(basename "$P")"
+          else
+            D="$P"
+          fi
+          attrs=$(lsattr -d "$D")
           case "${attrs%% *}" in *i*) exit 0 ;; esac
-          chattr +i "$P"
+          [ "$CHECK" = true ] || chattr +i "$D"
           echo changed
       environment:
         P: "{{ item }}"
+        CHECK: "{{ ansible_check_mode | string | lower }}"
       register: iscsi_initiator_chattr
       changed_when: "'changed' in iscsi_initiator_chattr.stdout"
+      check_mode: false
       loop: "{{ (iscsi_initiator_mount_guards | map(attribute='paths') | flatten + iscsi_initiator_ct_start_mounts) | unique }}"
