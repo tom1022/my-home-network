@@ -149,6 +149,10 @@ vps_proxy_static_dns_overrides:
   - name: ldaps.kanidm.fickledev.com
     ips:
       - 192.168.1.151
+  # 公開 DNS のワイルドカードに解決させない。
+  - name: dc1.ad.fickledev.com
+    ips:
+      - 192.168.1.20
 
 # --- エッジホストの衛生 (EdgeHostAlignment) ---
 
