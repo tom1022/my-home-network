@@ -28,7 +28,7 @@
 - Samba AD DC の構成(Ansible role `samba_ad_dc`。ドメイン、TLS、パスワードの方針、メール用のサービスアカウント、退避)
 - 現 NAS のデータの TrueNAS への移行、Nextcloud(`gitops/apps/nextcloud` の NFS の `server`)の参照先の切り替え、VM 201 とその宣言(`nas` role、`nas.yml`、インベントリ、Terraform、PBS の対象、監視の対象)の撤去と、VM 201 とともに不要になる `nas-data` の iSCSI の target・zvol と NAS の分の一時 LV の削除
 - メール基盤 2 系統の LDAP 認証とアドレス解決、`noreply` と `mailmaster` の AD のサービスアカウント化
-- DC の名前解決(CoreDNS の固定、VPS の `/etc/hosts`、OPNsense の Query Forwarding の手作業、Gatus の DNS 監視)
+- DC の名前解決(CoreDNS の固定、VPS の `/etc/hosts`、OPNsense の Query Forwarding の宣言、Gatus の DNS 監視)
 
 ### Out of Boundary
 - spec `truenas-storage-consolidation` が作るもの(本 spec はその完了を前提にする): TrueNAS の導入の確認(同 spec のタスク 1.1)、`enp2s0f1` の結線(1.2)、API キーと HCP のワークスペース(1.3)、`terraform-truenas/` の土台・ネットワーク・SSH・NFS・iSCSI のサービス(2.1〜2.3)、アラートの送り先(2.4)、`storage_disk` の `by_path`・`nas` role の mount の opts・iSCSI の initiator の role `iscsi_initiator`・LXC の `start_on_boot`(3.1〜3.4)、`sdc` の移設と消費者への iSCSI での出し直し(VM 201 の `nas-data` を含む。4.1〜4.7)、PBS のデータストアの移行(5.1〜5.4)、`sdb` の移設と Nextcloud の宅内の退避先(6.1〜6.4)
@@ -43,7 +43,7 @@
 - Proxmox(`terraform/` の `vms`)、PBS(LXC 202、`pbs_backup_targets`)
 - k3s の CoreDNS(`coredns-custom`)、Infisical Operator、`gitops/apps/nextcloud`・`gitops/apps/mailbox`
 - Cloudflare の DNS-01(`CLOUDFLARE_DNS01_API_TOKEN`)
-- OPNsense の Unbound による `ad.fickledev.com` の転送(手作業)
+- OPNsense の Unbound による `ad.fickledev.com` の転送(spec `opnsense-iac` の適用経路)
 - Tailscale(VPS → `192.168.1.0/24` の経路)
 - 既存の通知経路(`systemd_failure_notify`、Beszel、Gatus)
 
@@ -137,6 +137,7 @@ ansible/inventory/host_vars/samba-ad/main.yml
 - `ansible/roles/pbs/`(または `host_vars/pbs`) — DC 用の API トークンと datastore の権限、`host/samba-ad` の世代整理の prune job(`keep-last` は `pbs_backup_keep_last`)
 - `ansible/roles/mailserver/{defaults/main.yml,tasks/main.yml,templates/compose.yaml.j2,templates/dovecot.cf.j2,templates/ldap.conf.j2,templates/fail2ban-jail.cf.j2}`、`ansible/inventory/host_vars/vps/main.yml` — 接続先とフィルタを Samba AD に変える。`noreply` と `mailmaster` を AD の passdb にする。`templates/user-patches.sh.j2` とその配置、`noreply.passwd` の配置、`MASTER_PASSWORD` を削る
 - `ansible/roles/vps_proxy/defaults/main.yml` — `vps_proxy_static_dns_overrides` に `dc1.ad.fickledev.com` → `192.168.1.20` を足す(`ldaps.kanidm` の固定は spec `keycloak-oidc` が消す)
+- `ansible/inventory/group_vars/opnsense/main.yml`、`ansible/roles/opnsense/tasks/stage_unbound.yml` — `ad.fickledev.com` の Query Forwarding の宣言と適用
 - `ansible/inventory/group_vars/console/main.yml` — Beszel の `beszel_systems` に `samba-ad` を足し、`nas` を消す。Gatus に `samba-ad-dns` を足す
 - `ansible/inventory/group_vars/all/vault.yml.example` — 新しい変数名を足し、`nas` だけが使う変数名を消す
 - `ansible/playbooks/site.yml` — `samba_ad_dc.yml` を import し、`nas.yml` を消す
@@ -200,7 +201,7 @@ graph TD
 | TrueNasDirectory | Terraform | AD 参加、idmap、SSH、SMB の認証 | 1.2, 1.3, 2.1〜2.3, 3.1, 3.2, 4.1 | SambaAdDc (P0) | State |
 | NasShares | Terraform / gitops / Ansible | NAS の dataset・共有、データの移行、参照先の切り替え | 1.3, 7.1〜7.4 | TrueNasDirectory (P0), spec `truenas-storage-consolidation` (P0) | Batch |
 | MailAuth | Ansible / gitops | メールの認証と宛先解決 | 1.2〜1.4, 5.1〜5.5 | SambaAdDc (P0), NameResolution (P0) | — |
-| NameResolution | 手作業 / gitops / Ansible | `dc1.ad.fickledev.com` の解決 | 4.1, 5.1 | OPNsense (P0) | — |
+| NameResolution | gitops / Ansible | `dc1.ad.fickledev.com` の解決 | 4.1, 5.1 | OPNsense (P0) | — |
 | Nas201Removal | 全リポジトリ | VM 201 とその宣言の撤去 | 1.4, 7.5 | NasShares (P0) | — |
 
 ### Gen10
@@ -365,7 +366,7 @@ graph TD
 ### 名前解決
 
 #### NameResolution
-`dc1.ad.fickledev.com` は、OPNsense の `ad.fickledev.com` の Query Forwarding(手作業 2)が無い経路では公開 DNS のワイルドカードに解決される。DC の名前を経路に依らず固定できるものは固定する。
+`dc1.ad.fickledev.com` は、OPNsense の `ad.fickledev.com` の Query Forwarding(`opnsense_unbound_forwards`)が無い経路では公開 DNS のワイルドカードに解決される。DC の名前を経路に依らず固定できるものは固定する。
 
 | クライアント | リゾルバ | 対処 |
 |--------------|----------|------|
@@ -374,7 +375,7 @@ graph TD
 | VPS のホスト | `/etc/hosts` → tailscale DNS | `vps_proxy_static_dns_overrides` に `dc1.ad.fickledev.com` → `192.168.1.20` を足す |
 | VPS の docker-mailserver のコンテナ | `100.100.100.100` | 固定しない(Dovecot が `/etc/hosts` を見ない)。OPNsense の Query Forwarding に依る |
 
-- OPNsense の Query Forwarding は Unbound の type forward。25.7 以降のテンプレートが `domain-insecure` と `private-domain` を自動で出す。2026-12-10 に OPNsense は 26.7.11 に更新されており、実機の 26.7.11 のテンプレート `/usr/local/opnsense/service/templates/OPNsense/Unbound/core/private_domains.conf` L1-22 で、type `forward` の有効なドメインに `domain-insecure` が、`system.webgui.nodnsrebindcheck` が無ければ `private-domain` も出ることを確かめた(実機の `config.xml` にこの設定は無い)。
+- OPNsense の Query Forwarding は Unbound の type forward で、`ansible/inventory/group_vars/opnsense/main.yml` の `opnsense_unbound_forwards` に宣言し、`playbooks/opnsense.yml` の `stage_unbound` が適用する。25.7 以降のテンプレートが `domain-insecure` と `private-domain` を自動で出す。2026-12-10 に OPNsense は 26.7.11 に更新されており、実機の 26.7.11 のテンプレート `/usr/local/opnsense/service/templates/OPNsense/Unbound/core/private_domains.conf` L1-22 で、type `forward` の有効なドメインに `domain-insecure` が、`system.webgui.nodnsrebindcheck` が無ければ `private-domain` も出ることを確かめた(実機の `config.xml` にこの設定は無い)。
 - 検知は Monitoring の `samba-ad-dns`。
 
 ## Data Models
@@ -467,11 +468,10 @@ graph TD
 
 ## 手作業(Git 外の操作)
 1. TrueNAS の UI で、`enp2s0f0` の alias の削除と `br0`(members `enp2s0f0`、`192.168.1.10/24`)の作成を 1 回の変更として Test Changes → Save で確定する。その後 `terraform import truenas_network_interface.br0 br0`。
-2. OPNsense の Unbound に、`ad.fickledev.com` の問い合わせを `192.168.1.20` へ転送する Query Forwarding(type forward)を足す。
-3. Infisical の `prod` に、Data Contracts の新設のキーを登録する。
-4. DC の VM に Debian 13 を netinst の ISO から入れる(TrueNAS の VM の表示から)。
-5. 利用者の作成: DC 上で `samba-tool user create <name> --userou=OU=People --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000` を実行し、利用者自身がパスワードを設定する。
-6. 統合テストの `idtest` の作成と削除(本番の変更なので、実施の前に承認を取る)。削除では AD のアカウントと `IDTEST_PASSWORD` に加え、k3s の Dovecot に残るメールボックス `/srv/vmail/idtest` も消す。
+2. Infisical の `prod` に、Data Contracts の新設のキーを登録する。
+3. DC の VM に Debian 13 を netinst の ISO から入れる(TrueNAS の VM の表示から)。
+4. 利用者の作成: DC 上で `samba-tool user create <name> --userou=OU=People --given-name --surname --mail-address=<name>@fickledev.com --uid-number=<10001 以降の未使用の値> --gid-number=10000` を実行し、利用者自身がパスワードを設定する。
+5. 統合テストの `idtest` の作成と削除(本番の変更なので、実施の前に承認を取る)。削除では AD のアカウントと `IDTEST_PASSWORD` に加え、k3s の Dovecot に残るメールボックス `/srv/vmail/idtest` も消す。
 
 ## 決定
 ユーザーが 2026-12-10 に推奨案で承認したもの:

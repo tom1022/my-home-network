@@ -158,6 +158,10 @@ opnsense_unbound_host_overrides_static:
   - {hostname: mailu, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
   - {hostname: garage, domain: fickledev.com, record_type: A, value: 192.168.1.150, description: ""}
   - {hostname: ldaps.kanidm, domain: fickledev.com, record_type: A, value: 192.168.1.151, description: ""}
+# type forward の有効なドメインには、テンプレートが domain-insecure と private-domain を出すので、
+# DNSSEC 検証と rebind 保護の下でも私設アドレスの応答が通る。
+opnsense_unbound_forwards:
+  - {domain: ad.fickledev.com, target: 192.168.1.20, description: ""}
 opnsense_unbound_general:
   enabled: true
   port: 5353

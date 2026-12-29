@@ -31,7 +31,7 @@
   - _Requirements: 6.2, 8.1, 8.4_
 - [x] 2.2 DC の zvol と VM を宣言して OS を入れる
   - zvol `zfs-pool/vm/samba-ad`(32G)と、2 vCPU・メモリ 1536 MiB・VirtIO のディスクと NIC(`br0`)・`autostart = true` の VM を宣言する。`force_destroy` は false のまま
-  - VM の表示から Debian 13 を netinst の ISO で入れ、アドレスを `192.168.1.20/24`、ゲートウェイと DNS を `192.168.1.1` にする(手作業 4)
+  - VM の表示から Debian 13 を netinst の ISO で入れ、アドレスを `192.168.1.20/24`、ゲートウェイと DNS を `192.168.1.1` にする(手作業 3)
   - 作業機から `192.168.1.20` に SSH で届き、TrueNAS から VM に ping が通り、2 回目の plan で差分が 0 になる
   - _Requirements: 6.1, 6.2, 8.1, 8.4_
 - [x] 2.3 DC のホストを Ansible の管理対象に加える
@@ -59,15 +59,15 @@
   - 3 つのサービスアカウントが LDAPS で自分の DN で bind でき、`truenas` の A レコードが DC から引け、2 回目の適用で changed が 0 になる
   - _Requirements: 1.1, 5.5, 8.2, 8.3, 8.4_
 
-- [ ] 4. OPNsense の転送と DC の監視を有効にする
-  - OPNsense の Unbound に、`ad.fickledev.com` を `192.168.1.20` へ転送する Query Forwarding(type forward)を足す(手作業 2)
+- [x] 4. OPNsense の転送と DC の監視を有効にする
+  - OPNsense の Unbound に、`ad.fickledev.com` を `192.168.1.20` へ転送する Query Forwarding(type forward)を `opnsense_unbound_forwards` に宣言して適用する
   - Gatus に `samba-ad-dns`(`192.168.10.1` に `dc1.ad.fickledev.com` の A を問い合わせ、`NOERROR` と `192.168.1.20` を条件にする)を、Beszel に `samba-ad` を足す
   - TrueNAS と `192.168.20.0/24` の端末から `dc1.ad.fickledev.com` が `192.168.1.20` に、ドメインの SRV レコードが DC に解決され、Gatus の `samba-ad-dns` が成功し Beszel に `samba-ad` が見える
   - _Requirements: 4.1_
 
 - [x] 5. 人間の利用者を AD に作る
 - [x] 5.1 運用者の利用者を作る
-  - 運用者が DC 上で `tochi` を `OU=People` に作る。`givenName`・`sn`、`mail` は `tochi@fickledev.com`、`uidNumber` は 10001 以降の未使用の値、`gidNumber` は 10000 にし、パスワードは利用者自身が設定する(手作業 5)
+  - 運用者が DC 上で `tochi` を `OU=People` に作る。`givenName`・`sn`、`mail` は `tochi@fickledev.com`、`uidNumber` は 10001 以降の未使用の値、`gidNumber` は 10000 にし、パスワードは利用者自身が設定する(手作業 4)
   - リポジトリに利用者を宣言しない
   - `tochi` が `OU=People` にあり、`mail` と `uidNumber` と `gidNumber` を持ち、LDAPS で bind できる
   - _Requirements: 1.1, 8.2_

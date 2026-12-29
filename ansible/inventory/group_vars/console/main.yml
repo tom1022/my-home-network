@@ -130,6 +130,9 @@ beszel_systems:
   - name: nas
     host: 192.168.1.201
     description: "KVM ゲスト。NAS"
+  - name: samba-ad
+    host: 192.168.1.20
+    description: "TrueNAS の VM。Samba AD DC"
   - name: vps
     host: 100.109.6.7
     description: "VPS。tailnet のアドレスで待ち受ける"
@@ -177,6 +180,16 @@ gatus_endpoints:
     conditions:
       - "[DNS_RCODE] == NOERROR"
     description: "OPNsense の host override (group_vars/opnsense の opnsense_unbound_host_overrides で宣言)。壊れると経路1のKanidm認証が成立しない"
+  - name: samba-ad-dns
+    url: "192.168.10.1"
+    dns:
+      query-name: "dc1.ad.fickledev.com"
+      query-type: "A"
+    conditions:
+      - "[DNS_RCODE] == NOERROR"
+      - "[BODY] == 192.168.1.20"
+    description: "OPNsense の ad.fickledev.com の Query Forwarding (opnsense_unbound_forwards) と DC の DNS。
+      転送が消えると名前は公開ワイルドカードに解決される"
   - name: mgmt-dns
     url: "192.168.10.1"
     dns:
