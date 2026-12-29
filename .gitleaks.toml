@@ -13,6 +13,7 @@ regex = '''K10[0-9a-f]{64}::(?:server|node):[0-9a-f]{16,64}'''
 keywords = ["k3s", "node_token", "K10"]
 
 # generic-api-key false positives: a Dovecot password scheme name and a design
-# component name, both following "password"/"secret"-like keywords.
+# component name, both following "password"/"secret"-like keywords; and the
+# CHANGEME_ placeholders in *.example files.
 [allowlist]
-regexes = ['''^SHA512-CRYPT$''', '''^Nas201Removal$''']
+regexes = ['''^SHA512-CRYPT$''', '''^Nas201Removal$''', '''^CHANGEME_''']

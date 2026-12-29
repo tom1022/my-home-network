@@ -261,11 +261,11 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 - spec `nextcloud-k3s-migration` のタスク 10 (10.1〜10.4) と 11 (11.1〜11.8) は、tasks.md ですべて完了。hp-z440 の `pvesh get /cluster/resources --type vm` の VMID は 108、110、150、151、152、153、201、202、9000、9001、9002 で、105 は無い
 - 場合 A (移設だけ) と判定する。`sdb` の移設と退避先の維持はタスク 4.1〜4.7 の中で実施済み (`zfs-backup` を import し、zvol `zfs-backup/vm-152-disk-0` を iSCSI で k3s-agent-z440 の `/var/lib/nextcloud-backup` へ出している。4.6 の記録)。6.3・6.4 (場合 B) は実施しない
 
-## 7.1 冪等性と gitleaks (2026-12-29 実測、未完了)
+## 7.1 冪等性と gitleaks (2026-12-29 実測)
 
 - `terraform-truenas/` の plan は `No changes` (4.7 の整理の後の実測)
 - `iscsi_initiator.yml --limit k3s-agent-z440,nas,hp-z440`: 1 回目は hp-z440 だけ changed=2 (`pbs-store` のマウント先ディレクトリの属性の task)、2 回目は 3 台とも changed=0
-- gitleaks (docker の `zricethezav/gitleaks:latest`、`detect --redact`、git 履歴 518 コミット) の検出は 1 件: ルール `cloudflare-api-key`、`ansible/inventory/group_vars/all/vault.yml.example` の 43 行目、コミット `9147737b` (2026-12-20)。未対処のまま止めた。このため 7.1 の checkbox は付けない
+- gitleaks (docker の `zricethezav/gitleaks:latest`、`detect --redact`、git 履歴 518 コミット): 初回の検出は 1 件 (`cloudflare-api-key`、`vault.yml.example` の 43 行目)。値は `CHANGEME_` で始まるプレースホルダで誤検知。`.gitleaks.toml` の allowlist に `^CHANGEME_` を足し、再実行で `no leaks found`
 
 ## 7.3 Garage のスナップショットと scrub の予定 (2026-12-29 実測、判定は日数待ち)
 
