@@ -29,7 +29,7 @@
   - `br0` を `truenas_network_interface.br0` として import し、`truenas_network_interface.lan` を `aliases = []` に変える。`storage` と `truenas_network_config` は変えない
   - TrueNAS の管理 UI と SSH に `192.168.1.10` で届き、2 回目の plan で差分が 0 になる
   - _Requirements: 6.2, 8.1, 8.4_
-- [ ] 2.2 DC の zvol と VM を宣言して OS を入れる
+- [x] 2.2 DC の zvol と VM を宣言して OS を入れる
   - zvol `zfs-pool/vm/samba-ad`(32G)と、2 vCPU・メモリ 1536 MiB・VirtIO のディスクと NIC(`br0`)・`autostart = true` の VM を宣言する。`force_destroy` は false のまま
   - VM の表示から Debian 13 を netinst の ISO で入れ、アドレスを `192.168.1.20/24`、ゲートウェイと DNS を `192.168.1.1` にする(手作業 4)
   - 作業機から `192.168.1.20` に SSH で届き、TrueNAS から VM に ping が通り、2 回目の plan で差分が 0 になる

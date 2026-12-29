@@ -5,10 +5,11 @@ TrueNAS Community Edition (`192.168.1.10`、HPE MicroServer Gen10) の構成を�
 
 ## 範囲
 
-ネットワーク (LAN 側・ストレージ側の NIC、既定経路、DNS、ホスト名)、サービス
+ネットワーク (LAN 側のブリッジ `br0`・ストレージ側の NIC、既定経路、DNS、ホスト名)、AD の DC の VM
+(`dc1`) とその zvol、サービス
 (SSH、iSCSI、UPS の NUT secondary)、プールと zvol、iSCSI の target / extent、スナップショット、scrub、
-アラートを宣言する。TrueNAS 本体の導入と `truenas_admin` の作成は手作業で、
-本モジュールの対象外。
+アラートを宣言する。TrueNAS 本体の導入と `truenas_admin` の作成、DC の VM の OS の導入は
+手作業で、本モジュールの対象外。
 
 provider は `truenas/truenas` を `1.9.3` に完全一致で固定している
 (`versions.tf`)。TrueNAS の WebSocket API (`wss://truenas.mgmt.fickledev.com/api/current`) で
@@ -40,6 +41,10 @@ LAN 内の `192.168.1.10` に届かない。
 3. `sdc` を Gen10 へ移設した後に、プールと既存の zvol を import する。
 4. iSCSI を適用する。
 5. スナップショット・scrub・アラートを適用する。
+6. `br0` を作る。TrueNAS の UI で `enp2s0f0` の alias の削除と `br0` (members `enp2s0f0`、
+   `192.168.1.10/24`) の作成を 1 回の変更として Test Changes → Save で確定し、
+   `terraform import truenas_network_interface.br0 br0` で取り込む。
+7. DC の zvol と VM を適用し、VM に OS を導入する。
 
 `sdc` の移設の前に適用できるのはネットワーク・サービス・SSH・アラートだけなので、
 移設の前は `-target` で前段のリソースだけを適用する。移設の後は 1 回の
@@ -47,6 +52,21 @@ LAN 内の `192.168.1.10` に届かない。
 
 import の直後の plan には、import で取れない属性の差分が出る。その apply の後の
 plan で差分が 0 であることを確かめる。
+
+## DC の VM の OS
+
+Debian 13 を公式の netinst ISO (SHA512SUMS で照合) から導入する。導入の間だけ CDROM と
+DISPLAY のデバイスを TrueNAS に足し、終わったら外す (宣言しない)。
+
+- ホスト名 `dc1`、ドメイン `ad.fickledev.com`
+- `192.168.1.20/24`、ゲートウェイと DNS は `192.168.1.1`
+- root はロック。ログインユーザーは `tochi` でパスワードはロックし、SSH は公開鍵
+  (`TF_VAR_ssh_public_key`) だけ
+- `tochi` は `/etc/sudoers.d/90-tochi` でパスワードなしの sudo
+- パッケージは SSH サーバー、`sudo`、`python3`、`systemd-timesyncd`
+- NIC 名は `/etc/systemd/network/10-lan0.link` (`Driver=virtio_net`) で `lan0` に固定し、
+  `update-initramfs -u` する。固定しないと、DISPLAY を外した時点で PCI スロットがずれて
+  名前が変わり、ネットワークが上がらない。
 
 ## 適用方法
 
