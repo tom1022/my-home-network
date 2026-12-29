@@ -208,3 +208,10 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
   | 新 (`/mnt/pbs-datastore`) | 251116 | 65567 | 428892441430 |
 
   (シンボリックリンクなどの他の種別は両方とも 0)
+
+## 5.3 LXC 202 のマウントポイントの切り替え (2026-12-29 実測)
+
+- LXC 202 の停止中に `pct set 202 -mp0 /mnt/pbs-datastore,mp=/mnt/zfs-pool-0 -onboot 0` を実行した。`pct config 202`: `mp0: /mnt/pbs-datastore,mp=/mnt/zfs-pool-0`、`onboot: 0`、旧ボリュームは `unused0: zfs-pool:subvol-202-disk-0` として残った。コンテナ内のパスは `/mnt/zfs-pool-0` のまま
+- `systemctl start pbs-ct-start.service` で LXC 202 が起動し、コンテナ内の `/mnt/zfs-pool-0` は `/dev/sdb1` (600G、使用 412G)。`proxmox-backup` と `proxmox-backup-proxy` が active。`ct`・`vm` の所有者はコンテナ内で uid 34 (`backup`)
+- `proxmox-backup-manager verify zfs-pool`: 9 グループ、17 スナップショット、エラー 0、`TASK OK` (所要約 2 時間 10 分)。verify-job の設定は元から無い
+- 一時の NFS マウント `/mnt/pbs-old` は umount して削除した。旧 dataset と NFS 共有 `pbs_old` は 5.4 まで残す
