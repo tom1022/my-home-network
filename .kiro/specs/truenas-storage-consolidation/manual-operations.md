@@ -195,3 +195,16 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 - 2 回目以降の適用: `changed=0`
 - 旧 dataset: hp-z440 から `172.16.0.10:/mnt/zfs-pool/subvol-202-disk-0` を NFSv4.2 の ro でマウントして `ct`・`mail-backup`・`vm` が uid 100034 / 100000 のまま見えることを確認した (マウント先 `/mnt/pbs-old`、手動のマウントで宣言外)。使用量 404G
 - 適用で見つかった 2 つの不具合を role で直した: `storage_disk` の `by_path` 指定時に `scsi_address` 未定義で失敗する式、`iscsi_initiator` の discovery が毎回 `node.startup` を manual に戻して login の task が毎回 changed になる挙動
+
+## 5.2 PBS のデータの複製 (2026-12-29 実測)
+
+- PBS (LXC 202) を止めたまま、hp-z440 で `rsync -aHAX --numeric-ids /mnt/pbs-old/ /mnt/pbs-datastore/` を実行した (exit 0)。所要約 6 時間 (約 20MB/s)
+- 12 並列の rsync は、単一の HDD(`sdc`)の読み出しと書き込みが競合して遅くなった (約 4MB/s)。直列の 1 本が速い
+- 突き合わせ (`find -mindepth 1 -printf '%y %s\n'` の件数と通常ファイルの `st_size` の合計):
+
+  | | ファイル数 | ディレクトリ数 | 通常ファイルの合計 (B) |
+  | --- | --- | --- | --- |
+  | 旧 (`/mnt/pbs-old`) | 251116 | 65567 | 428892441430 |
+  | 新 (`/mnt/pbs-datastore`) | 251116 | 65567 | 428892441430 |
+
+  (シンボリックリンクなどの他の種別は両方とも 0)

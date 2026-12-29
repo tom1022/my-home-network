@@ -127,7 +127,7 @@
   - hp-z440 に initiator の role を適用し、新しいディスクが xfs でマウントされ、LXC 202 の起動の前提(drop-in と起動用の service)が置かれる
   - hp-z440 で新しい置き場と旧 dataset の両方が見える
   - _Requirements: 3.2_
-- [ ] 5.2 PBS のデータを写して突き合わせる
+- [x] 5.2 PBS のデータを写して突き合わせる
   - PBS を止めたまま、旧 dataset から新しい置き場へ uid と hardlink を保って写す
   - 旧と新のファイル数と合計サイズが一致する
   - _Requirements: 3.3_
