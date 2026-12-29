@@ -153,9 +153,9 @@
 - [ ] 8.4 メールの切り替えを適用する
   - `tochi` が `OU=People` にあり、`mail` が `tochi@fickledev.com` で `uidNumber` を持つことを確かめる
   - 8.1 の CoreDNS の固定を main に入れて同期し、VPS の名前の上書きを適用する。k3s の Pod と VPS のホストから `dc1.ad.fickledev.com` が `192.168.1.20` に解決されることを確かめる
-  - 8.2 を `vps.yml` で適用し、8.3 を main に入れて同期する
+  - 8.2 を `mailserver.yml` で適用し、8.3 を main に入れて同期する
   - メールクライアントの設定手順を、アプリケーションパスワードではなくログインパスワードで設定する手順に書き換える
-  - `tochi` がログインパスワードで IMAP と submission に入れ、`vps.yml` の 2 回目で changed が 0 になる
+  - `tochi` がログインパスワードで IMAP と submission に入れ、`vps.yml` と `mailserver.yml` の 2 回目で changed が 0 になる
   - _Requirements: 1.4, 5.1, 5.4, 8.4_
 - [ ] 8.5 メールの認証と宛先の解決を確かめる
   - `idtest` で IMAP(993)と submission(465)が同じアカウント名とパスワードで通り、誤ったパスワードが拒否される
@@ -211,7 +211,7 @@
 
 - [ ] 11. 統合の検証
 - [ ] 11.1 宣言の冪等性とシークレットの扱いを確かめる
-  - `terraform-truenas` の 2 回目の plan で差分が 0、`samba_ad_dc.yml` と `vps.yml` の 2 回目で changed が 0 になる
+  - `terraform-truenas` の 2 回目の plan で差分が 0、`samba_ad_dc.yml`・`vps.yml`・`mailserver.yml` の 2 回目で changed が 0 になる
   - リポジトリに平文のシークレットと人間の利用者の宣言が無いことを、gitleaks と検索で確かめる
   - すべての確認が通る
   - _Requirements: 8.2, 8.3, 8.4_

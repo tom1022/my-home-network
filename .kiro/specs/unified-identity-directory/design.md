@@ -433,7 +433,7 @@ graph TD
 - DC の停止中に、正しいパスワードの再試行で BAN されないこと。誤パスワードは dovecot jail が 6 回目で BAN すること
 - NAS の移行の件数と合計サイズの記録(7.2)
 - DC の退避が PBS に現れ、`samba-tool domain backup restore` で別の場所に展開できること
-- `terraform-truenas` の 2 回目の plan で差分が 0、`samba_ad_dc.yml`・`vps.yml` の 2 回目で changed が 0(8.4)
+- `terraform-truenas` の 2 回目の plan で差分が 0、`samba_ad_dc.yml`・`vps.yml`・`mailserver.yml` の 2 回目で changed が 0(8.4)
 - Gen10 の再起動で、DC が自動起動し、AD が回復すること
 
 ### Static Checks(CI)
