@@ -77,19 +77,19 @@
   - `idtest` が `IDTEST_PASSWORD` で LDAPS の bind に成功する
   - _Requirements: 8.2, 8.3_
 
-- [ ] 6. DC の退避を PBS へ送る
+- [x] 6. DC の退避を PBS へ送る
 - [x] 6.1 PBS に DC 用のトークンと世代の整理を用意する
   - spec `truenas-storage-consolidation` のタスク 5(PBS のデータストアの移行)が完了していることを確かめる。未完了なら止める
   - DC 専用の API トークンを作り、datastore `zfs-pool` の `DatastoreBackup` だけを与え、作成時に値を Infisical の `PBS_SAMBA_AD_TOKEN_SECRET` に登録する
   - datastore `zfs-pool` にルートの namespace 全体・日次・`keep-last = pbs_backup_keep_last` の prune job を、確かめてから作成・更新する形で宣言する
   - トークンが datastore の `DatastoreBackup` だけを持ち、prune job が PBS にあり、`pbs.yml` の 2 回目で changed が 0 になる
   - _Requirements: 8.1, 8.3, 8.4_
-- [ ] 6.2 DC の日次の退避を構成する
+- [x] 6.2 DC の日次の退避を構成する
   - Proxmox の client のリポジトリから `proxmox-backup-client` を入れる
   - 日次の timer(04:30 の vzdump と重ならない時刻)で、新しい一時ディレクトリに `samba-tool domain backup offline` を作り、host 型・id `samba-ad` で PBS へ送り、一時ディレクトリを消す。失敗は `notify-failure@` へ送る
   - 手動で起動した退避が成功し、2 回目の適用で changed が 0 になる
   - _Requirements: 8.1, 8.3, 8.4_
-- [ ] 6.3 退避が復元できることを確かめる
+- [x] 6.3 退避が復元できることを確かめる
   - PBS に `host/samba-ad` の退避が現れることを確かめる
   - 退避を取り出し、`samba-tool domain backup restore` で DC とは別の場所に展開する。展開したものは確認の後に消す
   - 展開が成功する。成功しなければタスク 7 に進まない
