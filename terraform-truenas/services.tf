@@ -1,6 +1,10 @@
 resource "truenas_ssh_config" "this" {
-  passwordauth = false
-  kerberosauth = false
+  passwordauth = true
+  # sshd の Match Group は大文字小文字を区別し、winbind は名前を小文字で返す。
+  password_login_groups = ["FICKLEDEV\\domain users"]
+  kerberosauth          = false
+
+  depends_on = [truenas_directoryservices.ad]
 }
 
 resource "truenas_service" "ssh" {

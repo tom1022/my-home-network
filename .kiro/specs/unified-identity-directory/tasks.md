@@ -103,7 +103,7 @@
   - 初回は `-target` で前段を先に適用する。初回の構築の順序(`br0` → DC の VM → Samba AD DC の role → AD 参加)を README に書く
   - TrueNAS のディレクトリサービスが健全で、`getent passwd` が `uidNumber` を持つ利用者だけを返し、TrueNAS に `kanidm_unixd` が無く、import の後の apply の次の plan で差分が 0 になる
   - _Requirements: 1.1, 3.2, 4.1, 8.1, 8.3, 8.4_
-- [ ] 7.2 AD の利用者の SSH のパスワード認証を許可する
+- [x] 7.2 AD の利用者の SSH のパスワード認証を許可する
   - SSH の設定を `passwordauth = true`、`password_login_groups = ["FICKLEDEV\\domain users"]` に変える。`kerberosauth = false` は変えず、ローカルの `truenas_admin` は公開鍵だけのままにする
   - 2 回目の plan で差分が 0 になり、`truenas_admin` が公開鍵で SSH に入れる
   - _Requirements: 3.1, 8.1, 8.4_
