@@ -8,11 +8,10 @@
       - samba_ad_dc_mailmaster_password | length > 0
       - samba_ad_dc_acme_contact_email | length > 0
       - samba_ad_dc_acme_cloudflare_api_token | length > 0
-      - samba_ad_dc_pbs_token_secret | length > 0
     fail_msg: >-
       Supply TF_VAR_samba_ad_admin_password, MAIL_AD_SEARCH_PASSWORD,
-      NEXTCLOUD_MAIL_SMTP_PASSWORD, MAIL_MASTER_PASSWORD, LETSENCRYPT_CONTACT_EMAIL,
-      CLOUDFLARE_DNS01_API_TOKEN and PBS_SAMBA_AD_TOKEN_SECRET through `infisical run --env=prod`.
+      NEXTCLOUD_MAIL_SMTP_PASSWORD, MAIL_MASTER_PASSWORD, LETSENCRYPT_CONTACT_EMAIL
+      and CLOUDFLARE_DNS01_API_TOKEN through `infisical run --env=prod`.
     quiet: true
   no_log: true
 
@@ -251,3 +250,5 @@
 
 - name: Configure the daily backup to PBS
   ansible.builtin.include_tasks: backup.yml
+  # トークンは PBS 側で後から作るため、値が無い間もドメインの構成は適用できるようにする。
+  when: samba_ad_dc_pbs_token_secret | length > 0
