@@ -272,3 +272,11 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 - スナップショット task (id 1): dataset `zfs-pool/vm-152-disk-0`、毎日 02:00、世代は 7 DAY、`enabled: true`。宣言は 4.5 で当日に入ったため、自動の世代はまだ無い (`zfs-pool/vm-152-disk-0` のスナップショットは手動の `pre-token-rotation-20260903` だけ)。最初の世代は 2026-12-30 02:00 以降、7 世代の巡回は 2027-01-06 以降に判定できる
 - scrub: `zfs-pool` は毎月 1 日 03:00、`zfs-backup` は毎月 1 日 04:00、`enabled: true`、threshold 35。`zfs-pool` は 2026-12-13 03:05 JST に scrub が終了している。次の予定は 2027-01-01
 - アラート: TrueNAS のアラートサービス `discord` (Slack 形式) は `enabled: false` (`terraform-truenas/alerts.tf`)。タスク 1.3・2.4 が未完了のためで、scrub・プールの状態のアラートの宛先として有効なのは既定の SNMP Trap と E-Mail だけ。Discord への到達は未検証
+
+## 7.2 Gen10 の再起動 (2026-12-29 実測、遅れた起動は未実施)
+
+- 再起動の前 (22:13): Nextcloud (`status.php` 200、Pod Running)、Garage (HEALTHY NODES 1)、NAS (SMB 445・NFS 2049 が待受、`/srv/nas-data` マウント済み)、PBS (CT 202 running、`proxmox-backup-proxy` active、datastore `zfs-pool` が `/mnt/zfs-pool-0`) が健全
+- マウント先ディレクトリの `chattr +i` (マウントしていない側の実体を `mount --bind /` で見た): k3s-agent-z440 の 3 つと hp-z440 の `/mnt/pbs-datastore` は `i` あり。nas の `/srv/nas-data` は `i` なし。`iscsi_initiator` の chattr の task は `mountpoint -q` で skip するため、マウント中に適用した nas では付かなかった
+- 22:14:25 に TrueNAS の API (`POST /api/v2.0/system/reboot`、`reason` が必須) で再起動した。ping は 22:16:35〜22:18:35 が不達、22:18:47 に応答、22:20 に API が `READY`、`zfs-pool`・`zfs-backup` は ONLINE、iscsitarget・nfs・ssh は RUNNING
+- 22:20〜22:21 の消費者: k3s-agent-z440・nas・hp-z440 とも iSCSI のセッションが維持され (3 本、1 本)、マウント・`dmesg` に I/O エラー無し、ゲスト・ホストは再起動していない。k3s は active のまま、LXC 202 は running のまま。Nextcloud 200、Garage HEALTHY、SMB・NFS 待受、PBS active。4 つのマウント先すべてで書き込みが通る
+- 未実施: TrueNAS の停止中にマウント先へ書き込みが起きないことと、90 秒以上遅れた起動からの自動回復 (login の再試行の成功の後の k3s の agent と LXC 202 の起動)。design の方式は「Gen10 の電源を後から入れる」で、電源の投入が物理操作のため止めた。再起動では TrueNAS の停止が約 4 分でセッションが切れなかったため、この 2 つの経路は動いていない
