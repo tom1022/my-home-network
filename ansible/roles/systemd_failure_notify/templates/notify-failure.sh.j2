@@ -8,6 +8,18 @@ set -euo pipefail
 unit="${1:?usage: notify-failure.sh <failed-unit>}"
 : "${NOTIFY_FAILURE_WEBHOOK_URL:?NOTIFY_FAILURE_WEBHOOK_URL is not set}"
 
+# 失敗が続く間の通知は初回の 1 回だけ。前回通知以降に成功 (Deactivated
+# successfully) が journal に無ければ同じ失敗の継続とみなす。印を /run に置くのは、
+# 再起動で journal (RAM のみのホストがある) と一緒に消し、成功の記録を失った
+# 印だけが残って通知が永久に止まるのを防ぐため。
+marker_dir=/run/notify-failure
+marker="${marker_dir}/${unit}"
+if [ -e "${marker}" ] && ! journalctl --quiet --no-pager -o cat -u "${unit}" \
+    --since "@$(stat -c %Y "${marker}")" | grep -q 'Deactivated successfully'; then
+  echo "notify-failure: ${unit} still failing since the last notification, skipped"
+  exit 0
+fi
+
 result="$(systemctl show --property=Result --value -- "${unit}" 2>/dev/null || true)"
 status="$(systemctl show --property=ExecMainStatus --value -- "${unit}" 2>/dev/null || true)"
 
@@ -40,6 +52,6 @@ echo "notify-failure: ${unit} -> webhook HTTP ${code}"
 # 2xx 以外はこのハンドラ自身を failed にする。通知の不達が journal 上で
 # "successful notification" と区別できなくなるのを避けるため。
 case "${code}" in
-  2??) ;;
+  2??) mkdir -p "${marker_dir}" && touch "${marker}" ;;
   *) echo "notify-failure: webhook delivery failed" >&2; exit 1 ;;
 esac
