@@ -28,6 +28,11 @@ resource "truenas_zvol" "nas_data" {
   volsize = 1073741824000
 }
 
+resource "truenas_zvol" "pbs_datastore" {
+  name    = "zfs-pool/pbs-datastore"
+  volsize = 644245094400
+}
+
 resource "truenas_zvol" "nextcloud_backup" {
   name    = "zfs-backup/vm-152-disk-0"
   volsize = 1717986918400

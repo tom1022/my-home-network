@@ -8,3 +8,24 @@ host_health_zfs_pools:
 
 # ZFS ARC 上限未設定で VM のメモリが swap へ押し出され常時満杯のため、swap 検査を止めている。
 host_health_swap_enabled: false
+
+# PBS のデータストアは TrueNAS の iSCSI 上の zvol。LXC 202 はこのマウントが揃ってから pbs-ct-start.service が起動する。
+iscsi_initiator_targets:
+  - pbs-datastore
+iscsi_initiator_recover_units:
+  - pbs-ct-start.service
+iscsi_initiator_ct_start: 202
+iscsi_initiator_ct_start_mounts:
+  - /mnt/pbs-datastore
+iscsi_initiator_mount_guards:
+  - unit: pve-container@202.service
+    paths:
+      - /mnt/pbs-datastore
+# 新しい LUN の特定は by-path の IQN で行う (SCSI アドレスは再 login で変わりうる)。
+iscsi_initiator_storage_disks:
+  - name: "pbs-store"
+    by_path: "*172.16.0.10:3260-iscsi-iqn.2005-10.org.freenas.ctl:pbs-datastore-lun-0"
+    partition_number: 1
+    filesystem_type: "xfs"
+    mount_path: "/mnt/pbs-datastore"
+    mount_opts: "_netdev,nofail"

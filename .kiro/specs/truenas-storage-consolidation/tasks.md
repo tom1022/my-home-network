@@ -116,12 +116,12 @@
 - [ ] 4.7 hp-z440 側の `zfs-pool` の名残を片付ける
   - PVE のストレージ `zfs-pool` と `zfs-backup` の登録と、Terraform の `proxmox_storage_zfspool` の `zfs-backup` の宣言を消す
   - hp-z440 の `zfs-pool` の監視を外し、`host_health_zfs_pools` から `zfs-backup` も外し、PBS の除外ディスクの設定と、Garage・Beszel の注記を TrueNAS に合わせる
-  - Nextcloud と Garage の分の一時 LV とスナップショットを消す。NAS の分は spec `unified-identity-directory` の NAS の移行まで残す
+  - Garage の `@truenas-move` のスナップショットを消す。一時 LV `truenas-move-tmp` は、NAS の分を spec `unified-identity-directory` の NAS の移行まで残す(NAS の `@truenas-move` のスナップショットは 5.1 の空き容量の確保のために削除済み)
   - hp-z440 の構成の playbook の 2 回目で changed が 0 になる
   - _Requirements: 3.2_
 
 - [ ] 5. PBS のデータストアの移行
-- [ ] 5.1 PBS のデータストアの新しい置き場を用意する
+- [x] 5.1 PBS のデータストアの新しい置き場を用意する
   - 新しい zvol(600G)と、その target を hp-z440 に絞って宣言する
   - 旧 dataset を hp-z440 にだけ読み取り専用で出す一時の NFS の共有を宣言する
   - hp-z440 に initiator の role を適用し、新しいディスクが xfs でマウントされ、LXC 202 の起動の前提(drop-in と起動用の service)が置かれる

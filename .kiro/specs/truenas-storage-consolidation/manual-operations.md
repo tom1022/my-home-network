@@ -176,3 +176,22 @@ k3s-agent-z440 の 3 項目に `mount_opts: "_netdev,nofail"` を `ansible/inven
 
 - `gitops/apps/nextcloud/backup-cronjob.yaml` の `suspend` を `false` にして main へ push。ArgoCD の sync で CronJob の `suspend` が false になった
 - 手動の Job `nextcloud-backup-manual-20261229` を 1 回実行: 成功、所要 4 分 47 秒。成功後に Job を削除し、`occ maintenance:mode` は無効のまま
+
+## 5.1 空き容量の確保 (2026-12-29 実測)
+
+- 600G の zvol `zfs-pool/pbs-datastore` の作成が `[EINVAL] pool_dataset_create.volsize: It is not recommended to use more than 80% of your available space for VOLUME` で拒否された (thick・sparse とも)。原因は thick の zvol `zfs-pool/vm-201-disk-0` 上のスナップショット `@truenas-move` (referenced 363G) が同量の予約を余分に占めていたこと
+- 内容は hp-z440 の LV `pve/truenas-move-tmp` に複製・照合済みのため、`DELETE /api/v2.0/pool/snapshot/id/zfs-pool%2Fvm-201-disk-0%40truenas-move` でこの 1 つだけを削除した (削除前に名前で GET し 1 件だけであることを確認)。他のスナップショット・zvol には触れていない
+- `zfs-pool` の available: 637028655104 B (593.28GiB) → 1026674606080 B (956.2GiB)
+
+## 5.1 新しい置き場の用意 (2026-12-29 実測)
+
+- `terraform-truenas/` の plan は `Plan: 5 to add, 0 to change, 0 to destroy` (追加は `pbs_datastore` の zvol と、`pbs-datastore` の initiator・extent・target・targetextent だけ。既存のプール・zvol・target・extent・initiator・scrub・snapshot task に変更なし、replace・destroy なし)。適用後の 2 回目の plan は `No changes`。`truenas_nfs_share.pbs_old` は適用済み (id 1)
+- zvol `zfs-pool/pbs-datastore` は thick の 644245094400 B (600GiB)
+- hp-z440 に iSCSI の login だけを先に適用し、mkfs の前に LUN を確かめた (`storage_disk` は空の `iscsi_initiator_storage_disks` で実行):
+  - by-path: `ip-172.16.0.10:3260-iscsi-iqn.2005-10.org.freenas.ctl:pbs-datastore-lun-0 -> ../../sdb`
+  - サイズ: 644245094400 B (`lsblk -b`)
+  - 既存の署名: なし (`blkid` rc=2、`wipefs -n` の出力なし)
+- 次に playbook 全体を適用し、`sdb1` (xfs、ラベル `pbs-store`、UUID `2f9782fe-6359-4d8b-a391-f8db82211674`) が `/mnt/pbs-datastore` に `_netdev,nofail` でマウントされた。`/mnt/pbs-datastore` は未マウントの間 `chattr +i`。`pve-container@202.service.d/requires-iscsi-mounts.conf` と `pbs-ct-start.service` (enabled) が置かれた
+- 2 回目以降の適用: `changed=0`
+- 旧 dataset: hp-z440 から `172.16.0.10:/mnt/zfs-pool/subvol-202-disk-0` を NFSv4.2 の ro でマウントして `ct`・`mail-backup`・`vm` が uid 100034 / 100000 のまま見えることを確認した (マウント先 `/mnt/pbs-old`、手動のマウントで宣言外)。使用量 404G
+- 適用で見つかった 2 つの不具合を role で直した: `storage_disk` の `by_path` 指定時に `scsi_address` 未定義で失敗する式、`iscsi_initiator` の discovery が毎回 `node.startup` を manual に戻して login の task が毎回 changed になる挙動

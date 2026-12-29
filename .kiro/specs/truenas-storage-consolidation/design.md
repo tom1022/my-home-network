@@ -185,7 +185,7 @@ sequenceDiagram
   11. hp-z440 を停止し、`sdc` を Gen10 へ移す
 - 移設から PBS の移行の完了まで、`terraform/` を適用しない。根拠: `modules/container/main.tf` は `started = var.start` で、`main.tf` は `start = true` を渡すので、LXC 202 を止めている間の適用は LXC 202 を起動する。適用が要るときは、plan に LXC 202 の `started` の差分が無いことを関門にする
 - TrueNAS の手順: UI で `zfs-pool` を import し、`truenas_pool` と既存の zvol を `terraform import` してから、iSCSI の target と extent を適用する(TrueNasHost の「初回の構築の順序」)。
-- 移設の後: 消費者が iSCSI に login し、ラベルで元のマウント先にマウントする。Validation の突き合わせが一致してから、一時 LV とスナップショットを消し、PVE のストレージ `zfs-pool` の登録を消す(`terraform/` が管理していない手作業)。
+- 移設の後: 消費者が iSCSI に login し、ラベルで元のマウント先にマウントする。Validation の突き合わせが一致してから、Garage の `@truenas-move` のスナップショットを消し、一時 LV `truenas-move-tmp` は NAS の分を spec `unified-identity-directory` の NAS の移行まで残し(NAS の `@truenas-move` のスナップショットは、`zfs-pool/pbs-datastore` の thick 確保に必要な空きのため PBS の移行の前に削除済み)、PVE のストレージ `zfs-pool` の登録を消す(`terraform/` が管理していない手作業)。
 - `sdc` の移設から PBS の移行までの間、LXC 202 は停止したままで、vzdump は止まる。
 
 ### PBS のデータストアの移行(決定 D-2)

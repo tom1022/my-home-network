@@ -14,6 +14,7 @@ locals {
     "nextcloud"        = { zvol = truenas_zvol.nextcloud, host = "k3s-agent-z440", addr = "172.16.0.152" }
     "garage-data"      = { zvol = truenas_zvol.garage_data, host = "k3s-agent-z440", addr = "172.16.0.152" }
     "nas-data"         = { zvol = truenas_zvol.nas_data, host = "nas", addr = "172.16.0.201" }
+    "pbs-datastore"    = { zvol = truenas_zvol.pbs_datastore, host = "hp-z440", addr = "172.16.0.2" }
     "nextcloud-backup" = { zvol = truenas_zvol.nextcloud_backup, host = "k3s-agent-z440", addr = "172.16.0.152" }
   }
 }
