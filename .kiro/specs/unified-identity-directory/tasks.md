@@ -95,7 +95,7 @@
   - 展開が成功する。成功しなければタスク 7 に進まない
   - _Requirements: 8.1_
 
-- [ ] 7. TrueNAS を AD に参加させ SMB と SSH を受ける
+- [x] 7. TrueNAS を AD に参加させ SMB と SSH を受ける
 - [x] 7.1 TrueNAS を AD に参加させる
   - タスク 6.3 が成功していることを確かめる
   - AD の管理者パスワードを sensitive な変数で受け、`ad.fickledev.com` への参加を、ホスト名 `truenas`、`Administrator` の Kerberos の資格情報(write-only)、DNS の自動登録の無効で宣言する
@@ -120,7 +120,7 @@
   - SMB 共有 `smb` を `purpose = "MULTIPROTOCOL_SHARE"` と `options` 付きで宣言する
   - dataset の `acltype` が NFSV4・`aclmode` が PASSTHROUGH で、SMB 共有が一覧に現れ、2 回目の plan で差分が 0 になる
   - _Requirements: 1.3, 2.3, 8.1, 8.4_
-- [ ] 7.5 SMB の認証を確かめる
+- [x] 7.5 SMB の認証を確かめる
   - `idtest` のアカウント名とログインパスワードで SMB 共有 `smb` に接続し、読み書きできる
   - 誤ったパスワードの接続が拒否される
   - TrueNAS に利用者の SMB 用の資格情報(ローカルのユーザー)が無く、ローカルのユーザーが `truenas_admin` と `nextcloud-nfs` などの組み込みだけである
