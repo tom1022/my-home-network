@@ -193,12 +193,12 @@
   - _Requirements: 7.3, 8.4_
 
 - [ ] 10. VM 201 を撤去する
-- [ ] 10.1 VM 201 の宣言をリポジトリから消す
+- [x] 10.1 VM 201 の宣言をリポジトリから消す
   - Terraform の `locals` の `nas`、インベントリの `nas`(`iscsi_initiators` グループを含む)、NAS の playbook と日常適用の import、`host_vars/nas`、`nas` role(同期ジョブ一式)、同期ジョブのテスト、CI の ruff の対象、`pbs_backup_targets` の `nas`、Beszel の `nas`、`vault.yml.example` の `nas` だけが使う変数を消す
   - `kanidm_unixd` role と `terraform-kanidm/nas.tf` は残す
   - `terraform validate`・ansible-lint・`pytest scripts/`・`ansible-inventory --list` が通り、`nas` を参照する宣言が残っていない
   - _Requirements: 1.4, 7.5_
-- [ ] 10.2 VM 201 を Proxmox から削除する
+- [x] 10.2 VM 201 を Proxmox から削除する
   - 移行用の一時の NFS の共有が外れていることを確かめる
   - VM 201 を止め、plan で VM 201 の削除だけが出ることを確かめて適用する
   - Proxmox に VMID 201 が無く、Proxmox の 2 回目の plan で差分が 0 になる

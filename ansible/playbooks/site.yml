@@ -9,9 +9,6 @@
 - name: Configure iSCSI initiators
   import_playbook: iscsi_initiator.yml
 
-- name: Configure NAS host
-  import_playbook: nas.yml
-
 - name: Configure PBS host
   import_playbook: pbs.yml
 

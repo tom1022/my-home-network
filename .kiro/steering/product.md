@@ -6,7 +6,7 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
 ## Core Capabilities
 
 - Terraform による Proxmox VM / LXC のプロビジョニング（モジュール化・環境差分は変数で吸収）
-- Ansible Role ベースの構成管理（NAS, PBS, VPS Reverse Proxy, k3s 連携など）
+- Ansible Role ベースの構成管理（PBS, VPS Reverse Proxy, k3s 連携など）
 - Terraform（`terraform-kanidm/`）による Kanidm のグループ・OAuth2 クライアント・アカウント
   ポリシーの宣言的管理
 - Infisical によるシークレット集約（平文コミット禁止）
@@ -78,8 +78,6 @@ Proxmox VE 上のリソース作成を Terraform、各ホストの構成適用�
     oauth2-proxy への forwardAuth）経由。適用先は Home Assistant と Garage
   - **LDAPS**: メール基盤の Postfix（VPS の docker-mailserver）と Dovecot（k3s の `mailbox`）が
     `ldaps.kanidm.fickledev.com:3636` にバインドする
-  - **UNIX 統合**: NAS が `ansible/roles/kanidm_unixd`（kanidm-unixd + PAM/NSS）で Kanidm の
-    アカウントによる SSH ログインを受ける
 - **アカウントは全サービスで 1 つの統合アカウントに揃える。** サービスごとの独自アカウントは認めない。
   統合を IdP の制約で満たせない場合は、IdP の置き換えを含めて統合を優先する。
   例外: TrueNAS Community Edition の管理 UI のローカル admin(AD 利用者の Web UI ログインが Enterprise

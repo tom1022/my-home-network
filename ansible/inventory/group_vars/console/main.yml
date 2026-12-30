@@ -127,9 +127,6 @@ beszel_systems:
   - name: k3s-agent-akishima
     host: 192.168.1.153
     description: "KVM ゲスト。k3s agent"
-  - name: nas
-    host: 192.168.1.201
-    description: "KVM ゲスト。NAS"
   - name: samba-ad
     host: 192.168.1.20
     description: "TrueNAS の VM。Samba AD DC"

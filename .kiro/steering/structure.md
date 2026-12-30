@@ -26,7 +26,7 @@
 ### Ansible Roles
 **Location**: `ansible/roles/<role_name>/`
 **Purpose**: コンポーネント単位の構成管理。`tasks/main.yml` をエントリポイントとし、大きい役割は
-`tasks/` 配下をサブファイル分割（例: `nas/tasks/{main,smb_share}.yml`）する。ディスク
+`tasks/` 配下をサブファイル分割（例: `opnsense/tasks/{main,preflight}.yml`）する。ディスク
 プロビジョニングは role 横断で `storage_disk` role に集約されている。
 `defaults/`, `handlers/`, `templates/`, `meta/`, `vars/` は必要な role のみ持つ。
 **Example**: `ansible/roles/vps_proxy/` は `templates/` に Nginx/HAProxy 設定テンプレートを持つ。
@@ -34,13 +34,13 @@
 ### Ansible Playbooks
 **Location**: `ansible/playbooks/`
 **Purpose**: コンポーネント単位のエントリポイント（`<role>.yml`）。`site.yml` はホスト構成の日常適用を
-まとめるエントリポイントで、`ping`, `ssh_authorized_keys`, `nas`, `pbs`, `vps`,
+まとめるエントリポイントで、`ping`, `ssh_authorized_keys`, `pbs`, `vps`,
 `proxmox_backup`, `proxmox_unattended_upgrades` を import する。`k3s.yml`, `argocd.yml`,
 `refresh_known_hosts.yml`, `setup_agent_storage.yml`, `fetch-kubeconfig.yml` は意図的に `site.yml` に
 含めない独立したエントリポイント（クラスタ構築・診断・一度限りの操作など、日常適用のライフサイクルとは
 異なるタイミングで実行するもの）。新規コンポーネントを日常適用の対象に含める場合のみ `site.yml` に
 `import_playbook` を追記する。
-**Example**: `nas.yml`, `pbs.yml`, `vps.yml` はそれぞれ対応 role を実行する薄いラッパー。
+**Example**: `pbs.yml`, `vps.yml` はそれぞれ対応 role を実行する薄いラッパー。
 
 ### Inventory
 **Location**: `ansible/inventory/`

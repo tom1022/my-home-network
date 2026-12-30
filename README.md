@@ -23,7 +23,7 @@ Proxmox 上での VM/LXC 作成は Terraform、各ホストの設定は Ansible 
 
 ## 主要ワークロード
 
-- NAS（OMV + NFS/SMB）
+- NAS（TrueNAS、SMB/NFS/iSCSI）
 - Proxmox Backup Server（PBS）
 - VPS Reverse Proxy（Nginx / HAProxy）
 - Let's Encrypt 証明書配布
@@ -88,11 +88,13 @@ flowchart TB
  subgraph HW_SERVER_Z440["Node: Z440 Workstation<br>[Xeon 8C/16T+, ECC RAM]"]
         K3S_AGENT_Z440["VM: k3s Agent<br>Worker Node 2"]
         LXC_PBS["LXC: Proxmox Backup Server"]
-        VM_NAS["VM: NAS<br>NFS / SMB Manager"]
         VM_REC["VM: EPGStation + Mirakurun"]
         VM_WINDOWS["VM: Windows"]
-        STORAGE_HDD[("IronWolf 4TB<br>ZFS Pool")]
         STORAGE_NVME[("NVMe SSD")]
+  end
+ subgraph HW_SERVER_GEN10["Node: MicroServer Gen10<br>TrueNAS"]
+        TRUENAS["TrueNAS<br>SMB / NFS / iSCSI"]
+        STORAGE_HDD[("IronWolf 4TB<br>ZFS Pool")]
   end
  subgraph K3S_FLOATING["k3s Workloads (Argo CD 管理)"]
         POD_INGRESS["Ingress Controller<br>Traefik"]
@@ -112,6 +114,7 @@ flowchart TB
   end
  subgraph SUBNET_DMZ["3. DMZ (Virtualization Cluster)"]
         HW_SWITCH_TPLink["TP-Link SG116E (L2スイッチ)<br>[1Gbps Backplane]"]
+        HW_SERVER_GEN10
         HW_VCLUSTER
   end
  subgraph SUBNET_INTERNAL["4. Internal Network (LAN)"]
@@ -132,7 +135,7 @@ flowchart TB
     VPS_TAILSCALE -- Tunnel --> HW_ROUTER_OPNSENSE
     HW_ROUTER_ONU <-- PPPoE --> HW_ROUTER_OPNSENSE
     HW_ROUTER_OPNSENSE -- LAG (2Gbps) --> HW_SWITCH_TPLink
-    HW_SWITCH_TPLink -- "DMZ-VLAN" --> HW_SERVER_Z440 & HW_SERVER_MINIPC
+    HW_SWITCH_TPLink -- "DMZ-VLAN" --> HW_SERVER_GEN10 & HW_SERVER_Z440 & HW_SERVER_MINIPC
     HW_SWITCH_TPLink -- "LAN-VLAN" --> HW_SWITCH_TPLINK_LAN
     HW_SWITCH_TPLink -- "CONSOLE-VLAN" --> HW_ADMIN_PC
     HW_ROUTER_OPNSENSE -- Port Fwd/Routing --> POD_INGRESS
@@ -141,10 +144,10 @@ flowchart TB
     HW_ROUTER_OPNSENSE -- "Port Fwd (UDP 19132)" --> POD_MINECRAFT
     NET_CFZT -- "Tunnel (crafty)" --> POD_CLOUDFLARED
     POD_CLOUDFLARED --> POD_MINECRAFT
-    STORAGE_HDD == ZFS === VM_NAS
-    STORAGE_HDD === LXC_PBS
-    VM_NAS -- NFS --> VM_REC & K3S_FLOATING
-    VM_NAS -- SMB --> HW_CLIENT_DEVICES
+    STORAGE_HDD == ZFS === TRUENAS
+    TRUENAS -- iSCSI --> LXC_PBS & K3S_AGENT_Z440
+    TRUENAS -- NFS --> K3S_FLOATING
+    TRUENAS -- SMB --> HW_CLIENT_DEVICES
     STORAGE_NVME == PCIe Passthrough === VM_WINDOWS
     HW_SERVER_MINIPC <== Cluster Network ==> HW_SERVER_Z440
     NET_GITHUB -- "Watch / Sync (gitops/apps)" --> POD_ARGO

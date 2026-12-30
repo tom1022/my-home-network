@@ -51,16 +51,6 @@ locals {
       ip0            = "192.168.1.153"
       ip1            = "172.16.0.153"
     }
-    "nas" = {
-      vmid      = 201
-      node      = "hp-z440"
-      cores     = 4
-      mem       = 4096
-      disk      = 64
-      zfs_pools = {}
-      ip0       = "192.168.1.201"
-      ip1       = "172.16.0.201"
-    }
   }
 
   containers = {

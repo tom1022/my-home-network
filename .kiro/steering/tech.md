@@ -124,7 +124,7 @@ ansible-lint playbooks/site.yml
 # 接続鍵はインベントリのパス指定ではなく Infisical のキー ANSIBLE_SSH_PRIVATE_KEY から供給する。
 # ssh-add は infisical run の子プロセス内で実行し、環境変数 ANSIBLE_SSH_PRIVATE_KEY を渡す。
 infisical run --token="$INFTOK" --projectId=<project-id> --env=prod -- \
-  bash -c 'ssh-add - <<< "$ANSIBLE_SSH_PRIVATE_KEY" && ansible-playbook playbooks/nas.yml'
+  bash -c 'ssh-add - <<< "$ANSIBLE_SSH_PRIVATE_KEY" && ansible-playbook playbooks/pbs.yml'
 ```
 `$INFTOK` の取得手順は本ファイルの「Infisical CLI の使い方」を参照。
 
@@ -196,13 +196,13 @@ pass in quick on tailscale0 inet from 100.64.0.0/10 to 192.168.1.0/24 flags S/SA
 | ホスト | IP | 接続ユーザー | 到達性 |
 |---|---|---|---|
 | n100 / hp-z440 / akishima（Proxmox ノード） | 192.168.1.3 / 192.168.1.2 / 192.168.1.4 | `root` | 可 |
-| nas / k3s-server / k3s-agent-minipc / k3s-agent-z440 / k3s-agent-akishima | 192.168.1.201 / .150 / .151 / .152 / .153 | `tochi` | 可 |
+| k3s-server / k3s-agent-minipc / k3s-agent-z440 / k3s-agent-akishima | 192.168.1.150 / .151 / .152 / .153 | `tochi` | 可 |
 | vps | 100.109.6.7（tailnet） | `trvlr` | 可 |
 | pbs（LXC 202） | 192.168.1.202 | `root` | 可 |
 | opnsense | 192.168.1.1（tailnet 経由。SSH は 2222） | `root` | 可 |
 
 - `192.168.1.200` 番台はゲスト(VM / LXC)用。物理ホストには使わない。NAS は HPE MicroServer Gen10 の
-  物理ホストへ移るため、移行後は 200 番台から外れる。Gen10 の OS は TrueNAS。
+  物理ホストで、OS は TrueNAS。
 - 接続鍵はファイルパスで指定しない。`inventory.yml` の `target_hosts.vars` に鍵ファイルの参照は
   無く、`ANSIBLE_SSH_PRIVATE_KEY`（Infisical）を `infisical run` の子プロセス内で ssh-agent へ
   登録して使う（詳細は README の再現性確認コマンドを参照）。認可済み公開鍵の宣言的な配布は
@@ -227,7 +227,7 @@ PBS（Proxmox Backup Server、LXC 202）が3 ノード(n100・hp-z440・akishima
   （`pbs_backup_schedule` / `pbs_backup_targets` / `pbs_backup_keep_last`）で、実行基盤側
   （`/etc/pve/jobs.cfg`）はこの宣言から生成される。件数やホスト名を別の場所に写して二重管理しない。
 - ゲスト単位ではなくディスク単位の除外が必要な対象は、`pbs_backup_targets` の各エントリの
-  `backup_excluded_disks` で外す。Nextcloud・Garage の data_dir・宅内の退避先・NAS のデータは
+  `backup_excluded_disks` で外す。Nextcloud・Garage の data_dir・宅内の退避先は
   ゲスト内から iSCSI で接続しており、VM のディスクではないため vzdump の対象にならない。
 - 明示的除外は `pbs_backup_excluded_targets` に理由付きで列挙する。mirakurun-epgstation は録画データと OS が単一ディスクを
   共有しており、録画データだけを `backup_excluded_disks` で外す手段が無いため、ゲストごと
@@ -257,7 +257,7 @@ Nextcloud 35.0.2 は k3s 上（`gitops/apps/nextcloud`、`https://cloud.ficklede
 - TrueNAS（HPE MicroServer Gen10、`192.168.1.10`、ストレージ側 `172.16.0.10`・MTU 9000）が
   プール `zfs-pool`（HDD `sdc`、ST4000VN006、3.62T、単一 vdev）を持つ。zvol を iSCSI で消費者へ出す（target 名: zvol、サイズ、接続元）:
   `nextcloud`: `vm-152-disk-1`、1000G、k3s-agent-z440。`garage-data`: `vm-152-disk-0`、200G、k3s-agent-z440、
-  日次スナップショット 7 世代。`nas-data`: `vm-201-disk-0`、1000G、nas。`pbs-datastore`: `pbs-datastore`、600G、hp-z440。
+  日次スナップショット 7 世代。`pbs-datastore`: `pbs-datastore`、600G、hp-z440。zvol `vm-201-disk-0`(1000G)は target を持たない。
 - hp-z440 の `sda`（SSD、931.5G）は `local-lvm` のみに使う。thin プール `data` の使用率は
   約 41% で、SSD 上に新規 thin LV を切る余地がある。
 - TrueNAS の `sdb`（HDD、1.8T）は単一ディスクのプール `zfs-backup`。zvol `zfs-backup/vm-152-disk-0`（1600G、target `nextcloud-backup`）を
@@ -289,7 +289,7 @@ Nextcloud 35.0.2 は k3s 上（`gitops/apps/nextcloud`、`https://cloud.ficklede
 
 ## Proxmox Guests
 
-`terraform/locals.tf` に定義があるのは k3s 4 台（150/151/152/153）、nas（201）、pbs（202）。
+`terraform/locals.tf` に定義があるのは k3s 4 台（150/151/152/153）、pbs（202）。
 **以下は実機に存在するが Terraform 管理外**で、実機と定義の対応が付いていない。
 
 | ノード | 種別 | ID | 名前 |

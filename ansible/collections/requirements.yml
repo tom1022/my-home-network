@@ -1,10 +1,10 @@
 ---
 collections:
-  # nas/tasks/storage.yml (parted, filesystem), vps_proxy/tasks/main.yml (ufw),
+  # storage_disk (parted, filesystem), vps_proxy/tasks/main.yml (ufw),
   # rlex.k3s/tasks/gvisor.yml (modprobe)
   - name: community.general
     version: ">=9.5.0,<10.0.0"
-  # nas/tasks/storage.yml (mount), rlex.k3s/tasks/preconf.yml (sysctl)
+  # storage_disk (mount), rlex.k3s/tasks/preconf.yml (sysctl)
   - name: ansible.posix
     version: ">=1.6.0,<3.0.0"
   # rlex.k3s/tasks/kuberesources.yml (k8s)
