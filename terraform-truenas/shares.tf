@@ -64,11 +64,3 @@ resource "truenas_nfs_share" "nas_smb" {
   mapall_user  = truenas_user.nextcloud_nfs.username
   mapall_group = truenas_group.nextcloud_nfs.name
 }
-
-# データを写す間だけ置く。所有者の番号を保って書くため root を写像しない。
-resource "truenas_nfs_share" "nas_smb_migration" {
-  path          = truenas_dataset.nas_smb.mountpoint
-  hosts         = ["172.16.0.201"]
-  maproot_user  = "root"
-  maproot_group = "root"
-}
