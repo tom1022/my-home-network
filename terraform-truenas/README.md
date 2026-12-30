@@ -82,6 +82,39 @@ infisical run --token="$INFTOK" --projectId=<project-id> --env=prod -- terraform
 
 ローカルの `.env` / `terraform.tfvars` は使わない。
 
+## TrueNAS の再起動
+
+iSCSI の消費者を止めて umount してから再起動する。マウントしたままの切断が `iscsi_initiator_replacement_timeout` (`ansible/roles/iscsi_initiator`) を超えると、書き込みのある XFS が停止する。再起動の間は SMB と NFS の共有、DC の VM (AD とそれを使うログイン) も止まる。
+
+毎時 0 分の CronJob が未マウントのディレクトリを使わないように、毎時 5 分以降に始めて次の 0 分より前に戻す。4 時台 (PBS の vzdump) は避ける。
+
+1. `gitops/apps/nextcloud/deployment.yaml` の `replicas` と `gitops/apps/garage/values.yaml` の `replicaCount` を 0 にして main へ push し、ArgoCD の sync で Pod が消えたことと、実行中の Job が無いことを確かめる。
+2. k3s-agent-z440 で umount する。`k3s.service` は止めない。`target is busy` になったら使っているプロセスを止める (`umount -l` は使わない)。
+
+   ```bash
+   sudo umount /var/lib/nextcloud /var/lib/garage-data /var/lib/nextcloud-backup
+   ```
+
+3. hp-z440 で LXC 202 (PBS) を止めて umount する。
+
+   ```bash
+   pct shutdown 202 && umount /mnt/pbs-datastore
+   ```
+
+4. TrueNAS を UI から再起動する。
+5. プールが ONLINE になり、両ホストの `cat /sys/class/iscsi_session/session*/state` がすべて `LOGGED_IN` になるまで待つ。
+6. マウントして戻す。
+
+   ```bash
+   # k3s-agent-z440
+   for m in nextcloud garage-data nextcloud-backup; do sudo mount "/var/lib/$m"; done
+   # hp-z440
+   mount /mnt/pbs-datastore && pct start 202
+   ```
+
+7. 1 の変更を戻して push する。
+8. Nextcloud の `status.php`、`garage status`、PBS の datastore、SMB の共有の一覧が応答することを確かめる。
+
 ## 作業機の known_hosts
 
 作業機の `~/.ssh/known_hosts` に旧ホスト鍵が `192.168.1.10` で残っていると、

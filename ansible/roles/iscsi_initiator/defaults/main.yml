@@ -5,6 +5,9 @@ iscsi_initiator_iqn: "iqn.2026-12.com.fickledev:{{ inventory_hostname }}"
 iscsi_initiator_target_basename: "iqn.2005-10.org.freenas.ctl"
 # target の短い名前のリスト。空ならパッケージと initiator 名だけを入れる。
 iscsi_initiator_targets: []
+# 切断してから I/O を失敗にするまでの秒数。超えると XFS は停止し、umount するまで戻らない。
+# TrueNAS の再起動による切断 (実測で 4〜5 分) より長くする。
+iscsi_initiator_replacement_timeout: 600
 # login の成功の後に起動し直す unit。
 iscsi_initiator_recover_units: []
 # - unit: k3s-agent.service

@@ -301,6 +301,7 @@ graph TD
 **Responsibilities & Constraints**
 - open-iscsi を入れ、`/etc/iscsi/initiatorname.iscsi` をホストごとの固定の IQN(`iqn.2026-12.com.fickledev:<inventory_hostname>`)にする。
 - host_vars の target(`iscsi_initiator_targets`)に discovery と login をして、`node.startup = automatic` にする。portal は `172.16.0.10:3260`。
+- `node.session.timeo.replacement_timeout` は 600 秒(`iscsi_initiator_replacement_timeout`)。`iscsid.conf`、node の記録、稼働中のセッション(sysfs の `recovery_tmo`、再ログインしない)に入れる。
 - `iscsi-login.service` と drop-in と(hp-z440 だけ)`pbs-ct-start.service` を置く(System Flows の「起動の順序」)。
 - 対象: k3s-agent-z440(`nextcloud`、`garage-data`、`nextcloud-backup`)、nas(`nas-data`)、hp-z440(`pbs-datastore`)。
 
@@ -423,7 +424,7 @@ graph TD
 - Proxmox の宣言の変更は、適用の前の `terraform plan` で replace と destroy が出ないことを関門にし、出たら適用せずに止める。
 
 ### Error Categories and Responses
-- **iSCSI の切断(TrueNAS の停止・再起動)**: k3s-agent-z440 の Nextcloud と Garage、VM 201 の NAS、hp-z440 の PBS が I/O エラーになる。起動時はマウントが揃うまで k3s の agent と LXC 202 を起動しない。TrueNAS が遅れて起動したときは、login の再試行の成功の後に起動し直す。
+- **iSCSI の切断(TrueNAS の停止・再起動)**: 切断が `node.session.timeo.replacement_timeout` より短ければ I/O は保留され、再接続の後に続く。超えると I/O はエラーになり、書き込みのあった XFS はログの I/O エラーで停止する(umount して mount し直すまで戻らない)。切断の瞬間に実行中だった SCSI コマンドには別に `(再試行の回数 + 1) × device の timeout`(180 秒)の上限があり、超えた後の最初の応答がエラーだと失敗になる。計画した再起動では消費者を止めて umount する(`terraform-truenas/README.md`)。起動時はマウントが揃うまで k3s の agent と LXC 202 を起動しない。TrueNAS が遅れて起動したときは、login の再試行の成功の後に起動し直す。
 - **import の失敗**(feature の不一致等): hp-z440 に `sdc` を戻し、`zpool import` で元に戻す。`zpool upgrade` をしていなければ戻せる。
 - **突き合わせの不一致**: 元のデータを消さずに止め、原因を調べる。
 

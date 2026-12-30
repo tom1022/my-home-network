@@ -19,6 +19,13 @@
     - name: Flush handlers so iscsid runs with the configured initiator name
       ansible.builtin.meta: flush_handlers
 
+    # discovery は iscsid.conf の値で node の記録を作るので、discovery より前に置く。
+    - name: Set the default session recovery timeout
+      ansible.builtin.lineinfile:
+        path: /etc/iscsi/iscsid.conf
+        regexp: '^node\.session\.timeo\.replacement_timeout\s*='
+        line: "node.session.timeo.replacement_timeout = {{ iscsi_initiator_replacement_timeout }}"
+
     - name: List the known node records
       ansible.builtin.command: iscsiadm -m node
       register: iscsi_initiator_known_nodes
@@ -45,6 +52,35 @@
         login: true
         auto_node_startup: true
       loop: "{{ iscsi_initiator_targets }}"
+
+    # 稼働中のセッションは node の記録を読み直さないので、再ログインせずに sysfs へ書く。
+    # 書いた値は、そのセッションの間はカーネルが iscsid の値より優先する。
+    - name: Apply the session recovery timeout to the node records and live sessions
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          key=node.session.timeo.replacement_timeout
+          cur=$(iscsiadm -m node -T "$TARGET" -p "$PORTAL" | awk -F' = ' -v k="$key" '$1 == k { print $2 }')
+          if [ "$cur" != "$TIMEOUT" ]; then
+            [ "$CHECK" = true ] || iscsiadm -m node -T "$TARGET" -p "$PORTAL" -o update -n "$key" -v "$TIMEOUT"
+            echo changed
+          fi
+          for s in /sys/class/iscsi_session/session*; do
+            [ -e "$s/targetname" ] && [ "$(cat "$s/targetname")" = "$TARGET" ] || continue
+            [ "$(cat "$s/recovery_tmo")" != "$TIMEOUT" ] || continue
+            [ "$CHECK" = true ] || echo "$TIMEOUT" > "$s/recovery_tmo"
+            echo changed
+          done
+      environment:
+        TARGET: "{{ iscsi_initiator_target_basename }}:{{ item }}"
+        PORTAL: "{{ iscsi_initiator_portal }}"
+        TIMEOUT: "{{ iscsi_initiator_replacement_timeout }}"
+        CHECK: "{{ ansible_check_mode | lower }}"
+      loop: "{{ iscsi_initiator_targets }}"
+      check_mode: false
+      register: iscsi_initiator_recovery_tmo
+      changed_when: "'changed' in iscsi_initiator_recovery_tmo.stdout"
 
     - name: Install the login retry unit
       ansible.builtin.template:
