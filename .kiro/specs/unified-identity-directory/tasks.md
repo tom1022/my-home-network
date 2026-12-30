@@ -177,13 +177,13 @@
   - VM 201 から一時の NFS の共有へ、`-rltog --numeric-ids` で所有者の番号を保ち、パーミッションを写さずに rsync する
   - 初回の写しが完了し、移行前の件数と合計サイズが記録に残っている
   - _Requirements: 7.1, 7.2_
-- [ ] 9.3 最終の差分を写して突き合わせる
+- [x] 9.3 最終の差分を写して突き合わせる
   - Nextcloud を保守モードにして、最終の差分を rsync で写す
   - 移行元と移行先のファイルの件数と合計サイズを突き合わせ、結果を spec の記録に残す
   - 差異があれば、Nextcloud の参照先の切り替えと VM 201 の撤去をせずに止めて報告する
   - 件数と合計サイズが一致した結果が記録に残っている
   - _Requirements: 7.1, 7.2, 7.3_
-- [ ] 9.4 Nextcloud の参照先を TrueNAS に切り替える
+- [x] 9.4 Nextcloud の参照先を TrueNAS に切り替える
   - Nextcloud の NFS の参照先を `server: 172.16.0.10`、`path: /mnt/zfs-pool/nas/smb` に変えて main に入れ、同期の後に保守モードを解く
   - SMB の利用者が書いたファイルを Nextcloud の `/mnt/smb` から読み書きでき、Nextcloud が書いたファイルを SMB の利用者が読み書きできる
   - _Requirements: 7.4_
