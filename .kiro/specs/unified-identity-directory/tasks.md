@@ -127,7 +127,7 @@
   - 3 つの確認がすべて通る
   - _Requirements: 1.2, 1.3, 2.1, 2.2, 2.3_
 
-- [ ] 8. メールの認証を Samba AD に切り替える
+- [x] 8. メールの認証を Samba AD に切り替える
 - [x] 8.1 (P) DC の名前を k3s と VPS で固定する
   - CoreDNS のカスタム設定に、`dc1.ad.fickledev.com` を `192.168.1.20` に固定して残りを転送する server ブロックを足す
   - VPS の静的な名前の上書きに `dc1.ad.fickledev.com` → `192.168.1.20` を足す
@@ -150,12 +150,12 @@
   - マニフェストの検査が通る。push すると ArgoCD が同期して切り替わるので、main に入れるのは 8.4 の順序に従う
   - _Requirements: 1.4, 5.1, 5.2, 5.3, 5.4, 5.5_
   - _Boundary: MailAuth(gitops/apps/mailbox)_
-- [ ] 8.4 メールの切り替えを適用する
+- [x] 8.4 メールの切り替えを適用する
   - `tochi` が `OU=People` にあり、`mail` が `tochi@fickledev.com` で `uidNumber` を持つことを確かめる
   - 8.1 の CoreDNS の固定を main に入れて同期し、VPS の名前の上書きを適用する。k3s の Pod と VPS のホストから `dc1.ad.fickledev.com` が `192.168.1.20` に解決されることを確かめる
   - 8.2 を `mailserver.yml` で適用し、8.3 を main に入れて同期する
   - メールクライアントの設定手順を、アプリケーションパスワードではなくログインパスワードで設定する手順に書き換える
-  - `tochi` がログインパスワードで IMAP と submission に入れ、`vps.yml` と `mailserver.yml` の 2 回目で changed が 0 になる
+  - `idtest` がログインパスワードで IMAP と submission に入れ(`tochi` はメールを使っていないので、本人のクライアントでの確認は行わない)、`vps.yml` と `mailserver.yml` の 2 回目で changed が 0 になる
   - _Requirements: 1.4, 5.1, 5.4, 8.4_
 - [x] 8.5 メールの認証と宛先の解決を確かめる
   - `idtest` で IMAP(993)と submission(465)が同じアカウント名とパスワードで通り、誤ったパスワードが拒否される
