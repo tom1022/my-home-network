@@ -316,7 +316,7 @@ graph TD
 - dataset: 親の `zfs-pool/nas` と `zfs-pool/nas/smb` を宣言する。`zfs-pool` のルートは `acltype=off`(research.md)なので、継承のままでは NFSv4 の ACL を付けられない。`zfs-pool/nas/smb` は `share_type = "MULTIPROTOCOL"` にして `acltype = NFSV4`、`aclmode = PASSTHROUGH` を得る(middleware `TS-25.10.8` の `plugins/pool_/dataset.py` L284-288 は NFSv4 と `DISCARD` の組み合わせを拒否し、L440-449 で `SMB` は `RESTRICTED`、`MULTIPROTOCOL` は `PASSTHROUGH` になる。`RESTRICTED` では継承 ACL の付いたファイルへの chmod が拒否される)。
 - ACL: 下の `smb` の ACL を `truenas_filesystem_acl` で宣言する。`FICKLEDEV\domain users` を解決できるのは AD 参加の後なので、`truenas_directoryservices` への `depends_on` を付ける。
 - `smb` の共有:
-  - SMB 共有 `smb`(AD の利用者が使う)。ACL は `FICKLEDEV\domain users` に modify、NFS の写像先のローカルのユーザー `nextcloud-nfs` に modify、いずれも継承。今の `force user` の代わりに ACL で、SMB の利用者と Nextcloud の両方が読み書きできるようにする
+  - SMB 共有 `smb`(AD の利用者が使う)。ACL は `owner@`、`FICKLEDEV\domain users`、NFS の写像先のローカルのユーザー `nextcloud-nfs` のそれぞれに modify、いずれも継承。`owner@` が無いと最上位のモードが `000` になり、モードで権限を判定する Nextcloud の外部ストレージが読み取り不可と記録する。今の `force user` の代わりに ACL で、SMB の利用者と Nextcloud の両方が読み書きできるようにする
   - NFS の共有(`172.16.0.152` だけ、Mapall `nextcloud-nfs`。今の `all_squash` と `anonuid=994`・`anongid=992` に揃える)
   - 同じ dataset を SMB と NFS で出す SMB 共有は `purpose = "MULTIPROTOCOL_SHARE"` にする。`purpose` を指定するなら `options` も必須(middleware `TS-25.10.8` の `api/v25_10_0/smb.py` L507-530、L651-663、`plugins/smb_/util_smbconf.py` L195-200)
 - NFS の写像先のローカルのユーザー・グループ(`nextcloud-nfs` 994/992)は、ファイルの所有者の番号を合わせるためだけにあり、ログインも SMB の認証もしない(1.3)。uid `994` と gid `992` は TrueNAS で未使用(2026-12-10 に API で実測)で、`nextcloud-nfs` を作れる。
