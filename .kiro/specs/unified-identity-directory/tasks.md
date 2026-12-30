@@ -205,8 +205,8 @@
   - _Requirements: 7.5, 8.4_
 - [ ] 10.3 旧 NAS のデータの置き場を片付ける
   - iSCSI の target `nas-data` と extent、zvol `zfs-pool/vm-201-disk-0` を TrueNAS の宣言から外して適用する
-  - hp-z440 の `local-lvm` に残した一時 LV のうち NAS の分を消す(9.3 の突き合わせが一致していることを確かめてから)
-  - TrueNAS に `nas-data` の target と旧 zvol が無く、hp-z440 に NAS の一時 LV が無く、TrueNAS の 2 回目の plan で差分が 0 になる
+  - hp-z440 の `local-lvm` の一時 LV は、NAS の dataset の退避が別に用意されるまで残す
+  - TrueNAS に `nas-data` の target と旧 zvol が無く、TrueNAS の 2 回目の plan で差分が 0 になる
   - _Requirements: 7.5, 8.4_
 
 - [ ] 11. 統合の検証

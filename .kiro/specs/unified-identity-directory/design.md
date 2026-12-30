@@ -26,7 +26,7 @@
 ### This Spec Owns
 - Gen10 の TrueNAS に本 spec が足す構成と、既存の `terraform-truenas/` へのその宣言: `enp2s0f0` を収める `br0`(既存の `truenas_network_interface` の変更)、DC の zvol と VM、AD 参加と idmap(`directory.tf`)、AD の利用者の SSH のパスワード認証(既存の `truenas_ssh_config` の変更)、SMB、NAS の dataset と NFS・SMB の共有
 - Samba AD DC の構成(Ansible role `samba_ad_dc`。ドメイン、TLS、パスワードの方針、メール用のサービスアカウント、退避)
-- 現 NAS のデータの TrueNAS への移行、Nextcloud(`gitops/apps/nextcloud` の NFS の `server`)の参照先の切り替え、VM 201 とその宣言(`nas` role、`nas.yml`、インベントリ、Terraform、PBS の対象、監視の対象)の撤去と、VM 201 とともに不要になる `nas-data` の iSCSI の target・zvol と NAS の分の一時 LV の削除
+- 現 NAS のデータの TrueNAS への移行、Nextcloud(`gitops/apps/nextcloud` の NFS の `server`)の参照先の切り替え、VM 201 とその宣言(`nas` role、`nas.yml`、インベントリ、Terraform、PBS の対象、監視の対象)の撤去と、VM 201 とともに不要になる `nas-data` の iSCSI の target・zvol の削除(hp-z440 の一時 LV は、NAS の dataset の退避が別に用意されるまで残す)
 - メール基盤 2 系統の LDAP 認証とアドレス解決、`noreply` と `mailmaster` の AD のサービスアカウント化
 - DC の名前解決(CoreDNS の固定、VPS の `/etc/hosts`、OPNsense の Query Forwarding の宣言、Gatus の DNS 監視)
 
@@ -335,7 +335,7 @@ graph TD
 要約のみ記載する。
 - 7.4 の後に、移行用の一時の NFS の共有が外れていることを確かめ、VM 201 を止め、Terraform の `locals.tf` の `nas`、インベントリ(`iscsi_initiators` グループの `nas` を含む)、`nas.yml`、`site.yml` の import、`host_vars/nas/`、`ansible/roles/nas/`(同期ジョブ一式)、`scripts/test_nas_smb_sync.py`、CI の ruff の対象、`pbs_backup_targets` の `nas`、Beszel の `nas`、`vault.yml.example` の `nas` 専用の変数を消し、`terraform apply` で VM 201 を削除する。
 - 旧 NAS のデータの zvol `zfs-pool/vm-201-disk-0`(`storage.tf`)と iSCSI の target `nas-data` と extent(`iscsi.tf`)は、spec `truenas-storage-consolidation` が宣言したもので、VM 201 の削除の後に宣言から外して消す。
-- spec `truenas-storage-consolidation` のタスク 4.3 で hp-z440 の `local-lvm` に作った一時 LV のうち NAS の分(同 spec のタスク 4.7 が本 spec の NAS の移行まで残すもの)は、7.2 の突き合わせが一致した後に消す。
+- spec `truenas-storage-consolidation` のタスク 4.3 で hp-z440 の `local-lvm` に作った一時 LV のうち NAS の分(同 spec のタスク 4.7 が本 spec の NAS の移行まで残すもの)は、NAS の dataset の退避が別に用意されるまで残す。
 - `kanidm_unixd` role と `terraform-kanidm/nas.tf` は残す(spec `keycloak-oidc` が消す)。
 
 ### メール
