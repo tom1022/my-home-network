@@ -5,7 +5,7 @@ metadata:
   name: nextcloud
   namespace: nextcloud
 spec:
-  replicas: 1
+  replicas: 0
   # 同じディスクを新旧の Pod が同時に掴まないようにする。
   strategy:
     type: Recreate
