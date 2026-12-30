@@ -362,3 +362,19 @@
 - [OpenZFS 2.4.0](https://github.com/openzfs/zfs/releases/tag/zfs-2.4.0)、[zpool-features(7)](https://openzfs.github.io/openzfs-docs/man/master/7/zpool-features.7.html)
 - [PVE Storage](https://pve.proxmox.com/pve-docs/chapter-pvesm.html)、[PBS Storage](https://pbs.proxmox.com/docs/storage.html)、[PBS Installation](https://pbs.proxmox.com/docs/installation.html)
 - [truenas/terraform-provider-truenas](https://github.com/truenas/terraform-provider-truenas)、[truenas-proxmox-plugin](https://github.com/truenas/truenas-proxmox-plugin)
+
+## NAS のデータ移行の記録
+
+移行元は VM 201 の `/srv/nas-data`、移行先は TrueNAS の `zfs-pool/nas/smb`。
+
+### 移行前の構成(2026-12-30)
+
+| 対象 | ファイル | ディレクトリ(起点を含む) | ファイルの合計(バイト) | `du -sb` |
+|------|----------|--------------------------|------------------------|----------|
+| `/srv/nas-data/smb`(SMB・NFS の共有) | 21,932 | 301 | 389,138,128,110 | 389,139,815,662 |
+| `/srv/nas-data/shares`(共有していない) | 0 | 1 | 0 | 4,096 |
+
+- 共有は `smb` だけ。`/home` にあるのは SSH の鍵とシェルの初期ファイルで、利用者のデータは無い。
+- シンボリックリンク・ハードリンク・特殊ファイルは無い。TrueNAS と SMB で扱えない名前と、大文字小文字だけが違う名前は無い。
+- 拡張属性は Samba の `user.DOSATTRIB` だけで、属性は無し・アーカイブ・ディレクトリのみ(隠し・読み取り専用・システムは無い)。写さない。
+- 初回の写しの後の移行先は、ファイル 21,932、ディレクトリ 301、ファイルの合計 389,138,128,110 バイトで一致した。
