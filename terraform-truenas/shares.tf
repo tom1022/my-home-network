@@ -30,6 +30,13 @@ resource "truenas_user" "nextcloud_nfs" {
 resource "truenas_filesystem_acl" "nas_smb" {
   path = truenas_dataset.nas_smb.mountpoint
   entries = jsonencode([
+    # 無いと最上位のモードが 000 に見え、ACL でなくモードを見る Nextcloud が読み取り不可と判定する。
+    {
+      tag   = "owner@"
+      type  = "ALLOW"
+      perms = { BASIC = "MODIFY" }
+      flags = { BASIC = "INHERIT" }
+    },
     {
       tag   = "GROUP"
       who   = "FICKLEDEV\\domain users"
