@@ -14,6 +14,9 @@ spec:
       app: nextcloud
   template:
     metadata:
+      annotations:
+        # subPath のマウントは ConfigMap の更新が届かないので、変わったら Pod を入れ替える。
+        configmap.reloader.stakater.com/reload: nextcloud-php-apache
       labels:
         app: nextcloud
     spec:
