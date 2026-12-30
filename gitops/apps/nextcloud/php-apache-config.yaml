@@ -15,6 +15,8 @@ data:
   limits.conf: |
     LimitRequestBody 0
     Timeout 3600
+    # 有効だと worker が Traefik の接続に張り付き、混雑中は readiness などの新しい接続が後回しになる。
+    KeepAlive Off
     <IfModule mpm_prefork_module>
       MaxRequestWorkers 12
     </IfModule>
