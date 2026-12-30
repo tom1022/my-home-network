@@ -26,6 +26,18 @@
         regexp: '^node\.session\.timeo\.replacement_timeout\s*='
         line: "node.session.timeo.replacement_timeout = {{ iscsi_initiator_replacement_timeout }}"
 
+    # 条件は、下の稼働中のディスクへの反映と揃える。
+    - name: Set the SCSI command timeout of iSCSI disks when they appear
+      ansible.builtin.copy:
+        content: >
+          ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*",
+          DEVPATH=="*/session*/target*", ATTR{device/timeout}="{{ iscsi_initiator_device_timeout }}"
+        dest: /etc/udev/rules.d/99-iscsi-disk-timeout.rules
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Reload udev rules
+
     - name: List the known node records
       ansible.builtin.command: iscsiadm -m node
       register: iscsi_initiator_known_nodes
@@ -81,6 +93,24 @@
       check_mode: false
       register: iscsi_initiator_recovery_tmo
       changed_when: "'changed' in iscsi_initiator_recovery_tmo.stdout"
+
+    - name: Apply the SCSI command timeout to the attached iSCSI disks
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          for d in /sys/block/sd*; do
+            case "$(readlink -f "$d")" in */session*/target*) ;; *) continue ;; esac
+            [ "$(cat "$d/device/timeout")" != "$TIMEOUT" ] || continue
+            [ "$CHECK" = true ] || echo "$TIMEOUT" > "$d/device/timeout"
+            echo "changed ${d##*/}"
+          done
+      environment:
+        TIMEOUT: "{{ iscsi_initiator_device_timeout }}"
+        CHECK: "{{ ansible_check_mode | lower }}"
+      check_mode: false
+      register: iscsi_initiator_disk_timeout
+      changed_when: "'changed' in iscsi_initiator_disk_timeout.stdout"
 
     - name: Install the login retry unit
       ansible.builtin.template:

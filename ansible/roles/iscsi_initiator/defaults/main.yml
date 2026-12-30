@@ -8,6 +8,9 @@ iscsi_initiator_targets: []
 # 切断してから I/O を失敗にするまでの秒数。超えると XFS は停止し、umount するまで戻らない。
 # TrueNAS の再起動による切断 (実測で 4〜5 分) より長くする。
 iscsi_initiator_replacement_timeout: 600
+# iSCSI のディスクの SCSI コマンドの timeout の秒数。切断の瞬間に実行中だったコマンドは
+# (再試行 5 + 1) × この値を過ぎると再接続の後に失敗しうるので、上限を replacement_timeout より長くする (720 > 600)。
+iscsi_initiator_device_timeout: 120
 # login の成功の後に起動し直す unit。
 iscsi_initiator_recover_units: []
 # - unit: k3s-agent.service

@@ -424,7 +424,7 @@ graph TD
 - Proxmox の宣言の変更は、適用の前の `terraform plan` で replace と destroy が出ないことを関門にし、出たら適用せずに止める。
 
 ### Error Categories and Responses
-- **iSCSI の切断(TrueNAS の停止・再起動)**: 切断が `node.session.timeo.replacement_timeout` より短ければ I/O は保留され、再接続の後に続く。超えると I/O はエラーになり、書き込みのあった XFS はログの I/O エラーで停止する(umount して mount し直すまで戻らない)。切断の瞬間に実行中だった SCSI コマンドには別に `(再試行の回数 + 1) × device の timeout`(180 秒)の上限があり、超えた後の最初の応答がエラーだと失敗になる。計画した再起動では消費者を止めて umount する(`terraform-truenas/README.md`)。起動時はマウントが揃うまで k3s の agent と LXC 202 を起動しない。TrueNAS が遅れて起動したときは、login の再試行の成功の後に起動し直す。
+- **iSCSI の切断(TrueNAS の停止・再起動)**: 切断が `node.session.timeo.replacement_timeout` より短ければ I/O は保留され、再接続の後に続く。超えると I/O はエラーになり、書き込みのあった XFS はログの I/O エラーで停止する(umount して mount し直すまで戻らない)。切断の瞬間に実行中だった SCSI コマンドには別に `(再試行の回数 + 1) × device の timeout`の上限があり、超えた後の最初の応答がエラーだと失敗になる。iSCSI のディスクの `device/timeout` は udev で 120 秒(`iscsi_initiator_device_timeout`)にし、この上限(720 秒)を `replacement_timeout` より長くする。計画した再起動では消費者を止めて umount する(`terraform-truenas/README.md`)。起動時はマウントが揃うまで k3s の agent と LXC 202 を起動しない。TrueNAS が遅れて起動したときは、login の再試行の成功の後に起動し直す。
 - **import の失敗**(feature の不一致等): hp-z440 に `sdc` を戻し、`zpool import` で元に戻す。`zpool upgrade` をしていなければ戻せる。
 - **突き合わせの不一致**: 元のデータを消さずに止め、原因を調べる。
 
