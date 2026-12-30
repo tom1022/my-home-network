@@ -48,7 +48,7 @@ data:
     # uidNumber が利用者の印。サービスアカウントは持たないためログインできない。
     passdb ldap {
       bind = yes
-      passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*))
+      passdb_ldap_filter = (&(objectClass=user)(|(sAMAccountName=%{user})(mail=%{user}))(uidNumber=*))
     }
 
     # Nextcloud Mail が利用者名義 (<利用者>*mailmaster) で IMAP に入るための master user。

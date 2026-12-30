@@ -40,7 +40,7 @@ mailserver_ldap_query_filter_user: "(&(objectClass=user)(mail=%s)(uidNumber=*))"
 # (空の LDAP フィルタは検索の失敗になり、全ての宛先が 451 になる)。
 mailserver_ldap_query_filter_alias: "(&(objectClass=group)(mail=%s))"
 mailserver_ldap_query_filter_group: "(&(objectClass=group)(mail=%s))"
-mailserver_ldap_passdb_filter: "(&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*))"
+mailserver_ldap_passdb_filter: "(&(objectClass=user)(|(sAMAccountName=%{user})(mail=%{user}))(uidNumber=*))"
 
 # 配送先。格納側 (k3s) の Dovecot LMTP 受け口。Pod は mailbox-data の PV
 # nodeAffinity により k3s-agent-minipc に固定されている。

@@ -162,9 +162,9 @@ graph TD
 - AD の FAULTED は受け入れたリスク(research.md の Decision)。
 
 ### メールの認証と配送
-- submission(VPS): Postfix → Dovecot の `passdb ldap` が `mail-ldap-search` で `(&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*))` を検索し、見つかった DN と利用者のパスワードで bind する。
+- submission(VPS): Postfix → Dovecot の `passdb ldap` が `mail-ldap-search` で `(&(objectClass=user)(|(sAMAccountName=%{user})(mail=%{user}))(uidNumber=*))` を検索し、見つかった DN と利用者のパスワードで bind する。
 - 宛先の照合(VPS): Postfix が `(&(objectClass=user)(mail=%s)(uidNumber=*))` で検索する。
-- IMAP・LMTP(k3s): `passdb ldap` は VPS と同じ方式。`userdb ldap` は `sAMAccountName` と `mail` のどちらでも引き、`sAMAccountName` の小文字を利用者名と home にする。
+- IMAP・LMTP(k3s): `passdb ldap` は VPS と同じ方式(ログイン名はアカウント名とメールアドレスのどちらでもよい)。`userdb ldap` は `sAMAccountName` と `mail` のどちらでも引き、`sAMAccountName` の小文字を利用者名と home にする。
 
 ## Requirements Traceability
 
@@ -346,7 +346,7 @@ graph TD
 - **VPS(docker-mailserver)**:
   - `LDAP_SERVER_HOST=ldaps://dc1.ad.fickledev.com`、`LDAP_SEARCH_BASE=OU=People,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_DN=CN=mail-ldap-search,CN=Users,DC=ad,DC=fickledev,DC=com`、`LDAP_BIND_PW` は `MAIL_AD_SEARCH_PASSWORD`
   - `LDAP_QUERY_FILTER_USER=(&(objectClass=user)(mail=%s)(uidNumber=*))`。エイリアスとグループは `(&(objectClass=group)(mail=%s))`
-  - `DOVECOT_PASSDB_LDAP_FILTER=(&(objectClass=user)(sAMAccountName=%{user})(uidNumber=*))`
+  - `DOVECOT_PASSDB_LDAP_FILTER=(&(objectClass=user)(|(sAMAccountName=%{user})(mail=%{user}))(uidNumber=*))`
   - `dovecot.cf`: 既定の `passdb ldap` に `bind = yes` と `username_filter = !{{ mailserver_noreply_address }}` を足し、`fields` の `user = %{ldap:sAMAccountName}` と `password = %{ldap:userPassword | default}` を上書きする。`userdb static` は変えない
   - `noreply`(5.5): passwd-file の `passdb noreply` を `passdb noreply-ldap { driver = ldap; ldap_base = CN=Users,DC=ad,DC=fickledev,DC=com; username_filter = {{ mailserver_noreply_address }}; passdb_ldap_bind = yes; passdb_ldap_filter = (&(objectClass=user)(sAMAccountName=%{user | username})); result_failure = return-fail }` に置き換える
   - 既定の `passdb ldap` の否定の `username_filter` は必須(無いと `noreply` の成功で fail2ban の失敗行が出る)

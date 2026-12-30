@@ -13,8 +13,8 @@
 | 送信 (SMTP submission、代替) | `mail.fickledev.com` | `465` | Implicit TLS (SSL) | パスワード認証 (SMTP AUTH) |
 | 受信 (IMAP) | `mail.fickledev.com` | `993` | Implicit TLS (SSL/IMAPS) | パスワード認証 (IMAP LOGIN) |
 
-- **ユーザー名は AD のアカウント名で、`@` 以降を含めない。** メールアドレスが
-  `alice@fickledev.com` なら `alice` と入力する。
+- **ユーザー名は AD のアカウント名かメールアドレス**のどちらでもよい。`alice` でも
+  `alice@fickledev.com` でもログインできる。
 - **パスワードは AD のログインパスワード**である (SMB・SSH と同じもの)。有効期限は無い。
 - 25 番ポート (受信専用) はクライアントの設定には使わない。143 番 (平文 IMAP) と
   4190 番 (Sieve) は待ち受けていない。
