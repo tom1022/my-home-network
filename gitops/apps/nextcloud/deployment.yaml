@@ -83,7 +83,7 @@ spec:
                   value: localhost
             # Pod は 1 つだけで、切り離すと全体が止まる。worker の空き待ちで落とさないよう、既定の 1 秒より長く待つ。
             timeoutSeconds: 10
-          # limits は MaxRequestWorkers 12 × worker 1 本の実測ピーク (約 321M) に、同じコンテナで
+          # limits は php-apache-config.yaml の MaxRequestWorkers の見積もりに、同じコンテナで
           # kubectl exec する occ (upgrade、db:convert-type) の 512M と Apache 本体の分を足して収めた値。
           # requests は実測の定常値 (105〜120Mi) に worker 数分の余裕を足した値で、limits まで予約しない。
           resources:
