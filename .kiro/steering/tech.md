@@ -257,7 +257,7 @@ Nextcloud 35.0.2 は k3s 上（`gitops/apps/nextcloud`、`https://cloud.ficklede
 - TrueNAS（HPE MicroServer Gen10、`192.168.1.10`、ストレージ側 `172.16.0.10`・MTU 9000）が
   プール `zfs-pool`（HDD `sdc`、ST4000VN006、3.62T、単一 vdev）を持つ。zvol を iSCSI で消費者へ出す（target 名: zvol、サイズ、接続元）:
   `nextcloud`: `vm-152-disk-1`、1000G、k3s-agent-z440。`garage-data`: `vm-152-disk-0`、200G、k3s-agent-z440、
-  日次スナップショット 7 世代。`pbs-datastore`: `pbs-datastore`、600G、hp-z440。zvol `vm-201-disk-0`(1000G)は target を持たない。
+  日次スナップショット 7 世代。`pbs-datastore`: `pbs-datastore`、600G、hp-z440。
 - hp-z440 の `sda`（SSD、931.5G）は `local-lvm` のみに使う。thin プール `data` の使用率は
   約 41% で、SSD 上に新規 thin LV を切る余地がある。
 - TrueNAS の `sdb`（HDD、1.8T）は単一ディスクのプール `zfs-backup`。zvol `zfs-backup/vm-152-disk-0`（1600G、target `nextcloud-backup`）を

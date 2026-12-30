@@ -192,7 +192,7 @@
   - TrueNAS の NFS の共有が Nextcloud 用の 1 つだけになり、2 回目の plan で差分が 0 になる
   - _Requirements: 7.3, 8.4_
 
-- [ ] 10. VM 201 を撤去する
+- [x] 10. VM 201 を撤去する
 - [x] 10.1 VM 201 の宣言をリポジトリから消す
   - Terraform の `locals` の `nas`、インベントリの `nas`(`iscsi_initiators` グループを含む)、NAS の playbook と日常適用の import、`host_vars/nas`、`nas` role(同期ジョブ一式)、同期ジョブのテスト、CI の ruff の対象、`pbs_backup_targets` の `nas`、Beszel の `nas`、`vault.yml.example` の `nas` だけが使う変数を消す
   - `kanidm_unixd` role と `terraform-kanidm/nas.tf` は残す
@@ -203,7 +203,7 @@
   - VM 201 を止め、plan で VM 201 の削除だけが出ることを確かめて適用する
   - Proxmox に VMID 201 が無く、Proxmox の 2 回目の plan で差分が 0 になる
   - _Requirements: 7.5, 8.4_
-- [ ] 10.3 旧 NAS のデータの置き場を片付ける
+- [x] 10.3 旧 NAS のデータの置き場を片付ける
   - iSCSI の target `nas-data` と extent、zvol `zfs-pool/vm-201-disk-0` を TrueNAS の宣言から外して適用する
   - hp-z440 の `local-lvm` の一時 LV は、NAS の dataset の退避が別に用意されるまで残す
   - TrueNAS に `nas-data` の target と旧 zvol が無く、TrueNAS の 2 回目の plan で差分が 0 になる

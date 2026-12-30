@@ -23,11 +23,6 @@ resource "truenas_zvol" "nextcloud" {
   volsize = 1073741824000
 }
 
-resource "truenas_zvol" "nas_data" {
-  name    = "zfs-pool/vm-201-disk-0"
-  volsize = 1073741824000
-}
-
 resource "truenas_zvol" "pbs_datastore" {
   name    = "zfs-pool/pbs-datastore"
   volsize = 644245094400
