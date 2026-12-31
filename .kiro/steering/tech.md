@@ -131,8 +131,8 @@ infisical run --token="$INFTOK" --projectId=<project-id> --env=prod -- \
 ## Edge / Public Routing
 
 - Terraform の state は HCP Terraform に移行済み。
-- `cloudflare_dns.tf` の `proxied` は `root` / `www` / `console` / `crafty` / `idp` が `true`、
-  `mc` / `mail` / `appflowy` が `false`（grey-cloud）。
+- `cloudflare_dns.tf` の `vps_hosts` の `proxied` は `root` / `www` が `true`、
+  `mc` / `mail` / `appflowy` / `cloud` が `false`（grey-cloud）。
 - `fickledev.com` / `www.fickledev.com` の配信元は Cloudflare Workers (`fickledev-portfolio`)。
   `terraform/cloudflare_workers.tf` が `cloudflare_workers_custom_domain` で両ホスト名を Worker へ
   向け、`cloudflare_dns.tf` の対応する `vps_hosts` エントリは無効化してある（同一ホスト名に

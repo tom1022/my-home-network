@@ -3,8 +3,13 @@
 ## Summary
 - **Feature**: `keycloak-oidc`
 - **Discovery Scope**: Complex Integration(Keycloak の構築と、Kanidm の OIDC の連携の移し替え、Home Assistant のローカルアカウントの結び付け、Proxmox VE の認証の整理)
-- **要件番号**: 本文の「要件 N.M」は、origin/main の commit e7b40f7 時点の `unified-identity-directory` の requirements.md の番号を指す。
+- **要件番号**: 2026-12-09 の調査の「要件 N.M」は、commit e7b40f7 時点の `unified-identity-directory` の requirements.md の番号を指す。見出しに 2026-12-31 とある節は、現在の `keycloak-oidc` の番号を指す。
+- **読み方**: 2026-12-09 の調査と 2026-12-31 の調査が食い違うときは、後者が現在の事実。版、ホスト名(`id` → `idp`)、`gitops-apps` の配置(→ 本リポジトリの `gitops/`)、PVE のノード数、NAS とメールの認証の移行が変わっている。
 - **Key Findings**:
+  - 実験したフローの初版では、Passkey だけを登録した利用者のパスワードが漏れると、第三者が OTP を新規登録して入れた。パスワードの後に Passkey も受け付ける手順を足すと塞がる(2026-12-31)
+  - Keycloak の既定では、利用者が自分の `email` を任意の値に変えられ、連携先に検証済みとして渡る。ユーザープロファイルの宣言で塞がる(2026-12-31)
+  - OPNsense 26.7(CE)は LDAP で Samba AD に照合でき、既存の role の宣言の追加で表せる(2026-12-31)
+  - k3s-agent-akishima の検索ドメインが原因で、トンネル経由の公開名が 403 になっている。Keycloak の公開の前提になる(2026-12-31)
   - Keycloak 26.8.2 の LDAP federation(vendor AD、WRITABLE)は、Samba AD(4.17.12 と 4.22.11 の両方)へパスワードを書き戻せる。管理者によるリセットと、利用者自身による変更(required action 経由)の両方で、書き戻し後に LDAPS bind・SMB(NTLM)・Kerberos・OIDC のすべてが新しいパスワードだけを受け付けた。ただし bind に使うサービスアカウントに「Reset Password」の拡張権と、利用者オブジェクトの全属性への書き込み権が要る。また Samba 既定の `old password allowed period = 60` のままでは、変更後 60 分間は旧パスワードでも NTLM と LDAP bind が通る
 
 ## Research Log
@@ -164,6 +169,49 @@
 - **Findings**: `argocd-cm` の `admin.enabled: "false"` で `admin` が無効になり、パスワードのログインは `Account admin is disabled` で拒否され、`admin` のトークンも検証で拒否される。無効な間は `argocd-initial-admin-secret` を作らない。chart 7.4.4 は `configs.cm."admin.enabled"`(既定 `true`)で値を描画する。稼働中の `argocd-cm` は Helm(k3s の HelmChart `argocd`)の管理で、`argocd-secret` に `admin.tokens` は無い。
 - **Implications**: `ansible/roles/argocd/templates/argocd-helmchart.yaml.j2` の `configs.cm` に足す。Keycloak が止まったときの操作は kubeconfig と `kubectl` になる。
 
+### Keycloak 26.8.4 と provider 5.12.0 の宣言(2026-12-31、実験)
+- **Context**: 要件 1、2、9、11.5。設計の宣言が 1 回の適用で成り立ち、2 回目に差分が出ないか。
+- **環境**: ローカルの Keycloak 26.8.4、provider `keycloak/keycloak` 5.12.0、Samba AD DC、前段のプロキシ(nginx)。Passkey は Chromium の仮想認証器。
+- **版の選定**: 26.8.3・26.8.4 には MFA の登録の回避と Passkey の認証の回避の修正が入る。イメージは `sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165`。
+- **Findings**:
+  - まっさらな realm への 1 回の適用で全リソースができ、2 回目の plan は差分 0。登録やパスワードの変更をした後の plan も差分 0。
+  - フローの手順は `priority` の昇順。bindings は全手順への `depends_on` が要る。
+  - **漏れたパスワードによる第 2 要素の登録**: 「登録済み」のサブフローが WebAuthn と OTP だけだと、Passkey だけの利用者は「未登録」と判定され、パスワードだけで OTP を登録できた。`webauthn-authenticator-passwordless` を ALTERNATIVE で足すと、Passkey を求められて止まる。`kc_action`、`login-actions` の直接指定、execution ID の偽装、direct grant でも登録できなかった。
+  - 第 2 要素を 1 つも持たない利用者は、パスワードだけで最初の OTP を登録できる(要件 2.3 のとおり)。
+  - **属性の書き換え**: 既定では、本人がアカウントコンソールで `email` を変えられ、AD の `mail` も変わり、次から `email_verified = true` になる。`keycloak_realm_user_profile` で `edit = ["admin"]` にすると、画面でも Account REST API でも拒否される。AD 側で変えた値は、次のログインで反映される。
+  - **direct grant**: 組み込みの `admin-cli` は、パスワード単体でトークンを返す。realm の `direct_grant_flow` に `deny-access-authenticator` だけのフローを結ぶと、全クライアントで拒否される。
+  - **総当たりの検知**: 一時的な拒否は AD のアカウントに影響せず、拒否中も Passkey では入れる。永久ロックは AD のアカウントを無効にする。
+  - **パスワードの変更**: アカウントコンソールから変えられ、AD に反映され、古い値は LDAPS・SMB・Kerberos で拒否される。5 分を超えたセッションでは再認証を求める。`keycloak-ldap` は `CN=Users` のアカウントを変更できない。
+  - **PKCE**: S256 を必須にしたクライアントは、PKCE なしと `plain` の要求を拒否する。
+  - **公開範囲の限定**: `/realms/fickledev/` と `/resources/` だけを通す前段で、ログイン、登録、アカウントコンソール、発見、トークン、userinfo、ログアウトがすべて動いた。`/admin/`・`/realms/master/`・`/metrics` は 404。パスの迂回も 404 か 400。
+  - **Terraform の接続**: `KC_HOSTNAME` が公開 URL のままでも、`http://localhost:8080` から master のトークンの取得と適用ができた。
+  - **ブートストラップのクライアント**: 期限は無い。環境変数の秘密を変えても、作成済みのクライアントの秘密は変わらない。
+- **未検証**: Traefik と `kubectl port-forward` を通した動作(実験では nginx と、同じ network namespace の localhost)。実機のテストで確かめる。
+
+### 実機の読み取り調査(2026-12-31)
+- **Samba AD**: Debian 13。旧パスワードの猶予 0 は適用済み。`OU=People` の利用者は必要な属性が揃う。方針は複雑性あり、最短 7 文字、履歴 24、最短の変更間隔 1 日、期限なし、ロックアウトなし。
+- **Kanidm の利用**: LDAPS と POSIX の利用は無い。残るのは OIDC だけ。
+- **Proxmox VE**: 3 ノード、9.3.1(access-control 9.2.6)。realm は `pam` と `pve` だけで、グループは無い。`OpenId.pm` の項目は 2026-12-09 の調査と同じ。`terraform@pve` の ACL は `/`(`TerraformProvisioner`)、`/sdn/zones/localnetwork/vmbr0` と `vmbr1`(`PVESDNUser`)。
+- **Home Assistant**: 2026.3.2(chart 0.3.49)。長期アクセストークンは無いため、要件 5.6 は検証用のトークンを発行して確かめる。更新先は 2026.12.4(chart 0.3.99)で、根拠にした認証と `http` のコードは 2026.12.1 と同じ。hass-oidc-auth は v1.4.0 が最新。
+- **CNPG**: operator 1.30.0。`Database` と `managed.roles` を使える。
+- **Infisical**: 新設するキーと同名のものは無い。Kanidm 専用のキーは design.md の KanidmRemoval に列挙した。
+- **OPNsense の host override**: role の `stage_unbound.yml` は宣言にあるものを書くだけで、宣言から消した項目を実機から消さない。
+
+### OPNsense 26.7 の LDAP 認証(2026-12-31)
+- **Context**: 要件 12。製品の機能だけで Samba AD のログインと管理者権限が成り立つか。
+- **Sources Consulted**: 実機と同じ 26.7.11 のソース(`auth.inc`、`OPNsense/Auth/LDAP.php`、`authgui.inc`、`system_authservers.php`)、`ansible/roles/opnsense/`
+- **Findings**:
+  - CE は OIDC に対応しない(Business Edition の機能)。LDAP は、検索用アカウントで利用者を引き、その DN で bind する。
+  - `ldap_extended_query` は外側の括弧を付けずに書く。`ldap_sync_create_local_users` と `ldap_sync_default_groups` で、初回のログイン時に `admins` のローカル利用者ができる。
+  - `webgui.authmode` は並び順に評価する。`Local Database` を先にすると、`root` は AD の停止中も待たない。AD の利用者は約 2 秒遅くなる。
+  - `authmode` は console と SSH のパスワード認証にも効く。SSH 鍵と API キーには効かない。
+  - `opnsense_system.php` は差分の値を出力するため、`ldap_bindpw` を伏せる改修が要る。
+- **未検証**: 実アカウントのログインと、DC を止めたときの `root` のログイン。実機のテストで確かめる。
+
+### トンネル経由の公開名の 403(2026-12-31)
+- **Findings**: `kubernetes` トンネル経由の公開名が Cloudflare の error 1000 で 403 になる。k3s-agent-akishima の netplan に検索ドメイン `fickledev.com` があり、このノードの cloudflared が `*.svc.cluster.local` を公開ワイルドカード `*.fickledev.com` へ解決してループする。検索ドメインは、PVE ホストの `/etc/resolv.conf` から cloud-init が引き継いだもの。`terraform/modules/vm` は DNS サーバーだけを宣言し、検索ドメインを宣言しない。
+- **Implications**: Terraform で検索ドメインを明示し、VM の現行の設定から外し、Pod を作り直す。Keycloak の公開より先に済ませる。
+
 ## Architecture Pattern Evaluation
 
 | Option | Description | Strengths | Risks / Limitations | Notes |
@@ -194,10 +242,19 @@
 - **Selected Approach**: DC の `smb.conf` に `old password allowed period = 0`。
 - **Rationale**: 既定の 60 分では、変更後も旧パスワードで NTLM と LDAP bind が通ることを実験で確認した。
 
-### Decision: Keycloak の管理主体はサービスクライアント
-- **Context**: 要件 1.3・1.5。Keycloak の master realm に人のアカウントを置かない。
-- **Selected Approach**: Keycloak の起動時ブートストラップで、master realm に管理用のサービスクライアント(client credentials)だけを作る(`KC_BOOTSTRAP_ADMIN_CLIENT_ID` / `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET`)。Terraform はこのクライアントで認証する。人の管理者は、`fickledev` realm の利用者(Samba AD から federation)に `realm-management` の `realm-admin` を与えて、`/admin/fickledev/console` を使う。
-- **Rationale**: `terraform-kanidm` のブートストラップ用サービスアカウントと同じ位置づけ。人のアカウントは AD だけに持つ。
+### Decision: Keycloak に人の管理者を置かない
+- **Context**: 要件 1.3。
+- **Selected Approach**: 起動時のブートストラップで、master realm に管理用のサービスクライアントだけを作る。Terraform と `kcadm.sh` は、`kubectl port-forward` の localhost からこのクライアントで接続する。管理コンソールと管理 API は公開しない。
+- **Alternatives Considered**: `fickledev` realm の利用者に `realm-admin` を与え、管理コンソールを公開する案。日常の操作は Terraform とアカウントコンソールで足り、公開する面が増えるため採らない。
+- **Trade-offs**: 利用者が Passkey と OTP の両方を失ったときの取り消しは、`kubectl` を使える環境が要る。
+
+### Decision: ホスト名は `idp.fickledev.com`
+- **Context**: ユーザーの決定。
+- **Trade-offs**: issuer と Passkey の RP ID がこの名前に固定される。変えると、登録済みの Passkey は使えなくなる。
+
+### Decision: OPNsense の検索用アカウントを分ける
+- **Alternatives Considered**: メール用の `mail-ldap-search` を共用する案。
+- **Rationale**: OPNsense は bind のパスワードを `config.xml` に平文で持ち、設定の控えにも残る。漏洩と更新の影響をメールに広げない。
 
 ### Decision: Keycloak の DB は既存の `postgres-cluster`
 - **Selected Approach**: CNPG の `Database` リソースで `keycloak` を作り、所有ロールは `postgres-cluster` の `managed.roles` で Infisical の値から宣言する。
@@ -221,6 +278,8 @@
 - **決定**: メモリは、制限なしの測定値の最大(1.097GiB = 1123MiB)を 128MiB 単位で切り上げた 1152Mi の requests == limits。CPU は requests のみで 100m(`apps/hermes-agent`・`apps/mailbox/clamav.yaml` の 100m と同じ値。測定では常時 1% 未満で、100m は起動時の余裕)。
 
 ## References
+- [Keycloak 26.8.4](https://github.com/keycloak/keycloak/releases/tag/26.8.4)、[terraform-provider-keycloak v5.12.0](https://github.com/keycloak/terraform-provider-keycloak/tree/v5.12.0/docs/resources)
+- [OPNsense: LDAP](https://docs.opnsense.org/manual/how-tos/user-ldap.html)
 - [Proxmox VE User Management](https://pve.proxmox.com/pve-docs/chapter-pveum.html) — OpenID Connect realm、Groups mapping
 - [bpg/terraform-provider-proxmox v0.111.1 docs/resources](https://github.com/bpg/terraform-provider-proxmox/tree/v0.111.1/docs/resources)
 - [Home Assistant core 2026.12.1 proxmoxve](https://github.com/home-assistant/core/tree/2026.12.1/homeassistant/components/proxmoxve)
