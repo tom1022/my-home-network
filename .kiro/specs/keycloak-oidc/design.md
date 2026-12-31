@@ -38,7 +38,7 @@
 - k3s-agent-akishima の検索ドメインの修正(下の前提)
 
 ### Allowed Dependencies
-- Samba AD(`dc1.ad.fickledev.com`、LDAPS)。k3s・VPS・OPNsense からの名前解決は宣言済み
+- Samba AD(`dc1.ad.fickledev.com`、LDAPS)。k3s・VPS からの名前解決は宣言済み。OPNsense 自身は、tailnet の DNS 経由で DC の内部アドレスに解決する(2026-12-31 に実測)
 - k3s の Traefik、cloudflared、CNPG の `postgres-cluster`、Infisical Operator、reflector、reloader
 - HCP Terraform(state のみ)、Cloudflare、Infisical
 - **前提**: k3s-agent-akishima のノードの検索ドメイン `fickledev.com` が外れていること。残っていると、このノードの Pod がクラスタ内の名前を公開ワイルドカードへ解決し、トンネル経由の公開名が 403 になる(2026-12-31 に実測)。Keycloak の DB 接続も同じ影響を受ける
@@ -153,7 +153,7 @@ ansible/playbooks/proxmox_access.yml
 - `gitops/apps/postgres/{postgres-cluster,kustomization}.yaml` — `managed.roles` に `keycloak`
 - `gitops/apps/cluster-issuer/wildcard-certificate.yaml` — 証明書の複製先に `keycloak`
 - `gitops/apps/oauth2-proxy/{deployment,infisical-secret,error-redirect-middleware}.yaml`、`gitops/apps/common/middlewares.yaml`、`gitops/apps/code-server/deployment.yaml` — issuer、秘密、説明
-- `gitops/apps/nextcloud/{scripts/configure.sh,scripts/reassign-account.sh,infisical-secrets.yaml}` — 発見 URL、秘密の参照元、説明
+- `gitops/apps/nextcloud/{deployment.yaml,scripts/configure.sh,scripts/reassign-account.sh,infisical-secrets.yaml}` — 再起動の注釈、発見 URL、秘密の参照元、説明
 - `gitops/apps/hermes-agent/{values.yaml,README.md}` — issuer
 - `gitops/apps/home-assistant/{Chart.yaml,values.yaml}` — 版、`auth_oidc`、Ingress
 - `gitops/apps/coredns-custom/configmap.yaml` — 撤去時に `mailbox.server` を削除
@@ -365,6 +365,8 @@ sequenceDiagram
 | `home-assistant` | public | `https://ha.fickledev.com/auth/oidc/callback` |
 | `proxmox` | confidential | `https://n100.mgmt.fickledev.com:8006`、`https://hp-z440.mgmt.fickledev.com:8006`、`https://akishima.mgmt.fickledev.com:8006` |
 
+- `argocd` には `web_origins = ["https://argocd.fickledev.com"]` を宣言する。ArgoCD の UI はブラウザから直接トークンを要求し、provider は未指定の `web_origins` を空で送るため、宣言しないと Keycloak が `Invalid origin` で拒否する。
+- `argocd` のアクセストークンの期限は 10 時間(SSO セッションの上限と同じ)にする。ArgoCD の UI は ID トークンをそのままセッションに使い、更新しない。ID トークンの期限はアクセストークンに従い、既定の 5 分では UI が 5 分ごとに切れる。他のクライアントは既定のまま。
 - `nextcloud` 以外は PKCE S256 を必須にする。`nextcloud` は秘密による認証だけで、PKCE を強制しない。
 - 全クライアントで direct grant と implicit を無効、`full_scope_allowed = false`。利用者を絞る条件は付けない。
 - `home-assistant` と `proxmox` には、固定値の claim `groups = ["admins"]` を付ける。全利用者を連携先の管理者にするためのもので、利用者の所属は表さない。
@@ -387,14 +389,15 @@ ID トークンの claim: `sub`、`preferred_username`(`sAMAccountName` の小�
 ### 連携先
 
 #### WebRelyingParties
-- **oauth2-proxy**: issuer を差し替える。`--oidc-email-claim=preferred_username` と `--insecure-oidc-allow-unverified-email` を外す(Keycloak は検証済みの `email` を返す)。dev-platform 用の `--extra-jwt-issuers` を外す(残すと Kanidm の撤去後に起動を妨げうる)。
+- **oauth2-proxy**: issuer を差し替える。`--oidc-email-claim=preferred_username` と `--insecure-oidc-allow-unverified-email` を外す(Keycloak は検証済みの `email` を返す)。dev-platform 用の `--extra-jwt-issuers` を外す(残すと Kanidm の撤去後に起動を妨げうる)。dev-platform の Bearer トークンによる経路は、Kanidm の撤去より前の、この切り替えの時点で止まる。
 - **ArgoCD**: issuer を差し替え、`groups` の要求を外し、`policy.default: role:admin`、`policy.csv` は空にする。UI と CLI は引き続き 1 クライアントを共用する。Keycloak でのログインを UI と CLI で確かめた後の別の適用で、`admin.enabled: "false"` にする。
-- **Nextcloud**: `configure.sh` の発見 URL を差し替える。`--mapping-uid=preferred_username --unique-uid=0` は変えない。同じ uid の既存の利用者は、`user_oidc` の既定の soft auto provision が引き当てる。切り替えでは `configure.sh` 全体を流さず、同じ引数の `occ user_oidc:provider` だけを実行する(全体を流すとメール連携用のアプリパスワードが作り直される)。
+- **Nextcloud**: `configure.sh` の発見 URL を差し替える。`--mapping-uid=preferred_username --unique-uid=0` は変えない。同じ uid の既存の利用者は、`user_oidc` の既定の soft auto provision が引き当てる。切り替えでは `configure.sh` 全体を流さず、同じ引数の `occ user_oidc:provider` だけを実行する(全体を流すとメール連携用のアプリパスワードが作り直される)。 クライアントの秘密は Pod の環境変数で、Secret が変わっても Pod は自動で再起動しない。Deployment に `secret.reloader.stakater.com/reload: nextcloud-secrets` を足し、Pod が新しい秘密で起動したことを確かめてから `occ` を実行する。戻すときも同じ順にする。
 - **Hermes**: issuer だけを差し替える。
 
 #### CloudflareAccess
 - 既存の IdP リソースを `moved` で `keycloak` に改名し、同じ ID のまま接続先を Keycloak にする。`claims` と `email_claim_name` の指定を外す。
-- `console` のポリシーの条件を、グループの claim から `login_method`(Keycloak)に変える。
+- `console` のポリシーの条件を、グループの claim から `login_method`(Keycloak)に変える。リソース名の変更には `moved` を使い、使用中のポリシーを作り直さない。
+- 適用の後に、Access が渡すメールアドレスが AD の `mail` になったことを確かめる。外した `email_claim_name` が残ると、Beszel の照合が外れる。
 - Guacamole のアプリケーションとポリシーは IdP の参照だけが追従する。旧グループの claim は一致しなくなり、誰も入れない(廃止済み)。
 - Beszel は Access が渡すメールアドレスで利用者を照合する。role は未知のメールアドレスだと利用者を新しく作るため、適用の前に、既存の照合用レコードのメールアドレスを AD の `mail` に API で変える。値は公開リポジトリに書かず、Infisical から渡す。
 
@@ -412,7 +415,8 @@ ID トークンの claim: `sub`、`preferred_username`(`sAMAccountName` の小�
 4. `features.automatic_user_linking: true` で適用し、owner が OIDC でログインして、同じ user id と owner の権限のままであることを確かめる。
 5. PveAccess の手順で `proxmoxve` をトークンに切り替える。
 6. OIDC のセッションから、ローカル認証由来のリフレッシュトークンと `kiosk` を削除する。残ったトークンを持つブラウザは、次の手順の後に再接続を繰り返して止まる。
-7. `automatic_user_linking: false` と `homeassistant.auth_providers: []` を適用する。
+7. `automatic_user_linking: false` と `homeassistant.auth_providers: []` を適用し、ローカルのパスワードが拒否されることを確かめる。
+8. Ingress の forward auth を外す。手順 7 より前に外すと、ローカルのパスワードだけで入れるログイン画面が外部に出る。
 
 ### Proxmox VE
 
@@ -468,7 +472,7 @@ ID トークンの claim: `sub`、`preferred_username`(`sAMAccountName` の小�
 - AD の `OU=People` に `iac`・`config-backup`・`root` と同じ名前の利用者を作らない。OPNsense のローカル利用者と同一視される。
 
 **State Management**
-- `opnsense_system.php` は差分の値をそのまま出力するため、`ldap_bindpw` を伏せる。適用の task は `no_log` にし、`preflight.yml` で秘密が空でないことを確かめる。
+- `opnsense_system.php` は差分の値をそのまま出力するため、`ldap_bindpw` を伏せる。未知の区分は `tailscale` として報告されるため、`authserver` の区分を足す。適用の task は `no_log` にし、`preflight.yml` で秘密が空でないことを確かめる。
 - 適用は既存のロールバックの予約に乗る。`authserver` は 1 件だけを扱い、宣言から消しても実機からは消えない。
 
 ### 撤去
@@ -481,16 +485,20 @@ ID トークンの claim: `sub`、`preferred_username`(`sAMAccountName` の小�
 | 種別 | 対象 |
 |---|---|
 | コード | `terraform-kanidm/`、`ansible/roles/kanidm_unixd/`、`gitops/apps/kanidm/`、CI の matrix |
-| クラスタ | `kanidm` namespace。PVC `kanidm-data` は ArgoCD の prune から保護されているため、個別に消す |
+| クラスタ | `kanidm` namespace(PVC `kanidm-data` を含む) |
 | 公開 | `kanidm.fickledev.com` の CNAME とトンネルの経路 |
 | 名前解決 | OPNsense の host override `ldaps.kanidm`、CoreDNS の `mailbox.server`、VPS の固定名 |
 | 監視 | Gatus の `kanidm-ldaps-dns` |
 | HCP Terraform | ワークスペース `kanidm-identity` |
 | Infisical | `KANIDM_ADMIN_PASSWORD`、`TF_VAR_kanidm_token`、`KANIDM_OIDC_FORWARD_AUTH_CLIENT_SECRET`、`NEXTCLOUD_OIDC_CLIENT_SECRET`、`TF_VAR_kanidm_oidc_guacamole_client_secret`、`NAS_SMB_SYNC_KANIDM_TOKEN`、`MAIL_LDAP_SEARCH_PASSWORD` |
 
+- `kanidm-data` の保護の注釈は PVC にしか無い。このまま `gitops/apps/kanidm/` を消すと、ArgoCD が namespace ごと消し、PVC と実体(reclaim policy は `Delete`)も失われる。次の順に消す:
+  1. `namespace.yaml` にも `argocd.argoproj.io/sync-options: Prune=false,Delete=false` を付け、実機の namespace に反映されたことを確かめる。
+  2. `gitops/apps/kanidm/` を消す。Pod が止まり、namespace と PVC は残る。
+  3. 全連携先が動くことを確かめてから、namespace を消す。ここから先は戻せない。
 - OPNsense の host override は、宣言から消すだけでは実機に残る。`state: absent` で適用してから宣言を消す。
 - 残す参照: dev-platform 系(`gitops/apps/devplatform`、`KANIDM_OIDC_DEV_PLATFORM_*`)、Guacamole の Access の構成、過去の spec。
-- **Idempotency & recovery**: `kanidm-data` の削除より前なら、revert で戻せる。削除の後は戻せない。完了したら spec `truenas27-backup-realignment` へ知らせる。
+- **Idempotency & recovery**: namespace の削除(手順 3)より前なら、revert で戻せる。削除の後は戻せない。完了したら spec `truenas27-backup-realignment` へ知らせる。
 
 ## Data Models
 
@@ -526,7 +534,7 @@ ID トークンの claim: `sub`、`preferred_username`(`sAMAccountName` の小�
 |---|---|---|
 | Keycloak・DB・トンネルの停止 | 新しい OIDC ログインができない。連携先の既存のセッションは期限まで有効 | PVE は `root@pam`、ArgoCD は `kubectl`、console-pi は tailnet |
 | Samba AD の停止 | パスワードでのログインと OPNsense の AD ログインが失敗する | OPNsense は `root` |
-| AD の利用者の属性の不足 | `uidNumber` が無いと入れない。`givenName`・`sn` が無いと Keycloak で止まる。`mail` が無いと Access の照合が失敗する | AD の属性を直す |
+| AD の利用者の属性の不足 | `uidNumber` が無いと入れない。`givenName`・`sn` が無いと Keycloak で止まる。`mail` が無いと forward auth と Access を通れない | AD の属性を直す |
 | パスワードの方針違反 | アカウントコンソールにエラーが出て、AD は変わらない | 別のパスワードにする |
 | Passkey と OTP の喪失 | ログインできない | 管理者が `kcadm.sh` で資格情報を消し、本人がすぐに登録し直す |
 | HA のログイン画面の不具合 | OIDC で入れない | `auth_providers` に `homeassistant` を戻して適用する |
@@ -545,7 +553,7 @@ ID トークンの claim: `sub`、`preferred_username`(`sAMAccountName` の小�
 1. **認証の成否**: 正しいパスワードで通り、誤りとサービスアカウントが拒否される(1.1、1.2、1.4)
 2. **MFA**: 未登録なら OTP の登録、Passkey だけの利用者はパスワードの後に Passkey を求められる。direct grant は拒否される(2.1〜2.5)
 3. **公開範囲**: 外部から `/admin/`、`/realms/master/`、`..%2f` を使う迂回が 404 か 400 になり、アカウントコンソールの全操作が通る
-4. **連携先**: ArgoCD(UI・CLI)、Nextcloud、Hermes、forward auth、Cloudflare Access に入れ、既存の利用者とデータが引き継がれる(3.1〜3.6、4.1〜4.3)
+4. **連携先**: ArgoCD(UI・CLI)、Nextcloud、Hermes、forward auth、Cloudflare Access に入れ、既存の利用者とデータが引き継がれる。ArgoCD の UI は、ログインから 5 分を過ぎても操作できる(3.1〜3.6、4.1〜4.3)
 5. **Home Assistant**: owner の user id が変わらず、ローカルのパスワードが拒否され、認証が 1 回で済み、検証用の長期アクセストークンで API を使える。`X-Forwarded-For` が受理される(5.1〜5.6)
 6. **Proxmox VE**: 3 ノードの名前で OIDC から管理者として入れる。Keycloak を止めた状態で `root@pam` で入れる(6.1〜6.4)
 7. **システム用アカウント**: HA のエンティティの ID が切り替えの前後で一致し、`terraform plan` と `proxmox_backup.yml` が通る(7.1〜7.5)

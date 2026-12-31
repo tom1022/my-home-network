@@ -208,6 +208,13 @@
   - `opnsense_system.php` は差分の値を出力するため、`ldap_bindpw` を伏せる改修が要る。
 - **未検証**: 実アカウントのログインと、DC を止めたときの `root` のログイン。実機のテストで確かめる。
 
+### 設計の独立レビューで確定した事実(2026-12-31)
+- **ArgoCD の UI**(v2.12.1 `ui/src/app/login/components/utils.ts`): ブラウザがトークンを要求し、ID トークンを `argocd.token` の Cookie に入れ、更新しない。provider 5.12.0 は未指定の `web_origins` を空の配列で送り、Keycloak は空の配列を「指定あり」と扱う(`RepresentationToModel.java`)。許可の無い origin は `Invalid origin` で拒否される。ID トークンの期限はアクセストークンと同じで、SSO セッションの上限を超えない(`TokenManager.java`)。
+- **Hermes**(v2026.8.31 `plugins/dashboard_auth/self_hosted`): リフレッシュトークンで更新するため、5 分の期限の影響を受けない。
+- **`kanidm-data`**: PV の reclaim policy は `Delete`。Application には `resources-finalizer` が付いている。保護の注釈は PVC だけにあり、namespace の削除には効かない。
+- **OPNsense の名前解決**: `resolv.conf` は tailnet の DNS を指し、`dc1.ad.fickledev.com` は内部アドレスに解決する。AdGuard Home のプラグインは `primarydns = 1`。
+- **Nextcloud**: Pod の reloader の注釈は ConfigMap だけが対象で、Secret の変更では再起動しない。
+
 ### トンネル経由の公開名の 403(2026-12-31)
 - **Findings**: `kubernetes` トンネル経由の公開名が Cloudflare の error 1000 で 403 になる。k3s-agent-akishima の netplan に検索ドメイン `fickledev.com` があり、このノードの cloudflared が `*.svc.cluster.local` を公開ワイルドカード `*.fickledev.com` へ解決してループする。検索ドメインは、PVE ホストの `/etc/resolv.conf` から cloud-init が引き継いだもの。`terraform/modules/vm` は DNS サーバーだけを宣言し、検索ドメインを宣言しない。
 - **Implications**: Terraform で検索ドメインを明示し、VM の現行の設定から外し、Pod を作り直す。Keycloak の公開より先に済ませる。
