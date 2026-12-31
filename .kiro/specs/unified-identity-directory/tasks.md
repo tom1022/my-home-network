@@ -209,17 +209,17 @@
   - TrueNAS に `nas-data` の target と旧 zvol が無く、TrueNAS の 2 回目の plan で差分が 0 になる
   - _Requirements: 7.5, 8.4_
 
-- [ ] 11. 統合の検証
+- [x] 11. 統合の検証
 - [x] 11.1 宣言の冪等性とシークレットの扱いを確かめる
   - `terraform-truenas` の 2 回目の plan で差分が 0、`samba_ad_dc.yml`・`vps.yml`・`mailserver.yml` の 2 回目で changed が 0 になる
   - リポジトリに平文のシークレットと人間の利用者の宣言が無いことを、gitleaks と検索で確かめる
   - すべての確認が通る
   - _Requirements: 8.2, 8.3, 8.4_
-- [ ] 11.2 Gen10 の再起動からの回復を確かめる
+- [x] 11.2 Gen10 の再起動からの回復を確かめる
   - Gen10 を再起動し、DC の VM が自動で起動し、TrueNAS の AD が回復することを確かめる
   - 回復の後、`idtest` で TrueNAS の SSH と SMB、メールの IMAP に入れる
   - 人手なしで DC と AD が戻り、3 つの経路の認証が通る
-  - 未達: 再起動で DC・AD・メール・iSCSI の消費者は人手なしで戻ったが、SMB と SSH は winbind の手動の再起動が要った。自動の復旧(`truenas_cronjob.winbind_idmap_recover`)は適用済みで、失敗が残った状態から直ることは未検証。次に TrueNAS を再起動したときに確かめる
+  - 結果: 再起動の要求から約 7 分で、SMB・SSH・IMAP の認証が人手なしで通った。DC より先に起動した winbind は、`truenas_cronjob.winbind_idmap_recover` が再起動して直した。この確認には `idtest` の代わりに一時のアカウントを使い、確認の後に消した
   - _Requirements: 4.1, 6.1, 6.2_
 - [x] 11.3 アカウントの単一の源を確かめて `idtest` を消す
   - 利用者の認証がどの連携先でも Samba AD のアカウントだけで成立し、TrueNAS のローカルのユーザーとメール基盤の passwd-file・アプリケーションパスワード・RADIUS 秘密が利用者の認証に使われていないことを確かめる
