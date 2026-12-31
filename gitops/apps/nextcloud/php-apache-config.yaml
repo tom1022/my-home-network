@@ -8,17 +8,16 @@ metadata:
   namespace: nextcloud
 data:
   # conf-enabled は mods-enabled より後に読まれるため、mpm_prefork の既定値を上書きできる。
-  # プレビューの同時生成数は CPU 数 (8) が上限で、残りの worker は生成の順番を待つだけになる。生成中の 8 本
-  # (1 本の実測ピークは共有メモリを除き約 321M) と待つだけの 16 本 (約 65M) の和を、memory limits から
-  # occ の 512M と Apache 本体の分を引いた残りに収める。少ないと、写真一覧のプレビュー要求だけで worker が
-  # 埋まり、ほかの要求と readiness が待たされる。
+  # 本体 (nextcloud) とプレビュー専用 (nextcloud-preview) の両方の Pod が使う。画像を一度縮小した worker は
+  # 約 180M を持ち続けるため、worker 数は「全数が 180M、うち 8 本 (CPU 数。同時生成の上限) が生成中」として
+  # 各 Pod の memory limits に収める。
   limits.conf: |
     LimitRequestBody 0
     Timeout 3600
     # 有効だと worker が Traefik の接続に張り付き、混雑中は readiness などの新しい接続が後回しになる。
     KeepAlive Off
     <IfModule mpm_prefork_module>
-      MaxRequestWorkers 24
+      MaxRequestWorkers 12
     </IfModule>
   # conf.d 内の読み込み順でイメージ同梱の nextcloud.ini を上書きするため zz- を付ける。
   zz-limits.ini: |
@@ -28,3 +27,11 @@ data:
     max_execution_time = 3600
     max_input_time = 3600
     output_buffering = 0
+    ; ログインの状態を 2 つの Pod で共有する。Pod ごとのファイルだと、プレビューの要求が未ログインとして 401 になる。
+    session.save_handler = redis
+    session.save_path = "tcp://nextcloud-redis:6379"
+    redis.session.locking_enabled = 1
+    redis.session.lock_retries = -1
+    redis.session.lock_wait_time = 10000
+    ; 既定は max_execution_time と同じ 1 時間。強制終了した worker のロックを待つ要求で worker が埋まるのを防ぐ。
+    redis.session.lock_expire = 60

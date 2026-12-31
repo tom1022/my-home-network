@@ -91,7 +91,7 @@ spec:
               cpu: 200m
               memory: 512Mi
             limits:
-              memory: 5Gi
+              memory: 3Gi
         - name: cron
           image: nextcloud:35.0.2-apache@sha256:d88929dc8386420b8963f86cabb667fdaf733eef9dcf8fc98e226801a32c023c
           command: ["/cron.sh"]

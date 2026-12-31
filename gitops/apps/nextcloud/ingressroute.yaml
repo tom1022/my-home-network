@@ -77,3 +77,25 @@ spec:
           serversTransport: nextcloud
   tls:
     secretName: tls-fickledev-com
+---
+# サムネイルの生成だけを専用の Pod に送る (理由は deployment-preview.yaml)。
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: nextcloud-preview
+  namespace: nextcloud
+spec:
+  entryPoints:
+    - nextcloud
+  routes:
+    - match: Host(`cloud.fickledev.com`) && (PathPrefix(`/core/preview`) || PathPrefix(`/index.php/core/preview`))
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: nextcloud-hsts
+      services:
+        - name: nextcloud-preview
+          port: 80
+          serversTransport: nextcloud
+  tls:
+    secretName: tls-fickledev-com

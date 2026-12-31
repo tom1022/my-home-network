@@ -1,0 +1,92 @@
+---
+# サムネイルの生成 (/core/preview) だけを受ける Pod。画像の多いフォルダを開くと数百件の生成が一度に来て
+# worker が埋まるため、本体の画面・同期・readiness と worker を分ける。振り分けは ingressroute.yaml。
+# image は deployment.yaml と同じものにする (html/ を共有するため)。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nextcloud-preview
+  namespace: nextcloud
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: nextcloud-preview
+  template:
+    metadata:
+      annotations:
+        configmap.reloader.stakater.com/reload: nextcloud-php-apache
+      labels:
+        app: nextcloud-preview
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k3s-agent-z440
+      containers:
+        - name: preview
+          image: nextcloud:35.0.2-apache@sha256:d88929dc8386420b8963f86cabb667fdaf733eef9dcf8fc98e226801a32c023c
+          # イメージの entrypoint は版が上がると occ upgrade を実行する。それは本体の Pod だけに任せる。
+          command: ["apache2-foreground"]
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            - name: NC_secret
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_SECRET
+            - name: NC_passwordsalt
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_PASSWORDSALT
+            - name: NC_dbpassword
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_DB_PASSWORD
+            - name: NC_mail_smtppassword
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-secrets
+                  key: NEXTCLOUD_MAIL_SMTP_PASSWORD
+          volumeMounts:
+            - name: storage
+              subPath: html
+              mountPath: /var/www/html
+            - name: storage
+              subPath: data
+              mountPath: /media/hdd0
+            - name: smb
+              mountPath: /mnt/smb
+            - name: php-apache
+              subPath: limits.conf
+              mountPath: /etc/apache2/conf-enabled/zz-limits.conf
+            - name: php-apache
+              subPath: zz-limits.ini
+              mountPath: /usr/local/etc/php/conf.d/zz-limits.ini
+          # HTTP で確かめると、生成待ちで worker が埋まっただけで切り離される。
+          readinessProbe:
+            tcpSocket:
+              port: http
+          # CPU の limits は、生成中も 2 コアを本体と DB に残すための値。
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: "6"
+              memory: 4Gi
+      volumes:
+        - name: smb
+          nfs:
+            server: 172.16.0.10
+            path: /mnt/zfs-pool/nas/smb
+        - name: storage
+          persistentVolumeClaim:
+            claimName: nextcloud-pvc
+        - name: php-apache
+          configMap:
+            name: nextcloud-php-apache
