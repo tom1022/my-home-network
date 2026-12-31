@@ -219,8 +219,9 @@
   - Gen10 を再起動し、DC の VM が自動で起動し、TrueNAS の AD が回復することを確かめる
   - 回復の後、`idtest` で TrueNAS の SSH と SMB、メールの IMAP に入れる
   - 人手なしで DC と AD が戻り、3 つの経路の認証が通る
+  - 未達: 再起動で DC・AD・メール・iSCSI の消費者は人手なしで戻ったが、SMB と SSH は winbind の手動の再起動が要った。自動の復旧(`truenas_cronjob.winbind_idmap_recover`)は適用済みで、失敗が残った状態から直ることは未検証。次に TrueNAS を再起動したときに確かめる
   - _Requirements: 4.1, 6.1, 6.2_
-- [ ] 11.3 アカウントの単一の源を確かめて `idtest` を消す
+- [x] 11.3 アカウントの単一の源を確かめて `idtest` を消す
   - 利用者の認証がどの連携先でも Samba AD のアカウントだけで成立し、TrueNAS のローカルのユーザーとメール基盤の passwd-file・アプリケーションパスワード・RADIUS 秘密が利用者の認証に使われていないことを確かめる
   - 削除の前にユーザーの承認を取り(本番の変更)、`idtest` を AD から消し、Infisical の `IDTEST_PASSWORD` と k3s の Dovecot のメールボックス `/srv/vmail/idtest` を消す
   - 確認が通り、AD に `idtest` が無く、Infisical に `IDTEST_PASSWORD` が無く、`/srv/vmail/idtest` が無い
