@@ -73,31 +73,33 @@ TrueNAS 27 への更新について、ユーザーの発言は「ミッション
 既存 spec の条文のうち、本 spec の要件へ持ち込むか判断が要るもの。
 
 - **C-1** 宅外の複製を提供元が読めない形にするか (backup-durability 要件 2.5)。以前ユーザーが承認しかけた方針。現状、Nextcloud の restic は restic のリポジトリ暗号化で読めない形だが、Garage の退避は tar を平文で `gdrive:backup/garage` に送っている。選択肢: 採用する / 採用しない。推奨: 採用する (本 spec 要件 5.3 として置いてある)。
-- **C-2** 宅外の総量に上限 4 TB を置くか (backup-durability 要件 2.3)。Google Drive は総容量 5TiB、使用 290.6GiB。本 spec で増える候補は、画像の置き場と推定される `zfs-pool/nas/smb` の 360G と、PVC の要求値の合計約 160Gi (実使用量は未測定)。選択肢: 4 TB を上限として要件に入れる / 入れない。推奨: 入れる (現状の見込みでは十分収まり、制約にならない)。
+- **C-2** 宅外の総量に上限 4 TB を置くか (backup-durability 要件 2.3)。Google Drive は総容量 5TiB、使用 290.6GiB。本 spec で増える候補は、画像の置き場 `zfs-pool/nas/smb` の 360G (データセット全体) と、要件 3 の PVC の実使用量の合計約 8G。選択肢: 4 TB を上限として要件に入れる / 入れない。推奨: 入れる (現状の見込みでは十分収まり、制約にならない)。
 - **C-3** Google Drive の使用量を把握し、上限に近づいたことを検知できるようにするか (backup-durability 要件 2.4)。選択肢: 要件に入れる / 入れない。推奨: C-2 を採用するなら入れる。
 - **C-4** 本 spec 要件 3 のアプリ単位の退避に、書庫の大きさの突き合わせ等の完全性の検証 (backup-durability 要件 1) を求めるか。選択肢: 要件に入れる / 入れない。推奨: 入れない (本 spec 要件 4.2 の復元の確認で廃止時点の成立は確かめる)。
 - **C-5** Google Drive 上の既存の複製 (Nextcloud の restic) と本 spec で加える複製について、復元が成立することを実地に確かめるか (backup-durability 要件 2.10)。選択肢: 要件に入れる / 入れない。推奨: 本 spec で加える複製についてだけ入れる。
 - **C-6** kanidm の退避について、世代数の確認・失敗時の通知・復元検証・版情報の付与 (backup-durability 要件 5.3〜5.6) を求めるか。選択肢: 要件に入れる / 入れない。推奨: 入れない (本 spec 要件 3 と 4.2 で退避先の分離と復元の成立は満たす)。
 - **C-7** 本 spec 要件 3 の退避が k3s の CronJob・Job で動く場合、その失敗を通知するか (backup-durability 要件 4.15)。通知の宛先は未定。選択肢: 要件に入れる / 入れない。推奨: 入れる。宛先は別途ユーザーに聞く。
-- **C-8** PBS の廃止で、PBS が保持するすべての世代 (退役したゲストの分があればそれも) が消える (backup-durability 要件 7)。選択肢: すべて捨てる / 特定のゲストの退避を取り出してから捨てる。推奨: すべて捨てる (U-9 で退役したゲストの退避が見つかった場合は一覧を示して判断を仰ぐ)。
+- **C-8** PBS の廃止で、PBS が保持するすべての世代が消える (backup-durability 要件 7)。今の PVE に存在しないゲストの退避は次の 3 つ: vm/201 (旧 NAS の VM、unified-identity-directory で撤去済み。最新 2026-12-29、3 世代)、ct/100 (ollama。最新 2026-09-03、2 世代)、ct/113 (MariaDB。最新 2026-09-03、5 世代)。vm/9001 は現存するテンプレート。選択肢: すべて捨てる / 指定したグループを取り出して TrueNAS に残してから捨てる。推奨: すべて捨てる (vm/201 のデータは TrueNAS へ移行済みで、ct/100・ct/113 は 4 か月前に役目を終えている)。
+- **C-9** NAS の画像の宅外への退避に、`zfs-pool/nas/smb` の `Videos` と `backup` を含めるか。データセット全体は 360G で、ディレクトリ別の容量は truenas_admin の権限では測れていない。選択肢: 含める / 含めない / 設計で容量を測ってから決める。推奨: 設計で容量を測ってから決める。
+
+### 実測で確定した事実 (2026-12-31)
+
+- TrueNAS の稼働版は 25.10.8 (`/etc/version` と `system.version` が一致)。
+- `zfs-pool/nas/smb` の直下は `LightCraft`、`LightCraft Exports`、`Videos`、`backup` の 4 ディレクトリ。
+- Garage の `default-bucket` は空 (0B) で鍵の紐付けが無い。リポジトリ内の参照は `gitops/apps/garage/values.yaml` のバケットの宣言だけ。
+- PBS のデータストアには、PVE のゲスト (150〜153、202) のほかに `host/samba-ad`、退役したゲスト (vm/201、ct/100、ct/113)、現存するテンプレート vm/9001 の退避と、VPS のメールの退避 (`mail-backup/`、日次の tar.gz) がある。
+- `terraform-truenas/` は provider `truenas/truenas` を 1.9.3 に固定している。`truenas_s3_config` と `truenas_s3_access_key` は v1.9.0、`truenas_s3_bucket` は v1.10.0 で追加され、どれも TrueNAS 27.0 以降向け。1.9.3 の README で「Fully tested」なのは 25.10 と 26.0 で、27.0 は表に無い。v1.10.0 以降は、27.0 では細かい権限ロールが拒否され、定義済みのグループロール (`SHARING_ADMIN` 等) だけが使える。
+- `gdrive:backup/Inspiron` (9.5GiB) は旧ノート PC の Ubuntu と Windows のホームの退避で、最終更新は 2026-09-05。本 spec は触れない。
 
 ### 未確認の事実
 
 推測で埋めず、設計の段階で実測・公式ドキュメントにより確定させる。
 
-- **U-1** 未確認: `zfs-pool/nas/smb` (360G) が LightCraft で使う画像の置き場であること。SMB 共有の宣言からの推定で、中身は見ていない。
 - **U-2** 未確認: TrueNAS Object Storage が SigV4 の署名を受け付けること。公式ドキュメントに明記が無い。devplatform は SigV4 を自前で実装している。
 - **U-3** 未確認: TrueNAS Object Storage が lifecycle に対応するか。現状の利用者は lifecycle を使っていない (CNPG の世代の整理は barman の retentionPolicy が行う)。
 - **U-4** 未確認: TrueNAS 27 の Cloud Sync Task のエディション制限と、Terraform provider での宣言の可否。
-- **U-5** 未確認: 本 spec 要件 3 の対象の PVC の実使用量 (要求値の合計は約 160Gi)。
-- **U-6** 未確認: Garage の `default-bucket` (0B) の用途。
-- **U-7** 未確認: devplatform の `workspace` バケットの中身 (936KiB) を新しい置き場へ移す必要があるか。
-- **U-8** 未確認: `gdrive:backup/Inspiron` (9.5GiB) の中身と、一本化の後の扱い。
-- **U-9** 未確認: PBS のデータストアに、実機に存在しないゲストの退避が残っているか。
-- **U-10** 未確認: TrueNAS の実機の稼働版。記録上は CE 25.10.8。
-- **U-11** 未確認: `terraform-truenas/` が使う provider と既存の宣言が、TrueNAS 27 でそのまま適用できるか。
+- **U-7** 未確認: devplatform の `workspace` バケットの中身 (936KiB) と旧 `garage-pvc` (666M) の中身を、新しい置き場へ移す必要があるか。
 - **U-12** 未確認: メモリ 8GB の Gen10 で、TrueNAS Object Storage を既存の役割 (iSCSI、SMB、DC の VM) と同時に動かせるか。
-- **U-13** 未確認: 本 spec 要件 3 の「devplatform 関連」の PVC の具体的な名前と数。
 
 ## Requirements
 
@@ -118,20 +120,21 @@ TrueNAS 27 への更新について、ユーザーの発言は「ミッション
 1. The TrueNAS Object Storage shall CNPG `postgres-cluster` の継続的な退避と devplatform に、それぞれ専用のバケットを提供する。
 2. When CNPG の接続先を切り替えたとき, the CNPG `postgres-cluster` shall 新しい置き場に、そこから復元できる base backup と WAL を持つ。
 3. When devplatform の接続先を切り替えたとき, the devplatform shall バケット `workspace` に依存する機能と、現在 garage CLI に依存している Job の役割を、新しい置き場に対して成立させる。
-4. Where Garage のバケットに移す必要のある中身がある場合, the 移行作業 shall その中身を新しい置き場へ移す。移す対象は設計で決める (U-6、U-7)。
+4. Where Garage のバケットに移す必要のある中身がある場合, the 移行作業 shall その中身を新しい置き場へ移す。`default-bucket` は空 (0B) で鍵の紐付けも無いため移さない。`workspace` (936KiB) と、旧 local-path の `garage-pvc` (実使用 666M) の中身の扱いは設計で決める (U-7)。
 5. The TrueNAS Object Storage の構成 (サービス、バケット、アクセスキー) shall 本リポジトリのコードで宣言し、シークレットを Infisical から供給する。
-6. When すべての利用者が新しい置き場で動作したことを確かめた後, the 構成 shall Garage のワークロード、Garage の実体の zvol (`zfs-pool/vm-152-disk-0`) とその iSCSI target、Garage のバックアップ CronJob、Garage への経路の宣言を撤去する。
+6. When すべての利用者が新しい置き場で動作したことを確かめた後, the 構成 shall Garage のワークロード、Garage の実体の zvol (`zfs-pool/vm-152-disk-0`) とその iSCSI target、Garage のバックアップ CronJob、Garage への経路の宣言を撤去する。旧 local-path の `garage-pvc` と、メタデータの置き場 (`/var/lib/garage-metadata`) も撤去の対象に含む。
 7. If Garage の撤去の後に Garage を参照する宣言が残っている場合, then the 撤去作業 shall 当該の参照を取り除く。
 
 ### Requirement 3: PBS にしか退避が無い状態データのアプリ単位の退避
 **Objective:** As a ホームラボ運用者, I want PBS の vzdump に頼っていた状態データを、アプリ単位で退避したい, so that PBS を廃止しても状態データを失わない
 
 #### Acceptance Criteria
-1. The アプリ単位の退避 shall 現在 PBS にしか退避が無い次の PVC を対象にする: mailbox-data、kanidm-data、minecraft-bedrock-data、hermes-agent-data、code-server-home、devplatform 関連 (U-13)、home-assistant、nextcloud-db-1。
+1. The アプリ単位の退避 shall 現在 PBS にしか退避が無い次の PVC を対象にする: mailbox-data (1.9M)、kanidm-data (6.2M)、minecraft-bedrock-data (752M)、hermes-agent-data (1.5G)、code-server-home (4.0G)、home-assistant-home-assistant-0 (194M)、nextcloud-db-1 (1.3G)、clamav-db (169M)。実使用量は 2026-12-31 の実測で合計約 8G。devplatform の PVC は devplatform-db-cluster-1 だけで、意図的な対象外とする (要件 3.4)。postgres-cluster-1 は CNPG の継続的な退避 (要件 2) で守る。
 2. The アプリ単位の退避 shall 退避の出力を、退避対象と同じ PVC とは別の物理的な記憶装置に置く。kanidm と Crafty のように現在の出力先が同じ PVC にあるものも含む。
 3. The アプリ単位の退避 shall 定期的に実行され、宣言として本リポジトリに保持される。退避の方式と保存先は設計で決める。
 4. Where 対象を再生成可能と判断して退避の対象外にする場合, the 宣言 shall 対象外とした理由を記録する。devplatform-db は意図的な対象外として扱う。
 5. When アプリ単位の退避を有効にしたとき, the 退避 shall 当該のアプリの状態を、退避から復元できる。
+6. The 移設作業 shall PVE のゲスト以外で PBS を宛先にしている退避を、PBS の廃止の前に別の置き場へ移す。対象は、samba-ad の `proxmox-backup-client` による退避 (グループ `host/samba-ad`、`samba_ad_dc` ロール) と、VPS のメール基盤の退避を PBS の LXC 202 がデータストア直下の `mail-backup/` へ取り込む経路 (`mail_backup` ロール)。移す先は設計で決める。
 
 ### Requirement 4: PBS の廃止
 **Objective:** As a ホームラボ運用者, I want PBS を廃止したい, so that ステートレスなノードを毎晩丸ごと退避する非効率をなくす
@@ -140,7 +143,7 @@ TrueNAS 27 への更新について、ユーザーの発言は「ミッション
 1. While 要件 3 の対象のいずれかで、アプリ単位の退避が有効になっていない間, the 構成 shall PBS による退避を止めない。
 2. When PBS を廃止する前に, the 廃止作業 shall 要件 3 の各対象について、アプリ単位の退避から復元が成立することを確かめる。
 3. When PBS を廃止したとき, the 構成 shall vzdump のジョブ、PBS の LXC 202、データストアの zvol (`zfs-pool/pbs-datastore`) とその iSCSI target、Proxmox VE のストレージ登録を撤去し、プールの領域を返す。
-4. The 宣言 shall PBS を参照する定義 (Terraform、Ansible のロール・インベントリ・playbook、管理画面の証明書の対象) を残さない。
+4. The 宣言 shall PBS を参照する定義 (Terraform、Ansible のロール・インベントリ・playbook、管理画面の証明書の対象、`samba_ad_dc` ロールの PBS への退避、`mail_backup` ロールの宛先) を残さない。
 5. The プロジェクトの記憶 shall PBS を稼働中の退避基盤として記述しない。
 
 ### Requirement 5: 宅外への退避先の Google Drive への一本化
@@ -167,7 +170,7 @@ TrueNAS 27 への更新について、ユーザーの発言は「ミッション
 
 #### Acceptance Criteria
 1. The 宅外への退避 shall NAS の画像の置き場を Google Drive へ複製する。
-2. The 退避の対象 shall 実測で特定した画像の置き場とする (U-1)。
+2. The 退避の対象 shall `zfs-pool/nas/smb` のうち `LightCraft` と `LightCraft Exports` を含む。同じデータセットにある `Videos` と `backup` を含めるかは確認事項 C-9 で決める。
 3. When NAS の画像が追加・変更されたとき, the 宅外への退避 shall 定期的な実行の中でその変更を反映する。頻度は設計で決める。
 
 ### Requirement 8: 実施における制約
