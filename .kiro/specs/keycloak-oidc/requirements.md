@@ -21,7 +21,7 @@ Keycloak を k3s に構築し、spec `unified-identity-directory` の Samba AD �
 ## Introduction
 ホームラボのアカウントの源は、spec `unified-identity-directory` により Samba AD に移った。NAS とメールは Samba AD で認証しているが、Web サービスの OIDC は Kanidm が担い続けており、認証基盤が 2 系統に分かれている。
 
-本 spec は Keycloak を k3s に構築し、Samba AD のアカウントで Web サービスの OIDC と Passkey を担わせる。Kanidm に依存する Web の連携先を Keycloak に移し替え、Home Assistant・Proxmox VE・PBS・OPNsense・ArgoCD に残る独自アカウントでのログインを統合アカウントに揃えたうえで、Kanidm を撤去する。
+本 spec は Keycloak を k3s に構築し、Samba AD のアカウントで Web サービスの OIDC と Passkey を担わせる。Kanidm に依存する Web の連携先を Keycloak に移し替え、Home Assistant・Proxmox VE・OPNsense・ArgoCD に残る独自アカウントでのログインを統合アカウントに揃えたうえで、Kanidm を撤去する。
 
 ## Boundary Context
 - **In scope**:
@@ -33,7 +33,6 @@ Keycloak を k3s に構築し、spec `unified-identity-directory` の Samba AD �
   - Home Assistant の OIDC 化と、ローカルアカウントでのログインの廃止
   - Proxmox VE(クラスタ `cluster0` の n100・hp-z440・akishima)の OIDC realm
   - Proxmox VE のシステム用アカウント: Home Assistant の `proxmoxve` 連携、`terraform@pve`、`ansible@pve`
-  - PBS の管理画面の OIDC ログイン
   - OPNsense の管理画面の Samba AD によるログイン(OPNsense の OIDC は Business Edition 限定のため、LDAP で Samba AD に照合する)
   - ArgoCD のローカル `admin` の無効化
   - ArgoCD と Cloudflare Access のグループによる認可の撤去
@@ -43,6 +42,7 @@ Keycloak を k3s に構築し、spec `unified-identity-directory` の Samba AD �
   - Samba AD DC の構築、NAS とメール基盤の認証(spec `unified-identity-directory`)
   - ホストの OS ログイン(k3s・VPS・console-pi・Proxmox VE ノード)
   - TrueNAS の管理 UI(steering `product.md` の例外)
+  - PBS の管理画面のログイン(PBS は spec `truenas27-backup-realignment` で廃止予定。廃止まで `root@pam` を使う)
   - Guacamole(廃止済み)。`terraform/cloudflare_zero_trust.tf` に残る Guacamole の Access アプリケーション・ポリシー・トンネルを含む
   - dev-platform 系(`devplatform-gateway`・`dev-platform-services`・`dev-platform-workspace`。廃止予定)の Keycloak への移し替え
   - Crafty Controller のローカル admin、code-server の VS Code tunnel(GitHub アカウント経由)
@@ -155,21 +155,12 @@ Keycloak を k3s に構築し、spec `unified-identity-directory` の Samba AD �
 
 #### Acceptance Criteria
 1. The 構成 shall Keycloak の構成(LDAP federation・認証の方式・OIDC クライアント)と、連携先の OIDC の設定を、本リポジトリのコードで宣言する
-2. The 構成 shall Proxmox VE の OIDC realm・権限・システム用アカウントと、PBS・OPNsense の認証の設定を、本リポジトリのコードで宣言する
+2. The 構成 shall Proxmox VE の OIDC realm・権限・システム用アカウントと、OPNsense の認証の設定を、本リポジトリのコードで宣言する
 3. The 構成 shall 人間の利用者を公開リポジトリで宣言しない
 4. The 構成 shall シークレットを Infisical から供給し、リポジトリに平文で置かない
 5. When 構成の適用を繰り返す, the 構成 shall 2 回目以降に変更を生じさせない
 
-### Requirement 12: PBS の OIDC ログイン
-**Objective:** As a 管理者, I want PBS の管理画面に統合アカウントでログインできること, so that `root@pam` を日常のログインに使わずに済む
-
-#### Acceptance Criteria
-1. When 利用者が PBS の管理画面で OIDC realm を選んでログインする, the PBS shall Keycloak で認証する
-2. When 統合アカウントの利用者が PBS にログインする, the PBS shall 管理者の権限を与える
-3. While Keycloak が停止している, the PBS shall `root@pam` でのログインを受け付ける
-4. While OIDC realm が有効である, the PBS shall 既存のバックアップ用アカウントと API トークンによるバックアップを受け付ける
-
-### Requirement 13: OPNsense の統合アカウントによるログイン
+### Requirement 12: OPNsense の統合アカウントによるログイン
 **Objective:** As a 管理者, I want OPNsense の管理画面に統合アカウントでログインできること, so that ローカルの `root` を日常のログインに使わずに済む
 
 #### Acceptance Criteria
