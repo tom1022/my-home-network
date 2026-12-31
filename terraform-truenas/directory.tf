@@ -29,3 +29,20 @@ resource "truenas_directoryservices" "ad" {
     }
   }
 }
+
+# DC はこの TrueNAS の VM なので、起動時は winbind が先に立ち上がる。DC に届くようになっても
+# SID から uid への変換だけ失敗し続けることがあり、そのとき directoryservices の状態は HEALTHY のまま。
+resource "truenas_cronjob" "winbind_idmap_recover" {
+  description = "Restart winbind when idmap is stuck"
+  user        = "root"
+  command     = "wbinfo --group-info='FICKLEDEV\\domain users' >/dev/null 2>&1 || { wbinfo -P >/dev/null 2>&1 && midclt call -j service.control RESTART idmap >/dev/null 2>&1; }"
+  schedule = {
+    minute = "*"
+    hour   = "*"
+    dom    = "*"
+    month  = "*"
+    dow    = "*"
+  }
+
+  depends_on = [truenas_directoryservices.ad]
+}

@@ -160,6 +160,7 @@ graph TD
 ```
 - iSCSI の消費者(k3s-agent-z440、VM 201、hp-z440 の LXC 202)の起動と回復は spec `truenas-storage-consolidation` の「起動の順序」(`iscsi_initiator` role)による。
 - AD の FAULTED は受け入れたリスク(research.md の Decision)。
+- winbind は DC の VM より先に起動する。DC に届くようになった後も SID から uid への変換だけが失敗し続け、AD のアカウントの SMB と SSH のログインが通らないことがある。このとき directoryservices の状態は `HEALTHY` のままなので、状態の表示では検知できない。`truenas_cronjob.winbind_idmap_recover` が毎分 `FICKLEDEV\domain users` の変換を確かめ、DC に届くのに変換が失敗するときだけ winbind を再起動する。
 
 ### メールの認証と配送
 - submission(VPS): Postfix → Dovecot の `passdb ldap` が `mail-ldap-search` で `(&(objectClass=user)(|(sAMAccountName=%{user})(mail=%{user}))(uidNumber=*))` を検索し、見つかった DN と利用者のパスワードで bind する。
